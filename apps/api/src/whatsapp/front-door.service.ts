@@ -18,7 +18,7 @@ import { aiChatFor } from "./ai-chat.js";
 import { type AiToolbox, AiChatService } from "./ai-chat.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
-import { type GuideState, type GuideTurn, guideFacts, guideNext, guideReply, mergeFacts } from "./guideline-chat.js";
+import { GUIDE_ASK_AMOUNT, type GuideState, type GuideTurn, guideFacts, guideNext, guideReply, mergeFacts } from "./guideline-chat.js";
 import { normDigits } from "./intake-rules.js";
 import { requestLink } from "./wa-alerts.js";
 import { deleteMedia } from "./wa-media.js";
@@ -28,6 +28,7 @@ import {
   COST_AMOUNT_ASK,
   COST_AMOUNT_UNCLEAR,
   COST_KIND_ASK,
+  costDoc,
   flatFeeText,
   isAbusive,
   isGibberish,
@@ -293,7 +294,8 @@ export class FrontDoorService {
     if (state?.mode === "guide") {
       // Guideline questions: every bare number answers them ("4" = दुकान); a greeting or
       // words of another menu option leave.
-      const bareNo = /^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text));
+      // ("1" while the registry amount is asked = "new draft", as the estimate says.)
+      const bareNo = /^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text)) && !(state.step === "AMOUNT" && normDigits(text).trim() === "1");
       const leaves = !bareNo && (isGreeting(text) || (choice !== null && choice !== 2));
       if (!leaves) return this.guide(phone, state, text);
       await this.setContact(phone, { state: null });
@@ -302,11 +304,11 @@ export class FrontDoorService {
       // Inside the cost questions a bare number answers them ("1" = रजिस्ट्री), and so does
       // any amount ("33,47,000 ... guideline bata do") or words of option 2 itself -- we are
       // already in it. Words of another option ("स्टाफ से बात"), "4" or a greeting leave.
-      const bareDigit = /^\s*[1-4]\s*$/.test(normDigits(text));
+      const bareDigit = /^\s*[1-7]\s*$/.test(normDigits(text));
       const hasAmount = !bareDigit && parseMoney(text) !== null;
       const greeting = isGreeting(text);
       const kindAnswer = state.step === "KIND" && parseCostKind(text) !== null;
-      const switches = !hasAmount && !kindAnswer && (greeting || (choice !== null && choice !== 2 && !bareDigit) || (bareDigit && choice === 4));
+      const switches = !hasAmount && !kindAnswer && (greeting || (choice !== null && choice !== 2 && !bareDigit) || (bareDigit && choice === 4 && state.step !== "KIND")); // "4" in the document menu is Gift
       if (!switches) return this.cost(phone, state, text);
       if (greeting) await this.setContact(phone, { state: null });
     }
@@ -555,7 +557,7 @@ export class FrontDoorService {
         return { replies: [COST_AMOUNT_ASK], route: "cost" };
       }
       await this.setContact(phone, { state: null });
-      return { replies: [flatFeeText(kind, fees)], route: "cost" };
+      return { replies: [flatFeeText(kind, fees, costDoc(text)?.label)], route: "cost" };
     }
     // Waiting for the amount: never silent.
     if (!amount && this.wantsGuideline(text)) return this.guideStart(phone, state.amount ?? null, text);
@@ -615,8 +617,14 @@ export class FrontDoorService {
   private async guideTurn(phone: string, turn: GuideTurn, amount: number | null): Promise<FrontReply> {
     let replies = turn.replies;
     if (turn.state) await this.setContact(phone, { state: turn.state });
-    else if (turn.outcome === "answered") await this.setContact(phone, { state: null });
-    else {
+    else if (turn.outcome === "answered") {
+      // An estimate on the guideline value alone: also ask the registry amount, and answer again with it.
+      const fin = turn.answeredState;
+      if (fin && !fin.amount) {
+        await this.setContact(phone, { state: { ...fin, step: "AMOUNT", options: undefined } });
+        replies = [...replies, GUIDE_ASK_AMOUNT];
+      } else await this.setContact(phone, { state: null });
+    } else {
       await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT", guideline: null, amount } });
       if (amount) replies = [registryCostText({ amount, guideline: null }, await this.fees()), ...replies];
     }
