@@ -73,7 +73,14 @@ describe("cost estimate text", () => {
     expect(t).toContain("पंजीयन शुल्क: पुरुष क्रेता 3% = ₹1,20,000");
     expect(t).toContain("कार्यालय शुल्क: ₹5,500 (लेखन शुल्क सहित, कुल)");
     const g = registryCostText({ amount: 4_000_000, guideline: { value: 6_000_000, sdPct: 0.095 } }, DEFAULT_OFFICE_FEES);
-    expect(g).toContain("गणना ₹60,00,000 पर");
+    expect(g).toContain("गाइडलाइन से कम — शुल्क गाइडलाइन पर");
+    expect(g).toContain("स्टाम्प शुल्क: ₹5,70,000 (गाइडलाइन पर 9.5%)");
+    expect(g).toContain("पुरुष क्रेता 3% = ₹1,80,000");
+    // Above the guideline: 9.5% on it + 5.1% on the excess; registration stays on the guideline.
+    const up = registryCostText({ amount: 7_000_000, guideline: { value: 6_000_000, sdPct: 0.095 } }, DEFAULT_OFFICE_FEES);
+    expect(up).toContain("स्टाम्प शुल्क: ₹6,21,000 (गाइडलाइन पर 9.5% + ऊपर की राशि पर 5.1%)");
+    expect(up).toContain("पुरुष क्रेता 3% = ₹1,80,000");
+    expect(t).toContain("सही खर्च गाइडलाइन मूल्य से निकलता है");
     expect(g).toContain("कार्यालय शुल्क: ₹6,500");
     expect(registryCostText({ amount: 9_000_000, guideline: null }, DEFAULT_OFFICE_FEES)).toContain("कार्यालय शुल्क: कार्यालय बताएगा");
   });
@@ -150,8 +157,12 @@ describe("front door", () => {
   it("menu 2: registry → amount → estimate; GDA पट्टा → flat fee; a bare 1 inside answers the cost question", async () => {
     const w = frontWorld();
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
-    expect((await w.say("1")).replies[0]).toContain("किस राशि पर");
+    // Like the office calculator: the place, the property and then the deal amount -- never a cost on the amount alone.
+    expect((await w.say("1")).replies[0]).toContain("गाइडलाइन के लिए कॉलोनी");
+    expect((await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं")).replies[0]).toContain("क्र. 845");
+    expect((await w.say("1")).replies[0]).toContain("सौदा (रजिस्ट्री) कितनी राशि");
     const est = (await w.say("60 लाख")).replies[0]!;
+    expect(est).toContain("गाइडलाइन मूल्य: ₹33,41,000");
     expect(est).toContain("कार्यालय शुल्क: ₹6,500");
     expect(w.contacts.get(PHONE).state).toBeNull();
     await w.say("2");

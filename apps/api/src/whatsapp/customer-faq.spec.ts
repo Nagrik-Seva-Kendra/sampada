@@ -185,6 +185,8 @@ describe("conversations", () => {
     await w.say("2");
     await w.say("1");
     expect((await w.say("gawah kitne chahiye")).route).toBe("faq-witness");
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
+    await w.say("1");
     expect((await w.say("20 lakh")).replies.join("\n")).toContain("₹20,00,000");
   });
 
