@@ -773,6 +773,7 @@ export class DraftIntakeService {
     const agricultural = deed?.property?.propertyType === "agricultural";
     const flags = data.amount == null && !g ? { panRequired: true, sftReported: false, tdsApplies: false } : taxFlags(value, agricultural);
     data.tax = flags;
+    data.dealValue = value;
     out.push(taxNotice(flags));
 
     const next = this.advance("AMOUNT", data);

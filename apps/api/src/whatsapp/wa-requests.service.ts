@@ -32,7 +32,7 @@ import { addDay, istToday } from "./registry-date.js";
 import { effectiveKind } from "./call-rules.js";
 import { FollowUpService } from "./followup.service.js";
 import { SatisfactionService } from "./satisfaction.service.js";
-import { registryConfirmText, registryWhenHi } from "./registry-flow.js";
+import { anywhereSroOf, registryConfirmText, registryWhenHi } from "./registry-flow.js";
 import { requireTenantContext } from "../tenant/current-tenant.js";
 import type { TenantContext } from "../tenant/tenant-context.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
@@ -278,7 +278,7 @@ export class WaRequestsService {
         draftIntakeId: row.id,
         kind: "REGISTRY",
         to: row.phone,
-        text: registryConfirmText(ref, date, time),
+        text: registryConfirmText(ref, date, time, anywhereSroOf(row.data)),
         template: { name: WA_TEMPLATES.registryDate.name, language: WA_TEMPLATES.registryDate.language, params: [ref, registryWhenHi(date, time)] },
       })
       .catch((e) => this.log.error(`registry date message for request ${ref} not recorded: ${e?.code ?? e?.name ?? "error"}`));

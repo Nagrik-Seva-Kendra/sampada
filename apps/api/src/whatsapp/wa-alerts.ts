@@ -57,6 +57,8 @@ export function alertMessage(a: AlertInput): { text: string; template: TemplateC
     ...(a.needsStaff ? ["⚠️ स्टाफ जाँच ज़रूरी"] : []),
     ...(a.data?.regDate ? [`🗓️ रजिस्ट्री की पसंद: ${dayHi(a.data.regDate)}${a.data.regTime === "MORNING" ? ", सुबह" : a.data.regTime === "AFTERNOON" ? ", दोपहर" : ""}`] : []),
     ...(a.data?.geoTagMode === "STAFF" ? ["📸 जियो-टैग फ़ोटो: ऑफिस स्टाफ से लेनी है"] : []),
+    ...(a.data?.regAnywhere === true && a.data?.regSro ? [`🏢 दूसरे कार्यालय में रजिस्ट्री: ${String(a.data.regSro).slice(0, 60)} (गवाह ज़रूरी, सब वहीं आएँगे, स्लॉट 6वें दिन से)`] : []),
+    ...(a.data?.anywherePanPending ? ["⚠️ PAN बाकी — ₹10 लाख से ऊपर, Anywhere Registration के लिए ज़रूरी"] : []),
     `देखें: ${link}`,
   ];
   return {

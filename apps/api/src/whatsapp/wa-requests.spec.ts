@@ -517,7 +517,10 @@ describe("DraftIntakeService document choice and बंधक पत्र (mort
     expect(asked[8]).toContain("पहले गवाह की माता का नाम"); // split skipped relation + father
     expect(asked[15]).toContain("पति का नाम लिखें"); // after "3" (पत्नी)
     expect(c.cur.data).toMatchObject({ mortgagorName: "राम प्रसाद", witness1Relation: "पुत्र", witness1FatherName: "पिता एक", witness2Relation: "पत्नी" });
-    // Registry date / time / geo-tag come before the summary.
+    // Registry office, date / time / geo-tag come before the summary.
+    expect(c.cur.step).toBe("REG_PLACE");
+    expect(last!.join("\n")).toContain("किस उप पंजीयक कार्यालय");
+    last = await c.say("1");
     expect(c.cur.step).toBe("REG_DATE");
     expect(last!.join("\n")).toContain("रजिस्ट्री किस तारीख");
     expect((await c.say("पता नहीं"))!.join("\n")).toContain("मूल पहचान पत्र");

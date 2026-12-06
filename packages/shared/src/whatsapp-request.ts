@@ -74,6 +74,10 @@ export interface WaRegistrySchedule {
   geoTagTakenAt: string | null;
   /** Fee per photo (GEOTAG_FEE) for the cost line. */
   geoTagFee: number;
+  /** Anywhere Registration: the other SRO the customer chose (null = the property's own SRO / not asked). */
+  anywhereSro: string | null;
+  /** Anywhere Registration over ₹10 lakh with no PAN collected yet. */
+  anywherePanPending: boolean;
 }
 
 /** List filter on the registry date (confirmed, else the customer's preferred one). */

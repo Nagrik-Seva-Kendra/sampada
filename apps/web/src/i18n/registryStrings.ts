@@ -20,6 +20,12 @@ export const registryStrings = {
   rgSaveDate: { en: "Save & tell the customer", hi: "सहेजें और ग्राहक को बताएँ" },
   rgSaved: { en: "Saved. The customer gets a WhatsApp message; a reminder goes a day before.", hi: "सहेजा गया। ग्राहक को WhatsApp संदेश जाएगा; एक दिन पहले याद भी दिलाई जाएगी।" },
   rgReminderSent: { en: "Day-before reminder sent: {at}", hi: "एक दिन पहले की याद भेजी: {at}" },
+  rgAnywhere: { en: "Registry at another office (Anywhere Registration): {sro}", hi: "दूसरे कार्यालय में रजिस्ट्री (Anywhere Registration): {sro}" },
+  rgAnywhereRules: {
+    en: "Office registry only (no video KYC) · all parties Aadhaar KYC · presentation witness required · everyone at this office · slot from the 6th day.",
+    hi: "सिर्फ़ कार्यालय में (वीडियो KYC नहीं) · सभी का आधार KYC · प्रस्तुति गवाह ज़रूरी · सब इसी कार्यालय में आएँगे · स्लॉट 6वें दिन से।",
+  },
+  rgAnywherePan: { en: "PAN pending: over ₹10 lakh needs PAN KYC of every party (Form 60 not allowed).", hi: "PAN बाकी: ₹10 लाख से ऊपर सभी का PAN KYC ज़रूरी (Form 60 नहीं चलेगा)।" },
   rgGeoMode: { en: "Geo-tag photo: {mode}", hi: "जियो-टैग फ़ोटो: {mode}" },
   rgGeoSelf: { en: "customer, with the Sampada 2.0 app", hi: "ग्राहक खुद, संपदा 2.0 ऐप से" },
   rgGeoStaff: { en: "office staff", hi: "ऑफिस स्टाफ" },
