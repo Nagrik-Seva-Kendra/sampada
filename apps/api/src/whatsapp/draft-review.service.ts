@@ -3,7 +3,7 @@ import { ClsService } from "nestjs-cls";
 import { DRAFT_APPROVE_RE, maskIdNumbers, WA_TEMPLATES, type WaDraftForCustomer } from "@sampada/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { requireTenantContext } from "../tenant/current-tenant.js";
-import { alertNumbers, requestLink } from "./wa-alerts.js";
+import { requestLink } from "./wa-alerts.js";
 import { putMedia } from "./wa-media.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { type DraftIntakeRow, requestRef } from "./wa-requests.mapper.js";
@@ -154,7 +154,7 @@ export class DraftReviewService {
   }
 
   private async alertStaff(row: DraftIntakeRow, line: string): Promise<void> {
-    for (const to of alertNumbers()) {
+    for (const to of await this.outbox.ownerNumbers(row.organizationId)) {
       await this.outbox
         .send({
           organizationId: row.organizationId,

@@ -1,4 +1,5 @@
-import { Body, Controller, Post } from "@nestjs/common";
+import { Body, Controller, Post, Req } from "@nestjs/common";
+import { clientIp, type IpSource } from "../common/client-ip.js";
 import { SendEmailOtpInput, VerifyEmailOtpInput } from "@sampada/shared";
 import { OtpService } from "./otp.service.js";
 
@@ -8,9 +9,9 @@ export class OtpController {
   constructor(private readonly otp: OtpService) {}
 
   @Post("send-email")
-  async sendEmail(@Body() body: unknown): Promise<{ sent: true }> {
+  async sendEmail(@Body() body: unknown, @Req() req: IpSource): Promise<{ sent: true }> {
     const { email } = SendEmailOtpInput.parse(body);
-    await this.otp.sendEmailOtp(email);
+    await this.otp.sendEmailOtp(email, clientIp(req));
     return { sent: true };
   }
 

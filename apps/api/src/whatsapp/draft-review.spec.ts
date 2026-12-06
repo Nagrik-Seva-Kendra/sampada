@@ -1,3 +1,4 @@
+import { alertNumbers } from "./wa-alerts.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,6 +90,7 @@ function fixture(over: Record<string, unknown> = {}, role = "OWNER") {
     $unscoped: { deedCorrectionRequest: { create: vi.fn(async ({ data }: any) => corrections.push(data)) } },
   };
   const outbox = {
+    ownerNumbers: async () => alertNumbers(),
     send: vi.fn(async () => ({ id: "n1", status: "SENT" })),
     flushPendingDocuments: vi.fn(async () => [] as { id: string; draftIntakeId: string }[]),
   };

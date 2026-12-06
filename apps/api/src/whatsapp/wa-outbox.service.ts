@@ -230,6 +230,25 @@ export class WaOutboxService {
   }
 
   /**
+   * Who gets the office's request alerts: WA_ALERT_NUMBERS when set, otherwise the
+   * org's ACTIVE owners and admins with a mobile on the Team page — so a new request
+   * or a correction is never left unnoticed just because the env was not filled.
+   */
+  async ownerNumbers(organizationId: string | null | undefined): Promise<string[]> {
+    const fromEnv = alertNumbers();
+    if (fromEnv.length || !organizationId) return fromEnv;
+    try {
+      const rows = await this.prisma.membership.findMany({
+        where: { organizationId, status: "ACTIVE", role: { in: ["OWNER", "ADMIN"] } },
+        select: { user: { select: { mobile: true } } },
+      });
+      return alertNumbers(rows.map((r: { user: { mobile: string | null } | null }) => r.user?.mobile ?? "").join(","));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Plain-text alert to the owner's numbers (WA_ALERT_NUMBERS) that is not about
    * one request (spam blocked, "staff से बात"). Text inside the 24h window only;
    * otherwise it is just logged as not delivered. Never carries message content.
