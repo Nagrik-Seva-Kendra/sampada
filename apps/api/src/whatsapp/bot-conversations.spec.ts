@@ -97,6 +97,8 @@ describe("customer", () => {
     const w = front();
     await w.say("2");
     await w.say("1");
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
+    await w.say("1");
     await w.say("33 lakh");
     expect((await w.say("thanks")).replies).toEqual([THANKS_TEXT]);
     expect((await w.say("👍")).replies).toEqual([THANKS_TEXT]);

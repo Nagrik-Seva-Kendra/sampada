@@ -34,13 +34,15 @@ import {
 import { GUIDELINE_YEAR } from "./guideline/gwalior-2026-27.data.js";
 import { ALL_DISTRICTS, detectDistrict, districtByKey, districtRows, scanDistricts } from "./guideline/districts.js";
 import { inr, normDigits } from "./intake-rules.js";
+import { parseMoney } from "./wa-smart.js";
 
 export type GuideType = "plotRes" | "plotCom" | "plotInd" | "house" | "shop" | "flat" | "agri";
 export type GuideStep =
   | "NAME" | "DISTRICT" | "WARD" | "PICK" | "TYPE" | "AREA" | "CORNER" | "BOUNDARY"
   | "AGRI_AREA" | "DIVERTED" | "IRRIGATED" | "PARTIES"
   | "FLAT_USE" | "FLOOR" | "LIFT"
-  | "BUILD_KIND" | "FLOORS" | "AGE";
+  | "BUILD_KIND" | "FLOORS" | "AGE"
+  | "AMOUNT";
 export type AgriUnit = "hect" | "acre" | "bigha_p" | "bigha_k" | "sqm";
 export type AgriArea = { value: number; unit: AgriUnit };
 /** Agricultural land: not diverted, or diverted for homes / shops (calculator isDiv + use). */
@@ -77,6 +79,10 @@ export interface GuideState {
   buildKind?: ConstructionKind | null;
   floorAreas?: number[] | null;
   age?: number | null;
+  /** Started from a registry-cost question: the deal amount is asked before the answer (like the calculator's amount box). */
+  forCost?: boolean | null;
+  /** The deal amount was asked (answered with an amount, or "नहीं" = registry on the guideline value). */
+  amountAsked?: boolean | null;
   /** Road premium % the customer stated (calculator road input; else 0). */
   roadPct?: number | null;
 }
@@ -558,6 +564,8 @@ function agriNext(g: GuideState, fees: WaOfficeFees, data: GuidelineEntry[]): Gu
   const zone = detectZoneType(entry);
   const sqm = g.agriArea.unit === "sqm" ? g.agriArea.value : agriAreaToSqm(g.agriArea.value, g.agriArea.unit);
   if (!g.parties && zone && zoneThreshold(zone) > 0 && sqm > zoneThreshold(zone)) return { state: { ...g, step: "PARTIES" }, replies: [GUIDE_ASK_PARTIES] };
+  const ask = askAmount(g);
+  if (ask) return ask;
   const a = agriAnswer({ entry, area: g.agriArea, diverted: g.diverted, irrigated: g.irrigated ?? true, amount: g.amount, parties: g.parties, roadPct: g.roadPct }, fees);
   if (!a) return { state: null, replies: [`इस पंक्ति का क्षेत्र (नगर निगम / ग्रामीण) तालिका से तय नहीं हो पाया, इसलिए अनुमान नहीं दिया जा रहा। ${GUIDE_PDF_HINT}`], outcome: "unsupported-type" };
   return { state: null, replies: [a.text], outcome: "answered" };
@@ -646,6 +654,8 @@ function buildingNext(g: GuideState, fees: WaOfficeFees, data: GuidelineEntry[])
   if (!g.buildKind) return { state: { ...g, step: "BUILD_KIND" }, replies: [shop ? GUIDE_ASK_SHOP_KIND : GUIDE_ASK_HOUSE_KIND] };
   if (!g.floorAreas?.length) return { state: { ...g, step: "FLOORS" }, replies: [GUIDE_ASK_FLOORS] };
   if (g.age == null) return { state: { ...g, step: "AGE" }, replies: [GUIDE_ASK_AGE] };
+  const ask = askAmount(g);
+  if (ask) return ask;
   const a = buildingAnswer({ entry, shop, plot: g.area, corner: g.corner, kind: g.buildKind, floorAreas: g.floorAreas, age: g.age, amount: g.amount }, fees);
   if (!a) return { state: null, replies: [`इस पंक्ति में ${KIND_HI[g.buildKind]} निर्माण की दर नहीं है, इसलिए अनुमान नहीं दिया जा रहा। ${GUIDE_PDF_HINT}`], outcome: "not-found" };
   return { state: null, replies: [a.text], outcome: "answered" };
@@ -658,6 +668,8 @@ function flatNext(g: GuideState, fees: WaOfficeFees, data: GuidelineEntry[]): Gu
   if (g.flatCom == null) return { state: { ...g, step: "FLAT_USE" }, replies: [GUIDE_ASK_FLAT_USE] };
   if (g.floor == null || (g.floor === -1 && !g.flatCom)) return { state: { ...g, step: "FLOOR", floor: null }, replies: [g.flatCom ? GUIDE_ASK_FLOOR_COM : GUIDE_ASK_FLOOR] };
   if (!g.flatCom && g.floor > 0 && g.lift == null) return { state: { ...g, step: "LIFT" }, replies: [GUIDE_ASK_LIFT] };
+  const ask = askAmount(g);
+  if (ask) return ask;
   const a = flatAnswer({ entry, area: g.area, commercial: !!g.flatCom, floor: g.floor, lift: !!g.lift, amount: g.amount }, fees);
   if (!a) return { state: null, replies: [`इस पंक्ति में ${g.flatCom ? "व्यावसायिक" : "आवासीय"} फ़्लैट की दर नहीं है, इसलिए अनुमान नहीं दिया जा रहा। ${GUIDE_PDF_HINT}`], outcome: "not-found" };
   return { state: null, replies: [a.text], outcome: "answered" };
@@ -671,6 +683,15 @@ export interface GuideTurn {
   /** Why it ended without a value (for the log). */
   outcome?: "answered" | "not-found" | "unsupported-type";
 }
+
+export const GUIDE_ASK_AMOUNT =
+  'सौदा (रजिस्ट्री) कितनी राशि में हो रहा है? जैसे "25 लाख"।\nपता न हो, या रजिस्ट्री गाइडलाइन पर ही होनी है, तो "नहीं" लिखें।';
+
+/** Like the office calculator's "registry amount" box: asked once, after the property is fully described. */
+const askAmount = (g: GuideState): GuideTurn | null =>
+  g.forCost && g.amount == null && !g.amountAsked ? { state: { ...g, step: "AMOUNT" }, replies: [GUIDE_ASK_AMOUNT] } : null;
+
+const NO_AMOUNT = /^(नहीं|नही|no|n|nahi|nahin|पता नहीं|पता नही|pata nahi|गाइडलाइन पर|guideline par|guideline pe|-)[\s!.।]*$/i;
 
 /** Fill the state from what the text says, without overwriting answers already given. */
 export function mergeFacts(g: GuideState, f: GuideFacts): GuideState {
@@ -723,6 +744,8 @@ export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEn
   if (!g.area) return { state: { ...g, step: "AREA" }, replies: [GUIDE_ASK_AREA] };
   if (g.corner == null) return { state: { ...g, step: "CORNER" }, replies: [GUIDE_ASK_CORNER] };
   if (g.boundary == null) return { state: { ...g, step: "BOUNDARY" }, replies: [GUIDE_ASK_BOUNDARY] };
+  const ask = askAmount(g);
+  if (ask) return ask;
   const entry = data.find((e) => e.sno === g.sno)!;
   const a = guideAnswer({ entry, type: g.type as "plotRes" | "plotCom" | "plotInd", area: g.area, corner: g.corner, boundary: g.boundary, amount: g.amount, roadPct: g.roadPct }, fees);
   return { state: null, replies: [a.text], outcome: "answered" };
@@ -731,6 +754,13 @@ export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEn
 /** The customer's answer to the current question; an unclear answer repeats the question with a hint. */
 export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, given?: GuidelineEntry[]): GuideTurn {
   const f = guideFacts(text);
+  // A cost question: the deal amount may come with any answer ("33 लाख में, गंगा विहार ...") -- kept, not asked again.
+  const said = g.forCost && g.amount == null && g.step !== "AMOUNT" ? parseMoney(text) : null;
+  if (said) {
+    g = { ...g, amount: said, amountAsked: true };
+    // Only the amount, while the place is asked: noted, and the place asked again.
+    if (g.step === "NAME" && !f.name && !f.ward && !f.area && !f.district) return { state: g, replies: [`✅ राशि ₹${inr(said)} नोट कर ली। ${GUIDE_ASK_NAME}`] };
+  }
   // A district named while choosing the row (or before it): look again in that district.
   if (!given && f.district && f.district !== (g.district ?? "gwalior") && (g.step === "NAME" || g.step === "WARD" || g.step === "PICK" || g.step === "DISTRICT")) {
     return guideNext(mergeFacts({ ...g, district: f.district, step: "NAME", options: undefined, sno: null, ward: g.step === "DISTRICT" ? g.ward : null, name: f.name ?? g.name }, f), fees);
@@ -738,6 +768,7 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
   const data = given ?? districtRows(g.district);
   let next: GuideState = g;
   let unclear: string | null = null;
+  let lakhNote: string | null = null;
   switch (g.step) {
     case "DISTRICT": {
       const opts = g.districtOptions ?? [];
@@ -855,6 +886,19 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       next = { ...g, lift: l };
       break;
     }
+    case "AMOUNT": {
+      if (NO_AMOUNT.test(text.trim())) {
+        next = { ...g, amountAsked: true };
+        break;
+      }
+      const bareLakh = normDigits(text).trim().match(/^(\d{1,3}(?:\.\d+)?)\s*[.)।]?$/);
+      const money = parseMoney(text);
+      const m = money ?? (bareLakh && Number(bareLakh[1]) > 0 ? Math.round(Number(bareLakh[1]) * 1e5) : null);
+      if (!money && m) lakhNote = `(₹${Number(bareLakh![1])} लाख माना है — अलग राशि हो तो पूरी लिखें, जैसे 20,50,000)`;
+      if (!m) unclear = GUIDE_ASK_AMOUNT;
+      next = { ...g, amount: m, amountAsked: true };
+      break;
+    }
     case "IRRIGATED": {
       const i = readIrrigated(text);
       if (i == null) unclear = GUIDE_ASK_IRRIGATED;
@@ -864,5 +908,6 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
   }
   if (unclear) return { state: g, replies: [g.step === "AREA" || g.step === "NAME" || g.step === "DISTRICT" || g.step === "AGRI_AREA" || g.step === "FLOORS" ? unclear : `समझ नहीं आया। ${unclear}`] };
   // Anything else the answer also says (e.g. the area together with the type).
-  return guideNext(mergeFacts(next, f), fees, given);
+  const turn = guideNext(mergeFacts(next, f), fees, given);
+  return lakhNote ? { ...turn, replies: [lakhNote, ...turn.replies] } : turn;
 }

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrontDoorService } from "./front-door.service.js";
 import { CHECKLIST_RE } from "./satisfaction.js";
 import { COST_AMOUNT_ASK, COST_KIND_ASK, MENU_TEXT, parseMenuChoice, parseMoney, REGISTRY_WORD } from "./wa-smart.js";
+import { GUIDE_ASK_NAME } from "./guideline-chat.js";
 import { VOICE_NOT_HEARD, WhatsappService } from "./whatsapp.service.js";
 
 // These conversations check the exact reply text; tap menus (buttons / list) are tested in wa-choices.spec.ts.
@@ -111,7 +112,9 @@ describe("conversations", () => {
   it("'registry' answers the document question inside the cost questions", async () => {
     const w = world();
     await w.say("2");
-    expect((await w.say("registry")).replies).toEqual([COST_AMOUNT_ASK]);
+    expect((await w.say("registry")).replies).toEqual([GUIDE_ASK_NAME]);
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
+    await w.say("1");
     const r = await w.say("bees lakh");
     expect(r.replies.join("\n")).toContain("₹20,00,000");
   });
@@ -119,6 +122,8 @@ describe("conversations", () => {
   it("a bare '20' at the amount question is 20 lakh, said so", async () => {
     const w = world();
     await w.say("2");
+    await w.say("1");
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
     await w.say("1");
     const r = await w.say("20");
     expect(r.replies[0]).toContain("₹20 लाख माना है");
@@ -128,13 +133,20 @@ describe("conversations", () => {
   it("an amount with a unit at the document question gives the estimate", async () => {
     const w = world();
     await w.say("2");
-    expect((await w.say("5 लाख का")).replies.join("\n")).toContain("₹5,00,000");
+    // The amount is kept; the place comes first (never a cost on the amount alone).
+    const r5 = (await w.say("5 लाख का")).replies;
+    expect(r5[0]).toContain("₹5,00,000 नोट कर ली");
+    expect(r5[0]).toContain(GUIDE_ASK_NAME);
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
+    expect((await w.say("1")).replies.join("\n")).toContain("₹5,00,000");
   });
 
   it("an English sentence gets the same answers", async () => {
     const w = world();
     expect((await w.say("Hello")).replies).toEqual([MENU_TEXT]);
-    expect((await w.say("What are the charges for a registry of 20 lakh")).replies.join("\n")).toContain("₹20,00,000");
+    expect((await w.say("What are the charges for a registry of 20 lakh")).replies[0]).toContain(GUIDE_ASK_NAME);
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
+    expect((await w.say("1")).replies.join("\n")).toContain("₹20,00,000");
   });
 });
 
@@ -179,7 +191,7 @@ describe("customer voice notes", () => {
   it("heard → handled like typed text", async () => {
     const s = await service(async () => ({ ok: true, text: "रजिस्ट्री का खर्चा बीस लाख" }));
     await s.voice();
-    expect(s.sent.join("\n")).toContain("₹20,00,000");
+    expect(s.sent.join("\n")).toContain("गाइडलाइन के लिए कॉलोनी"); // the cost starts with the place, like the calculator
     expect(s.sent).not.toContain(VOICE_NOT_HEARD);
   });
 
@@ -247,7 +259,7 @@ describe("tap menus (buttons / list) through the webhook", () => {
     expect(kind.interactive.body.text).toContain("खर्च का अनुमान");
 
     await s.tap("opt:1", kind.interactive.type === "button" ? "button_reply" : "list_reply");
-    expect(s.posts.at(-1)).toMatchObject({ type: "text", text: { body: COST_AMOUNT_ASK } });
+    expect(s.posts.at(-1)).toMatchObject({ type: "text", text: { body: GUIDE_ASK_NAME } });
   });
 
   it("Meta refuses the buttons → the same text goes, nothing lost", async () => {

@@ -3,7 +3,7 @@ import { Logger } from "@nestjs/common";
 import { DEFAULT_ATTENDANCE_SETTINGS } from "@sampada/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrontDoorService } from "./front-door.service.js";
-import { GUIDE_ASK_BOUNDARY, GUIDE_ASK_CORNER, GUIDE_ASK_TYPE } from "./guideline-chat.js";
+import { GUIDE_ASK_BOUNDARY, GUIDE_ASK_CORNER, GUIDE_ASK_NAME, GUIDE_ASK_TYPE } from "./guideline-chat.js";
 import { asksGuideline, COST_AMOUNT_ASK, COST_AMOUNT_UNCLEAR, COST_KIND_ASK, MENU_TEXT, parseMoney } from "./wa-smart.js";
 import { WhatsappService } from "./whatsapp.service.js";
 
@@ -95,8 +95,8 @@ describe("cost flow: the 7:09 PM conversation", () => {
   it("amount + guideline ask in AMOUNT step → the office calculator's guideline (row confirmed, type and corner asked), not the document menu", async () => {
     const w = world();
     expect((await w.say("2")).replies).toEqual([COST_KIND_ASK]);
-    expect((await w.say("1")).replies).toEqual([COST_AMOUNT_ASK]);
-    const pick = await w.say(CUSTOMER_TEXT);
+    expect((await w.say("1")).replies).toEqual([GUIDE_ASK_NAME]);
+    const pick = await w.say(CUSTOMER_TEXT); // the amount in the same message is kept
     expect(pick).toMatchObject({ route: "cost", force: true });
     expect(pick.replies[0]).toContain("1. क्र. 845 — सिंधिया नगर श्री गंगा विहार इन्क्लेव (वार्ड 60)");
     expect(pick.replies[0]).not.toContain("कौन सा दस्तावेज़");
@@ -117,32 +117,36 @@ describe("cost flow: the 7:09 PM conversation", () => {
     expect(r.replies[0]).toContain("33,47,000");
     expect(r.replies[1]).toContain("पंक्ति नहीं मिली");
     expect(r.replies[1]).toContain("PDF");
-    expect(w.contacts.get(PHONE).state).toEqual({ mode: "cost", step: "AMOUNT", guideline: null, amount: 3_347_000 });
+    expect(w.contacts.get(PHONE).state).toEqual({ mode: "cost", step: "AMOUNT", guideline: null, amount: 3_347_000, guideTried: true });
     const doc = await w.front.handleDocument(PHONE, { key: "k", buf: Buffer.from("x"), mime: "application/pdf" } as any);
     expect(doc!.replies).toHaveLength(1);
     expect(doc!.replies[0]).toContain("33,47,000");
     expect(w.contacts.get(PHONE).state).toBeNull();
   });
 
-  it("'33 lakh 47 hajaar pe' answers the amount question", async () => {
+  it("'33 lakh 47 hajaar pe' at the place question: amount noted, place asked; then the estimate uses it", async () => {
     const w = world();
     await w.say("2");
     await w.say("1");
     const r = await w.say("33 lakh 47 hajaar pe");
     expect(r.replies).toHaveLength(1);
     expect(r.replies[0]).toContain("33,47,000");
+    expect(r.replies[0]).toContain(GUIDE_ASK_NAME);
+    expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "guide", step: "NAME", amount: 3_347_000 });
+    await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
+    const ans = (await w.say("1")).replies.join("\n");
+    expect(ans).toContain("रजिस्ट्री राशि: ₹33,47,000");
     expect(w.contacts.get(PHONE).state).toBeNull();
   });
 
   it("an amount at the document question means a registry; no amount → clear message, forced past the no-repeat filter", async () => {
     const w = world();
     await w.say("2");
-    expect((await w.say("33 लाख 47 हज़ार की रजिस्ट्री")).replies[0]).toContain("33,47,000");
+    const noted = (await w.say("33 लाख 47 हज़ार की रजिस्ट्री")).replies[0]!;
+    expect(noted).toContain("33,47,000");
+    expect(noted).toContain(GUIDE_ASK_NAME); // never a cost on the amount alone
     await w.say("2");
     await w.say("1");
-    const bad = await w.say("pata nahi abhi");
-    expect(bad).toMatchObject({ replies: [COST_AMOUNT_UNCLEAR], route: "cost", force: true });
-    expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "cost", step: "AMOUNT" });
     // Guideline words with a locality → the guideline questions (rows listed, none picked).
     const g = await w.say("guideline bata do Ganga vihar");
     expect(g.force).toBe(true);
@@ -191,9 +195,11 @@ describe("webhook: cost answers are never swallowed; silent batches say why", ()
     const say = service(w.front, sent);
     await say("2");
     await say("1");
+    await say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
     await say("pata nahi");
-    await say("abhi pata nahi");
-    expect(sent.filter((t) => t === COST_AMOUNT_UNCLEAR)).toHaveLength(2);
+    await say("pata nahi");
+    // The same "pick a number" answer goes both times -- cost/guideline answers are never swallowed.
+    expect(sent.filter((t) => t.startsWith("कृपया सूची में से नंबर लिखें"))).toHaveLength(2);
     await say("hello");
     await say("hello");
     // The menu again within 10 minutes: a short nudge instead of silence.
@@ -207,6 +213,6 @@ describe("webhook: cost answers are never swallowed; silent batches say why", ()
     await say("2");
     await say("2");
     expect(sent.at(-1)).toContain("ऊपर की राशि ₹54,563 पर 5.1%");
-    expect(logged).toContain("guideline chat ********5648 step=- outcome=answered");
+    expect(logged).toContain("guideline chat step=- outcome=answered"); // no number in this log line
   });
 });

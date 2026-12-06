@@ -37,7 +37,7 @@ How to talk:
 
 Facts and figures -- strict:
 - Never invent fees, percentages, amounts, dates, timelines, document lists or legal rules. Use only what a tool returns, and copy every number exactly.
-- For a registry cost question with an amount, call cost_estimate. Without an amount, ask for the amount (e.g. "20 लाख").
+- For any registry cost question (with or without an amount), call start_guideline_questions and pass what they said, including the amount. It asks the place, property type and area like the office calculator, values the property and gives the cost. Never work out a cost from an amount alone.
 - For process / legal / document questions, call faq first. If it has no answer and you are not certain, call forward_question -- the office will reply in this chat -- and tell the customer so.
 - For the guideline value (collector rate) of a place, call start_guideline_questions; it takes over and asks the customer step by step.
 - To start a draft, call start_draft (it tells them which papers to send here).
@@ -60,16 +60,13 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 });
 
 export const AI_TOOLS: AiTool[] = [
-  tool("cost_estimate", "Registry (sale deed) cost estimate for a property amount in rupees: stamp duty, registration fee, office fee.", {
-    amount_rupees: { type: "number", description: "Property / registry amount in rupees, e.g. 2000000 for 20 lakh." },
-  }, ["amount_rupees"]),
   tool("faq", "The office's approved answer to a process / legal / document question, or NO_ANSWER.", {
     question: { type: "string", description: "The customer's question, in their words." },
   }, ["question"]),
   tool("forward_question", "Send a question the assistant cannot answer to the office; they reply in this chat.", {
     question: { type: "string" },
   }, ["question"]),
-  tool("start_guideline_questions", "Hand over to the guideline-value questions (place, ward, property type ...). Ends your turn.", {
+  tool("start_guideline_questions", "Guideline value AND registry cost: hands over to the step-by-step questions (place, ward, property type, area, deal amount ...) like the office calculator. Ends your turn.", {
     what_they_said: { type: "string", description: "What the customer said about the place, if anything." },
   }, ["what_they_said"]),
   tool("start_draft", "Tell the customer how to start a draft (which papers to send here). Ends your turn."),

@@ -19,13 +19,12 @@ import { type AiToolbox, AiChatService } from "./ai-chat.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type GuideState, type GuideTurn, guideFacts, guideNext, guideReply, mergeFacts } from "./guideline-chat.js";
-import { normDigits } from "./intake-rules.js";
+import { inr, normDigits } from "./intake-rules.js";
 import { requestLink } from "./wa-alerts.js";
 import { deleteMedia } from "./wa-media.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import {
   asksGuideline,
-  COST_AMOUNT_ASK,
   COST_AMOUNT_UNCLEAR,
   COST_KIND_ASK,
   flatFeeText,
@@ -95,12 +94,15 @@ export interface FrontReply {
 }
 
 type State =
-  | { mode: "cost"; step: "KIND" | "AMOUNT"; guideline?: { value: number; sdPct: number } | null; amount?: number | null }
+  | { mode: "cost"; step: "KIND" | "AMOUNT"; guideline?: { value: number; sdPct: number } | null; amount?: number | null; guideTried?: boolean }
   | GuideState
   | { mode: "call"; step: "CHOICE" }
   | { mode: "callback"; step: "WHEN" }
   | { mode: "callback"; step: "PURPOSE"; at: string | null; atText: string | null }
   | null;
+
+/** A registry-cost question (as opposed to "what is the guideline rate"). */
+const COST_WORDS = /खर्च|kharch|kharcha|cost|फीस|fees?\b|शुल्क|shulk|स्टाम्प|स्टांप|stamp|duty|ड्यूटी|कितना लगेगा|kitna lagega/i;
 
 export const CALL_CHOICE_TEXT = "1. मैं अभी ऑफिस को कॉल करूँगा\n2. ऑफिस मुझे कॉल करे (कॉल बैक)";
 export const CALLBACK_WHEN_ASK = 'आपको कब कॉल करें? जैसे "आज 4 बजे", "कल सुबह" — या "अभी" लिखें।';
@@ -380,7 +382,9 @@ export class FrontDoorService {
       },
       forwardQuestion: (question) => this.forwardQuestion(phone, question, now),
       startGuideline: async (said) => {
-        const g = await this.guideStart(phone, null, said);
+        // "50 लाख की रजिस्ट्री का खर्च": the amount said is kept as the consideration.
+        const amount = parseMoney(said);
+        const g = await this.guideStart(phone, amount, said, amount != null || COST_WORDS.test(said));
         return { replies: g.replies, route: g.route };
       },
       startDraft: async () => ({ replies: [DRAFT_HOWTO], route: "draft-howto" }),
@@ -525,8 +529,9 @@ export class FrontDoorService {
     const g = deed?.property ? await this.guideline.lookup(deed.property, { owners: deed.buyers?.length }).catch(() => null) : null;
     const amount = state.amount ?? null;
     if (!g) {
-      await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT", guideline: null, amount } });
-      return { replies: ["इस दस्तावेज़ से गाइडलाइन अपने-आप नहीं मिल पाई।\n" + COST_AMOUNT_ASK], route: "cost" };
+      // Not read from the file: value it by the questions instead (place, type, area), like the calculator.
+      const g = await this.guideStart(phone, amount, "", true);
+      return { ...g, replies: ["इस दस्तावेज़ से गाइडलाइन अपने-आप नहीं मिल पाई।", ...g.replies] };
     }
     const guideline = { value: g.marketValue, sdPct: g.stamp.sdPct };
     await this.setContact(phone, { state: amount ? null : { mode: "cost", step: "AMOUNT", guideline } });
@@ -550,10 +555,7 @@ export class FrontDoorService {
       if (this.wantsGuideline(text)) return this.guideStart(phone, null, text);
       const kind = parseCostKind(text);
       if (!kind) return { replies: [COST_KIND_ASK], route: "cost", force: true };
-      if (kind === "registry") {
-        await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT" } });
-        return { replies: [COST_AMOUNT_ASK], route: "cost" };
-      }
+      if (kind === "registry") return this.guideStart(phone, amount, text, true);
       await this.setContact(phone, { state: null });
       return { replies: [flatFeeText(kind, fees)], route: "cost" };
     }
@@ -583,8 +585,9 @@ export class FrontDoorService {
     fees: WaOfficeFees,
   ): Promise<FrontReply> {
     const guideline = state.guideline ?? null;
-    // Guideline asked in words: worked out with the office calculator (asking what is missing).
-    if (!guideline && asksGuideline(text)) return this.guideStart(phone, amount, text);
+    // Like the office calculator: no guideline value yet -> value the property first (place, type,
+    // area ...), keeping the amount as the consideration. Never a cost on the amount alone.
+    if (!guideline && !state.guideTried) return this.guideStart(phone, amount, text, true);
     await this.setContact(phone, { state: null });
     return { replies: [registryCostText({ amount, guideline }, fees)], route: "cost", force: true };
   }
@@ -599,13 +602,19 @@ export class FrontDoorService {
     return !!(f.name || f.ward || f.area);
   }
 
-  private async guideStart(phone: string, amount: number | null, text: string): Promise<FrontReply> {
-    const g = mergeFacts({ mode: "guide", step: "NAME", amount }, guideFacts(text));
-    return this.guideTurn(phone, guideNext(g, await this.fees()), amount);
+  private async guideStart(phone: string, amount: number | null, text: string, forCost = false): Promise<FrontReply> {
+    const g = mergeFacts({ mode: "guide", step: "NAME", amount, forCost, amountAsked: amount != null }, guideFacts(text));
+    const turn = guideNext(g, await this.fees());
+    // "33 लाख की रजिस्ट्री": say the amount was noted before asking the place.
+    if (forCost && amount && turn.state?.step === "NAME") turn.replies = [`✅ राशि ₹${inr(amount)} नोट कर ली। ${turn.replies[0]}`, ...turn.replies.slice(1)];
+    return this.guideTurn(phone, turn, amount);
   }
 
   private async guide(phone: string, state: GuideState, text: string): Promise<FrontReply> {
-    return this.guideTurn(phone, guideReply(state, text, await this.fees()), state.amount);
+    const turn = guideReply(state, text, await this.fees());
+    // The amount may have come with this answer (a cost question): keep it for the no-row fallback too.
+    const amount = turn.state?.amount ?? state.amount ?? (state.forCost ? parseMoney(text) : null);
+    return this.guideTurn(phone, turn, amount);
   }
 
   /**
@@ -617,10 +626,11 @@ export class FrontDoorService {
     if (turn.state) await this.setContact(phone, { state: turn.state });
     else if (turn.outcome === "answered") await this.setContact(phone, { state: null });
     else {
-      await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT", guideline: null, amount } });
+      // The place was not found: only a rough figure on the amount from here (no second round of place questions).
+      await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT", guideline: null, amount, guideTried: true } });
       if (amount) replies = [registryCostText({ amount, guideline: null }, await this.fees()), ...replies];
     }
-    this.log.log(`guideline chat ${maskPhone(phone)} step=${turn.state?.step ?? "-"} outcome=${turn.outcome ?? "asking"}`);
+    this.log.log(`guideline chat step=${turn.state?.step ?? "-"} outcome=${turn.outcome ?? "asking"}`);
     return { replies, route: "cost", force: true };
   }
 
