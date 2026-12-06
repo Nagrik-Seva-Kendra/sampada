@@ -6,7 +6,7 @@
  * same ones the cost estimate uses (wa-smart.ts, guideline-chat.ts).
  */
 import { normDigits } from "./intake-rules.js";
-import { geoTagConfig } from "./registry-flow.js";
+import { ANYWHERE_RULES, geoTagConfig } from "./registry-flow.js";
 
 export interface FaqAnswer {
   topic: string;
@@ -30,6 +30,9 @@ const OTHER_DOCS: [RegExp, string][] = [
 const FAMILY = /भाई|bhai|बहन|behen|bahan|बेटे|बेटा|beta|bete|बेटी|beti|पत्नी|patni|wife|पति|pati|husband|मां|माँ|maa|mummy|पापा|papa|पिता|pita|father|mother|son|daughter|brother|sister|परिवार|parivar|family/i;
 const TRANSFER = /ट्रांसफर|transfer|नाम\s*(करना|करनी|करवाना|करवानी|कर|चढ़)|naam\s*(karna|karni|karwana|karwani|kar|chadh)|नाम पर|naam par|naam pe|नाम करनी|देनी है|deni hai|देना है|dena hai/i;
 
+const ANYWHERE =
+  /anywhere|एनीव्हेयर|(दूसर|अन्य|किसी भी|dusr|doosr|kisi bhi|other|any)\S*\s+(\S+\s+){0,3}(जिल|jil|district|शहर|shahar|sheher|ऑफिस|ऑफ़िस|office|कार्यालय|karyalay|sro|रजिस्ट्रार|registrar)/i;
+const REGISTRY_WORD = /रजिस्ट्री|registry|registri|रजिस्ट्रेशन|registration|बैनामा|bainama|पंजीयन|panjiyan/i;
 const WITNESS = /गवाह|gawah|gavah|gwah|gawaah|witness/i;
 const WOMAN = /महिला|mahila|पत्नी|patni|wife|बेटी|beti|पुत्री|मां के नाम|माँ के नाम|maa ke naam|mother|women|woman|lady|ladies|female|औरत|aurat|स्त्री/i;
 const CHEAPER = /छूट|chhoot|chhut|chut|choot|सस्त|sast|कम\s*(लग|पड|होत)|kam\s*(lag|pad|hot)|less|discount|concession|फ़ायदा|फायदा|fayda|faida|benefit|cheap|फीस|fees?\b|शुल्क|shulk|खर्च|kharch|stamp|स्टाम्प|स्टांप|duty|ड्यूटी|registration|पंजीयन/i;
@@ -163,6 +166,15 @@ export function faqAnswer(text: string): FaqAnswer | null {
       alert: `${doc} के लिए पूछ रहे हैं`,
     };
   }
+  if (ANYWHERE.test(s) && (REGISTRY_WORD.test(s) || /anywhere/i.test(s))) {
+    return {
+      topic: "anywhere",
+      text:
+        "जी हाँ, संपदा 2.0 में अब संपत्ति के क्षेत्र से अलग, किसी दूसरे उप पंजीयक कार्यालय में भी रजिस्ट्री हो सकती है — जैसे दूसरे जिले की संपत्ति की रजिस्ट्री ग्वालियर में।\n\n" +
+        ANYWHERE_RULES +
+        '\n\nड्राफ्ट शुरू करने के लिए "1" लिखें — रजिस्ट्री का कार्यालय बॉट आपसे पूछेगा।',
+    };
+  }
   if (WITNESS.test(s)) {
     return {
       topic: "witness",
@@ -232,7 +244,8 @@ export function faqAnswer(text: string): FaqAnswer | null {
       text:
         "• क्रेता और विक्रेता: मूल आधार कार्ड और PAN कार्ड\n" +
         "• दोनों गवाह: मूल आधार कार्ड\n" +
-        "PAN न हो तो फ़ॉर्म 60 भरकर काम हो जाता है — स्टाफ बता देगा।",
+        "PAN न हो तो फ़ॉर्म 60 भरकर काम हो जाता है — स्टाफ बता देगा।\n" +
+        "(दूसरे कार्यालय में रजिस्ट्री — Anywhere Registration — में ₹10 लाख से ऊपर सभी का PAN ज़रूरी है; फ़ॉर्म 60 नहीं चलता।)",
     };
   }
   if (PAYMENT.test(s)) {

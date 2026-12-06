@@ -370,6 +370,13 @@ function RegistryCard({ r }: { r: WaRequestDetail }) {
         </button>
       </div>
       {s.reminderSentAt && <p className="doc-sub">{t("rgReminderSent", { at: formatDate(s.reminderSentAt, lang) })}</p>}
+      {s.anywhereSro && (
+        <div style={{ marginTop: 10 }}>
+          <p style={{ fontWeight: 600 }}>🏢 {t("rgAnywhere", { sro: s.anywhereSro })}</p>
+          <p className="doc-sub">{t("rgAnywhereRules")}</p>
+          {s.anywherePanPending && <p className="status-pill warn">⚠️ {t("rgAnywherePan")}</p>}
+        </div>
+      )}
       <div style={{ borderTop: "1px solid var(--border, #e5e5e5)", marginTop: 12, paddingTop: 10 }}>
         <p style={{ fontWeight: 600 }}>
           {t("rgGeoMode", { mode: s.geoTagMode === "STAFF" ? t("rgGeoStaff") : s.geoTagMode === "SELF" ? t("rgGeoSelf") : t("rgGeoNone") })}{" "}

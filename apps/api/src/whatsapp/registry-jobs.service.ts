@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@ne
 import { WA_TEMPLATES } from "@sampada/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { addDay, istToday } from "./registry-date.js";
-import { geoTagReminderLine, registryReminderText, registryWhenHi } from "./registry-flow.js";
+import { anywhereSroOf, geoTagReminderLine, registryReminderText, registryWhenHi } from "./registry-flow.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { requestRef } from "./wa-requests.mapper.js";
 
@@ -58,7 +58,7 @@ export class RegistryJobsService implements OnModuleInit, OnModuleDestroy {
         registryReminderSentAt: null,
         workStatus: { notIn: ["REJECTED"] },
       },
-      select: { id: true, organizationId: true, phone: true, registryDate: true, registryTime: true, geoTagMode: true },
+      select: { id: true, organizationId: true, phone: true, registryDate: true, registryTime: true, geoTagMode: true, data: true },
       take: 200,
     });
     let sent = 0;
@@ -72,7 +72,7 @@ export class RegistryJobsService implements OnModuleInit, OnModuleDestroy {
           draftIntakeId: r.id,
           kind: "REGISTRY",
           to: r.phone,
-          text: registryReminderText(ref, r.registryDate!, r.registryTime, r.geoTagMode),
+          text: registryReminderText(ref, r.registryDate!, r.registryTime, r.geoTagMode, anywhereSroOf(r.data)),
           template: {
             name: WA_TEMPLATES.registryReminder.name,
             language: WA_TEMPLATES.registryReminder.language,

@@ -1,3 +1,4 @@
+import { anywhereSroOf } from "./registry-flow.js";
 /**
  * Pure mapping from DraftIntake rows to the web API shapes in
  * @sampada/shared (whatsapp-request.ts). Aadhaar/PAN only ever leave here masked;
@@ -155,6 +156,8 @@ export function scheduleOf(row: DraftIntakeRow): WaRegistrySchedule {
     geoTagPhotos: row.geoTagPhotos ?? null,
     geoTagTakenAt: row.geoTagTakenAt?.toISOString() ?? null,
     geoTagFee: Number.isFinite(fee) && fee >= 0 ? fee : 250,
+    anywhereSro: anywhereSroOf(row.data),
+    anywherePanPending: !!anywhereSroOf(row.data) && (row.data as Record<string, unknown> | null)?.anywherePanPending === true,
   };
 }
 

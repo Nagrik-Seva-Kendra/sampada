@@ -1,8 +1,10 @@
 import {
+  addDay,
   checkRegistryDate,
   dateProblemHi,
   dayHi,
   NEW_RATES_WARNING,
+  nextOpenDay,
   parseRegistryDate,
   parseTimeOfDay,
   type RegistryRules,
@@ -14,10 +16,44 @@ import {
  * second date, morning / afternoon, and who takes the geo-tag photo. Pure --
  * the intake service saves `data` and moves on when `done` is true.
  */
-export const REGISTRY_STEPS = ["REG_DATE", "REG_ALT", "REG_TIME", "GEOTAG"] as const;
+export const REGISTRY_STEPS = ["REG_PLACE", "REG_SRO", "REG_DATE", "REG_ALT", "REG_TIME", "GEOTAG"] as const;
 export type RegistryStep = (typeof REGISTRY_STEPS)[number];
 export const isRegistryStep = (s: string): s is RegistryStep => (REGISTRY_STEPS as readonly string[]).includes(s);
-export const REGISTRY_KEEP = ["regDate", "regAlt", "regTime", "geoTagMode", "regRulesShown"];
+export const REGISTRY_KEEP = ["regAnywhere", "regSro", "anywherePanPending", "regDate", "regAlt", "regTime", "geoTagMode", "regRulesShown"];
+
+// ---------- Anywhere Registration (SAMPADA 2.0): registry at an SRO other than the property's ----------
+/** SAMPADA: slots at another SRO open only from the sixth day from today. */
+export const ANYWHERE_FIRST_DAY_OFFSET = 5;
+/** SAMPADA: above this value every party needs PAN KYC; Form 60 is not accepted. */
+export const ANYWHERE_PAN_ABOVE = 1_000_000;
+
+export const ANYWHERE_RULES = [
+  "📍 दूसरे कार्यालय में रजिस्ट्री (Anywhere Registration) की शर्तें:",
+  "• सिर्फ़ कार्यालय में आकर रजिस्ट्री होगी — वीडियो KYC से नहीं।",
+  "• सभी पक्षकारों का आधार KYC पूरा होना चाहिए।",
+  "• ₹10 लाख से ऊपर के सौदे में सभी का PAN KYC ज़रूरी है; Form 60 वालों को यह सुविधा नहीं मिलेगी।",
+  "• प्रस्तुति गवाह (presentation witness) ज़रूरी है।",
+  "• सभी पक्षकार और गवाह उसी कार्यालय में उपस्थित रहेंगे।",
+  "• स्लॉट आज से छठे दिन से ही मिलेगा।",
+].join("\n");
+
+/** The office's usual SRO offered as the default (ANYWHERE_DEFAULT_SRO, e.g. "ग्वालियर-2"). */
+export function defaultSro(): string | null {
+  const v = process.env.ANYWHERE_DEFAULT_SRO?.trim();
+  return v ? v.slice(0, 60) : null;
+}
+
+/** Earliest registry day at another SRO: the sixth day from today, moved to the next open day. */
+export function anywhereEarliest(today: string, rules: RegistryRules): string {
+  return nextOpenDay(addDay(today, ANYWHERE_FIRST_DAY_OFFSET), rules);
+}
+
+/** Over ₹10 lakh with no PAN on file for the person the bot collected (buyer, or mortgagor). */
+function panMissingForAnywhere(d: any): boolean {
+  const value = Number(d.dealValue ?? d.amount ?? 0);
+  if (!(value > ANYWHERE_PAN_ABOVE)) return false;
+  return d.deedType === "mortgage" ? !d.mortgagorPan : !d.buyerPan;
+}
 
 const YES = /^(हाँ|हां|हा|ha|haan|han|yes|y|ok|ठीक है|ठीक|सही)[\s!.।]*$/i;
 const NO = /^(नहीं|नही|no|n|nahi|nahin|नहीं चाहिए|कोई नहीं|koi nahi)[\s!.।]*$/i;
@@ -37,6 +73,9 @@ export function geoTagConfig(): GeoTagConfig {
 
 /** The next registry question, or null when all are answered. */
 export function registryNext(d: any): RegistryStep | null {
+  // Requests that already answered the date / geo-tag questions (started before this step existed) are not asked again.
+  if (!("regAnywhere" in d) && !("regDate" in d) && !d.geoTagMode) return "REG_PLACE";
+  if (d.regAnywhere && !d.regSro) return "REG_SRO";
   if (!("regDate" in d)) return "REG_DATE";
   if (d.regDate && !("regAlt" in d)) return "REG_ALT";
   if (d.regDate && !d.regTime) return "REG_TIME";
@@ -45,6 +84,17 @@ export function registryNext(d: any): RegistryStep | null {
 }
 
 export const ID_REMINDER = "📌 रजिस्ट्री के दिन सभी पक्षकार (क्रेता, विक्रेता) और 2 गवाह अपना मूल पहचान पत्र (आधार कार्ड, PAN कार्ड) साथ लाएँ।";
+
+/** The other SRO chosen for a request (Anywhere Registration), read from its saved bot data; null otherwise. */
+export function anywhereSroOf(data: unknown): string | null {
+  const d = (data ?? {}) as Record<string, unknown>;
+  return d.regAnywhere === true && typeof d.regSro === "string" && d.regSro.trim() ? d.regSro.trim() : null;
+}
+
+/** Extra reminder line when the registry is at another SRO. */
+export function anywhereReminderLine(sro: string | null | undefined): string | null {
+  return sro ? `🏢 रजिस्ट्री कार्यालय: ${sro} — सभी पक्षकार और प्रस्तुति गवाह वहीं उपस्थित रहें (वीडियो KYC नहीं)।` : null;
+}
 
 export function geoTagAsk(c = geoTagConfig()): string {
   return [
@@ -56,6 +106,14 @@ export function geoTagAsk(c = geoTagConfig()): string {
 
 export function registryAsk(step: RegistryStep, d: any): string {
   switch (step) {
+    case "REG_PLACE":
+      return "रजिस्ट्री किस उप पंजीयक कार्यालय में करवाना चाहेंगे? नंबर लिखें:\n1. संपत्ति के क्षेत्र वाले कार्यालय में\n2. किसी दूसरे कार्यालय में (Anywhere Registration — जैसे ग्वालियर)";
+    case "REG_SRO": {
+      const def = defaultSro();
+      return def
+        ? `किस कार्यालय में? "${def}" के लिए "हाँ" लिखें, या कार्यालय का नाम लिखें (जैसे भोपाल-1)।`
+        : "किस कार्यालय में? कार्यालय का नाम लिखें (जैसे ग्वालियर-2)।";
+    }
     case "REG_DATE":
       return 'रजिस्ट्री किस तारीख को करवाना चाहेंगे? तारीख लिखें — जैसे 15/10, "कल", "परसों" या "अगले सोमवार"।\nअभी तय नहीं है तो "पता नहीं" लिखें।';
     case "REG_ALT":
@@ -80,6 +138,31 @@ export function registryAnswer(step: RegistryStep, data: any, raw: string, today
   const v = raw.trim();
   const again = (msg: string): RegistryAnswer => ({ data: d, replies: [msg], done: false });
 
+  if (step === "REG_PLACE") {
+    const s = v.toLowerCase();
+    const anywhere = /^2[.)]?$|दूसर|अन्य|anywhere|dusr|doosr|other|ग्वालियर|gwalior/.test(s) ? true : /^1[.)]?$|संपत्ति|सम्पत्ति|property|वही|wahi|उसी|usi|क्षेत्र/.test(s) ? false : null;
+    if (anywhere === null) return again('कृपया "1" (संपत्ति के क्षेत्र वाला कार्यालय) या "2" (दूसरा कार्यालय) लिखें।');
+    d.regAnywhere = anywhere;
+    if (!anywhere) {
+      delete d.regSro;
+      delete d.anywherePanPending;
+      return { data: d, replies: [], done: true };
+    }
+    const replies = [ANYWHERE_RULES];
+    if (panMissingForAnywhere(d)) {
+      d.anywherePanPending = true;
+      replies.push("⚠️ यह सौदा ₹10 लाख से ऊपर है और PAN नहीं मिला। दूसरे कार्यालय में रजिस्ट्री के लिए सभी का PAN ज़रूरी है — स्टाफ आपसे PAN लेगा।");
+    } else delete d.anywherePanPending;
+    return { data: d, replies, done: true };
+  }
+  if (step === "REG_SRO") {
+    const def = defaultSro();
+    const name = def && YES.test(v) ? def : v.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (name.length < 2 || YES.test(name) || NO.test(name)) return again("कृपया कार्यालय का नाम लिखें (जैसे ग्वालियर-2)।");
+    d.regSro = name;
+    return { data: d, replies: [`✅ रजिस्ट्री कार्यालय: ${name}`], done: true };
+  }
+
   if (step === "REG_DATE" || step === "REG_ALT") {
     const alt = step === "REG_ALT";
     let day: string | null = null;
@@ -92,6 +175,13 @@ export function registryAnswer(step: RegistryStep, data: any, raw: string, today
     } else day = parseRegistryDate(v, today);
     if (!day) return again(`तारीख समझ नहीं आई। जैसे 15/10, 15 अक्टूबर, "कल" या "अगले सोमवार" लिखें।${alt ? ' दूसरी तारीख न हो तो "नहीं" लिखें।' : ""}`);
     if (alt && day === d.regDate) return again('यह वही तारीख है। कोई दूसरी तारीख लिखें, या "नहीं" लिखें।');
+    if (d.regAnywhere && day >= today) {
+      const first = anywhereEarliest(today, rules);
+      if (day < first) {
+        d.regSuggest = first;
+        return again(`दूसरे कार्यालय में रजिस्ट्री का स्लॉट आज से छठे दिन से ही मिलता है।\nसबसे पास की तारीख: ${dayHi(first)}\nयह ठीक है तो "हाँ" लिखें, या दूसरी तारीख लिखें।`);
+      }
+    }
     const c = checkRegistryDate(day, today, rules);
     if (!c.ok) {
       d.regSuggest = c.suggest;
@@ -134,6 +224,9 @@ export function registryAnswer(step: RegistryStep, data: any, raw: string, today
 /** Lines for the summary the customer confirms. */
 export function registrySummaryLines(d: any): string[] {
   const out: string[] = [];
+  if (d.regAnywhere === true && d.regSro) out.push(`रजिस्ट्री कार्यालय: ${d.regSro} (Anywhere Registration — सभी पक्षकार और प्रस्तुति गवाह वहीं आएँगे)`);
+  else if (d.regAnywhere === false) out.push("रजिस्ट्री कार्यालय: संपत्ति के क्षेत्र वाला");
+  if (d.anywherePanPending) out.push("⚠️ PAN बाकी — ₹10 लाख से ऊपर, दूसरे कार्यालय में रजिस्ट्री के लिए ज़रूरी");
   if ("regDate" in d) {
     out.push(
       d.regDate
@@ -152,10 +245,12 @@ export function registryWhenHi(date: string, time: string | null): string {
   return `${dayHi(date)}${time ? `, ${time} बजे` : ""}`;
 }
 
-export function registryConfirmText(ref: string, date: string, time: string | null): string {
+export function registryConfirmText(ref: string, date: string, time: string | null, sro?: string | null): string {
+  const place = anywhereReminderLine(sro);
   return [
     "नमस्ते, नागरिक सेवा केंद्र से सूचना:",
     `अनुरोध नंबर ${ref} की रजिस्ट्री ${registryWhenHi(date, time)} को तय हुई है।`,
+    ...(place ? [place] : []),
     ID_REMINDER,
     "धन्यवाद।",
   ].join("\n");
@@ -168,10 +263,12 @@ export function geoTagReminderLine(mode: string | null): string {
   return "कोई सवाल हो तो ऑफिस से संपर्क करें।";
 }
 
-export function registryReminderText(ref: string, date: string, time: string | null, mode: string | null): string {
+export function registryReminderText(ref: string, date: string, time: string | null, mode: string | null, sro?: string | null): string {
+  const place = anywhereReminderLine(sro);
   return [
     "नमस्ते, नागरिक सेवा केंद्र से याद दिलाना:",
     `अनुरोध नंबर ${ref} की रजिस्ट्री कल ${registryWhenHi(date, time)} को है।`,
+    ...(place ? [place] : []),
     ID_REMINDER,
     geoTagReminderLine(mode),
     "धन्यवाद।",

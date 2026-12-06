@@ -70,6 +70,8 @@ describe("registry questions in the bot", () => {
 
   it("date → second date → time → geo-tag, then the summary", () => {
     let d: any = {};
+    expect(registryNext(d)).toBe("REG_PLACE");
+    d = registryAnswer("REG_PLACE", d, "1", TODAY, r).data;
     expect(registryNext(d)).toBe("REG_DATE");
     let a = registryAnswer("REG_DATE", d, "15/10 सुबह", TODAY, r);
     expect(a).toMatchObject({ done: true, replies: ["✅ रजिस्ट्री की तारीख: 15/10/2026 (गुरुवार)"] });
@@ -84,7 +86,11 @@ describe("registry questions in the bot", () => {
     d = registryAnswer("GEOTAG", d, "1", TODAY, r).data;
     expect(d.geoTagMode).toBe("SELF");
     expect(registryNext(d)).toBeNull();
-    expect(registrySummaryLines(d)).toEqual(["रजिस्ट्री की तारीख: 15/10/2026 (गुरुवार), सुबह", "जियो-टैग फ़ोटो: खुद, संपदा 2.0 ऐप से"]);
+    expect(registrySummaryLines(d)).toEqual([
+      "रजिस्ट्री कार्यालय: संपत्ति के क्षेत्र वाला",
+      "रजिस्ट्री की तारीख: 15/10/2026 (गुरुवार), सुबह",
+      "जियो-टैग फ़ोटो: खुद, संपदा 2.0 ऐप से",
+    ]);
   });
 
   it("a Sunday is refused with the next open day; हाँ takes it", () => {
