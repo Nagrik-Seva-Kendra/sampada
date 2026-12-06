@@ -166,12 +166,12 @@ export function detectDistrict(text: string): { key: string; rest: string } | nu
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const PLACE_AFTER =
-  /^(road|rd|रोड|marg|मार्ग|bypass|बायपास|chauraha|चौराहा|naka|नाका|gate|गेट|wala|वाला|wali|वाली|colony|कॉलोनी|कालोनी|nagar|नगर|vihar|विहार|taal|tal|ताल|tiraha|तिराहा|house|हाउस|bus|बस|stand|स्टैंड)$/;
+  /^(road|rd|रोड|link|लिंक|marg|मार्ग|bypass|बायपास|chauraha|चौराहा|naka|नाका|gate|गेट|wala|वाला|wali|वाली|colony|कॉलोनी|कालोनी|nagar|नगर|vihar|विहार|taal|tal|ताल|tiraha|तिराहा|house|हाउस|bus|बस|stand|स्टैंड)$/;
 
 /** The text without the district's name (and a "जिला" / "district" next to it), as the customer wrote it. */
 function withoutName(text: string, name: string): string {
   const words = name.split(" ").map(esc).join("[\\s.\\-]+");
-  const re = new RegExp(`(जिला|ज़िला|jila|zila|district|dist\\.?)?\\s*${words}\\s*(जिला|ज़िला|jila|zila|district|dist\\.?|me|mein|में)?(?=[\\s,.।!?]|$)`, "iu");
+  const re = new RegExp(`(जिला|ज़िला|jila|zila|district|dist\\.?)?\\s*${words}\\s*(जिला|ज़िला|jila|zila|district|dist\\.?|m|me|mei|mein|mai|ma|में|मे)?(?=[\\s,.।!?]|$)`, "iu");
   const out = normalizeHindiSpelling(text).replace(re, " ");
   return out === normalizeHindiSpelling(text) ? text : out.replace(/\s+/g, " ").trim();
 }

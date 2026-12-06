@@ -29,8 +29,10 @@ describe("place names by sound (Hindi or English, any spelling)", () => {
     expect(sno("gangavihar", "60")).toEqual([845]);
     expect(sno("Scindia nagar", "60")).toEqual([845]);
     expect(sno("सिंधिया नगर", "60")).toEqual([845]);
-    expect(sno("सिटी सेंटर", null)).toEqual(sno("City Center", null));
-    expect(sno("थाटीपुर", null)).toEqual(sno("Thatipur", null));
+    // The same rows either way; the order may put the closest spelling first.
+    const set = (name: string) => [...sno(name, null)].sort((a, b) => a - b);
+    expect(set("सिटी सेंटर")).toEqual(set("City Center"));
+    expect(set("थाटीपुर")).toEqual(set("Thatipur"));
     expect(sno("Ganga vihar", "61")).toEqual([]);
   });
 });

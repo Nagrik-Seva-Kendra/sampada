@@ -143,10 +143,18 @@ const NOT_CORNER = /(corner|कॉर्नर|कोर्नर|कार्�
 /** Words that are never part of a locality name. */
 const STOP = new Set(
   (
-    "pe par hogi hoga ki ka ke k se me mein main mai rate rates hisaab hisab guideline guide line bata batao batado do dijiye " +
-    "kya hai h the tha aur or and of in the registry ragistry plot makan dukan flat sqft sq ft feet ward no number colony area " +
-    "पे पर होगी होगा की का के से में रेट हिसाब गाइडलाइन बता बताओ दो दीजिए क्या है और रजिस्ट्री प्लॉट मकान दुकान वार्ड नंबर " +
-    "वर्गफुट वर्ग फुट फीट क्षेत्र एरिया मुझे mujhe hame hume please plz pls ji जी"
+    "pe par hogi hoga ki ka ke k se m me mei mein main mai ma rate rates hisaab hisab guideline guide bata batao batado do dijiye " +
+    "kya hai h the tha aur or and of in the registry ragistry plot makan dukan flat sqft sq ft feet ward no number colony area paas pass near samne piche gram gaon village mauja " +
+    "पे पर होगी होगा की का के से में रेट हिसाब गाइडलाइन बता बताओ दो दीजिए क्या है और रजिस्ट्री प्लॉट मकान दुकान वार्ड नंबर पास सामने पीछे ग्राम गांव गाँव मौजा " +
+    "वर्गफुट वर्ग फुट फीट क्षेत्र एरिया मुझे mujhe hame hume please plz pls ji जी " +
+    "sqm sqmt sqyd mtr meter metre gaj yard bigha beegha hectare acre biswa वर्गमीटर मीटर गज बीघा हेक्टेयर एकड़ " +
+    "kharch kharcha kharche kitna kitni kitne lagega lagegi lgega value price cost stamp duty fee fees chahiye chaiye " +
+    "karni karna karwani karwana hai hain wala wali wale sale deed vikray patra lena leni bechna bechni kharidna " +
+    "lakh lac hazar hajar rupaye rupay rs inr kahan kaha jagah location property sampatti zameen jameen ghar mera meri hamara hamari " +
+    "खर्च खर्चा कितना कितनी लगेगा लगेगी स्टांप ड्यूटी फीस चाहिए करनी करना कराना है हैं वाला वाली विक्रय पत्र लेना बेचना खरीदना " +
+    "लाख हज़ार हजार रुपये रुपए कहाँ कहां जगह संपत्ति जमीन ज़मीन घर मेरा मेरी हमारा हमारी " +
+    "corner kornar boundary baundri bondri wall wal nahi nahin nhi not no non bina x " +
+    "कॉर्नर कोर्नर कार्नर बाउंड्री बाउन्ड्री वॉल वाल नहीं नही बिना खाली"
   ).split(" "),
 );
 const PLACE_WORD = /^(ward|वार्ड|mohalla|मोहल्ला|vihar|विहार|nagar|नगर|colony|कॉलोनी|कालोनी|puram|पुरम|enclave|इन्क्लेव|एन्क्लेव|एनक्लेव|park|पार्क|city|सिटी|kunj|कुंज|dham|धाम|bagh|बाग|ganj|गंज|pura|पुरा|road|रोड|marg|मार्ग|gram|ग्राम|gaon|गांव|गाँव|vihar\d*)$/i;
@@ -172,10 +180,30 @@ export function localityOf(text: string): string | null {
   if (ward) {
     const before = pick(words(s.slice(0, ward.index)));
     if (before) return before;
+    // "ward 26 murar m 1000 sqft": the name written after the ward number.
+    const after: string[] = [];
+    for (const w of words(s.slice(ward.index + ward[0].length))) {
+      if (!keep(w)) {
+        if (after.length) break;
+        continue;
+      }
+      if (after.length >= 5) break;
+      after.push(w);
+    }
+    if (after.length) return after.join(" ");
   }
   const ws = words(s);
   const i = ws.findIndex((w) => PLACE_WORD.test(w));
-  if (i >= 0) return pick(ws.slice(0, i + 1));
+  if (i >= 0) {
+    const tail: string[] = [];
+    for (const w of ws.slice(i + 1)) {
+      if (!keep(w) || tail.length >= 2) break;
+      tail.push(w);
+    }
+    const head = pick(ws.slice(0, i + 1));
+    const all = [head, ...tail].filter(Boolean).join(" ");
+    return all || null;
+  }
   return null;
 }
 
@@ -208,7 +236,10 @@ export function guideFacts(text: string): GuideFacts {
   const irrigated = UNIRRIGATED.test(s) ? false : IRRIGATED.test(s) ? true : null;
   const road = ROAD_PCT.exec(s);
   const roadPct = road && Number(road[1]) <= 100 ? Number(road[1]) : null;
-  return { district: dist?.key ?? null, name: localityOf(s), ward: ward ? String(Number(ward)) : null, type, area: type === "agri" ? null : area, corner, boundary, agriArea, diverted, irrigated, roadPct };
+  let name = localityOf(s);
+  // "Thatipur gwalior 1000 sqft plot", "morena urhana": no place word, but clearly a place -- the other words are its name.
+  if (!name && (dist || ward || area || type || agriArea)) name = words(s).filter(keep).slice(0, 5).join(" ") || null;
+  return { district: dist?.key ?? null, name, ward: ward ? String(Number(ward)) : null, type, area: type === "agri" ? null : area, corner, boundary, agriArea, diverted, irrigated, roadPct };
 }
 
 // ---------- rows ----------
@@ -221,14 +252,31 @@ const wardOf = (e: { ward: string }) => (/^\d+$/.test(e.ward.trim()) ? String(Nu
  * rows if one is given. Never picks one itself.
  */
 export function guideRows(name: string, ward: string | null, data: GuidelineEntry[] = districtRows(null)): GuidelineEntry[] {
+  name = name.replace(/(^|\s)(d\.?\s?d\.?|डी\.?\s?डी\.?)\s*(nagar|नगर)/i, "$1दीनदयाल नगर");
   const all = words(normDigits(name).toUpperCase().replace(/\./g, ""));
-  const tokens = all.filter((t) => t.length >= 3);
+  let tokens = all.filter((t) => t.length >= 3);
+  // "gohad rampura": a tehsil / town named with the village narrows the rows to that town.
+  let town: string | null = null;
+  if (tokens.length >= 2) {
+    const towns = [...new Set(data.map((e) => e.town).filter((t): t is string => !!t))];
+    for (const t of tokens) {
+      const k = soundKey(t);
+      if (GENERIC.test(k)) continue;
+      const hit = towns.find((tw) => words(tw).some((w) => soundKey(w) === k && !GENERIC.test(soundKey(w))));
+      if (hit) {
+        town = k;
+        tokens = tokens.filter((x) => x !== t);
+        break;
+      }
+    }
+  }
   // Initials ("DD नगर", "AB रोड") are compared as whole words.
   const initials = all.filter((t) => t.length === 2 && /^[A-Z]+$/.test(t));
   // Only common words ("नगर", "colony") say nothing about the place: not found rather than hundreds of rows.
   if (![...tokens, ...initials].some((t) => !GENERIC.test(soundKey(t)))) return [];
   const rows = data.filter((e) => {
     if (ward && wardOf(e) !== ward) return false;
+    if (town && !(e.town && words(e.town).some((w) => soundKey(w) === town))) return false;
     const hay = `${e.hi} ${e.en}`;
     const up = hay.toUpperCase().replace(/\./g, "");
     if (!initials.every((t) => new RegExp(`(^|[^A-Z])${t}([^A-Z]|$)`).test(up))) return false;
@@ -237,7 +285,31 @@ export function guideRows(name: string, ward: string | null, data: GuidelineEntr
   // The row named after the place first (its name starts with it, then the shorter names), then by number.
   const first = soundKey(tokens[0] ?? initials[0] ?? "");
   const leads = (e: GuidelineEntry) => (soundKey(words(e.en)[0] ?? "") === first || soundKey(words(e.hi)[0] ?? "") === first ? 0 : 1);
-  return rows.sort((a, b) => leads(a) - leads(b) || a.en.length - b.en.length || a.sno - b.sno);
+  // Rows that have the words as written come before rows found only by sound ("civil" ≠ "छेवला").
+  const literal = (e: GuidelineEntry) => {
+    const up = `${e.hi} ${e.en}`.toUpperCase().replace(/\./g, "");
+    if (!tokens.length || tokens.every((t) => up.includes(t))) return 0;
+    const keys = new Set(words(up).map(soundKey));
+    return tokens.every((t) => keys.has(soundKey(t))) ? 0 : 1;
+  };
+  // Then the closest spelling ("urhana" → उरहाना / URHANA before अर्रोन / ARRON).
+  const near = (e: GuidelineEntry) => {
+    const ws = words(`${e.hi} ${e.en}`.toUpperCase().replace(/\./g, ""));
+    return tokens.reduce((sum, t) => sum + Math.min(...ws.map((w) => editDistance(t, w))), 0);
+  };
+  const nearOf = new Map(rows.map((e) => [e.sno, near(e)]));
+  return rows.sort((a, b) => literal(a) - literal(b) || nearOf.get(a.sno)! - nearOf.get(b.sno)! || leads(a) - leads(b) || a.en.length - b.en.length || a.sno - b.sno);
+}
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 4) return Math.max(a.length, b.length);
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
 }
 
 /** Sound keys of words found in many place names: nagar, vihar, colony, road, puram ... */
@@ -266,6 +338,13 @@ export const districtHi = (key: string | null | undefined) => districtByKey(key 
 /** The district a row belongs to, in Hindi (Gwalior's own rows carry none). */
 const entryDistrictHi = (e: GuidelineEntry) => (e.district ? (ALL_DISTRICTS.find((d) => d.en === e.district)?.hi ?? e.district) : "ग्वालियर");
 export const GUIDE_ASK_WARD = "इस नाम की कई पंक्तियाँ हैं। वार्ड नंबर लिखें (जैसे: वार्ड 60)।";
+const DONT_KNOW = /pata\s*(nahi|nhi|nahin|na)|nahi\s*pata|पता\s*नहीं|नहीं\s*पता|मालूम\s*नहीं|malum\s*nahi|don'?t\s*know|^\s*(nahi|नहीं|no|na)\s*$/i;
+/** The ward question, with the wards the name is in. */
+function wardAskText(rows: GuidelineEntry[]): string {
+  const wards = [...new Set(rows.map((e) => wardOf(e)).filter((w): w is string => !!w))].sort((a, b) => Number(a) - Number(b));
+  const list = wards.length && wards.length <= 15 ? ` यह नाम इन वार्डों में है: ${wards.join(", ")}।` : "";
+  return `इस नाम की कई पंक्तियाँ हैं।${list} वार्ड नंबर लिखें (जैसे: वार्ड ${wards[0] ?? 60}) — पता न हो तो "पता नहीं" लिखें।`;
+}
 export const GUIDE_ASK_TYPE =
   "संपत्ति किस प्रकार की है? नंबर लिखें:\n1. खाली प्लॉट (आवासीय)\n2. खाली प्लॉट (व्यावसायिक)\n3. मकान (निर्माण सहित)\n4. दुकान / ऑफिस / गोदाम (ज़मीन सहित भवन)\n5. फ़्लैट, या कॉम्प्लेक्स में दुकान / ऑफिस\n6. खेती की ज़मीन\n7. खाली प्लॉट (औद्योगिक)";
 export const GUIDE_ASK_AREA = "प्लॉट का क्षेत्रफल लिखें (जैसे: 2770 वर्गफुट, 257 वर्गमीटर या 30x40 फुट)।";
@@ -715,8 +794,27 @@ export function mergeFacts(g: GuideState, f: GuideFacts): GuideState {
 export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEntry[]): GuideTurn {
   const data = given ?? districtRows(g.district);
   if (!g.sno) {
-    if (!g.name) return { state: { ...g, step: "NAME" }, replies: [GUIDE_ASK_NAME] };
-    const rows = guideRows(g.name, g.ward ?? null, data);
+    if (!g.name) {
+      // Only the ward said: its rows to pick from when they are few, else the colony asked.
+      const inWard = g.ward ? data.filter((e) => wardOf(e) === g.ward) : [];
+      if (inWard.length && inWard.length <= 9) return { state: { ...g, step: "PICK", options: inWard.map((e) => e.sno) }, replies: [pickText(inWard)] };
+      const ask =
+        g.ward && inWard.length
+          ? `वार्ड ${g.ward} में कई कॉलोनियाँ हैं — कॉलोनी / मोहल्ले का नाम लिखें (जैसे: मुरार, गंगा विहार)।`
+          : g.district && g.district !== "gwalior"
+            ? `${districtHi(g.district)} ज़िले में संपत्ति किस कॉलोनी / मोहल्ले / गाँव में है? नाम लिखें (वार्ड नंबर पता हो तो वो भी)।`
+            : GUIDE_ASK_NAME;
+      return { state: { ...g, step: "NAME" }, replies: [ask] };
+    }
+    let rows = guideRows(g.name, g.ward ?? null, data);
+    // A wrong ward ("kampoo ward 44"): the name's rows in its own wards, said so.
+    if (!rows.length && g.ward) {
+      const any = guideRows(g.name, null, data);
+      if (any.length) {
+        const t = guideNext({ ...g, ward: null }, fees, given);
+        return { ...t, replies: [`वार्ड ${g.ward} में "${g.name}" नहीं मिला; दूसरे वार्डों में मिला।\n${t.replies[0]}`, ...t.replies.slice(1)] };
+      }
+    }
     if (!rows.length) {
       // Not in Gwalior and no district said: the districts it is in, to tap (just one: that one).
       if (!given && !g.district) {
@@ -733,7 +831,7 @@ export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEn
       }
       return { state: null, replies: [notFoundText(g.name, g.ward ?? null, g.district)], outcome: "not-found" };
     }
-    if (!g.ward && rows.length > 9) return { state: { ...g, step: "WARD" }, replies: [GUIDE_ASK_WARD] };
+    if (!g.ward && rows.length > 9) return { state: { ...g, step: "WARD" }, replies: [wardAskText(rows)] };
     const shown = rows.slice(0, 9);
     return { state: { ...g, step: "PICK", options: shown.map((e) => e.sno) }, replies: [pickText(shown)] };
   }
@@ -780,14 +878,20 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       break;
     }
     case "NAME": {
-      const name = f.name ?? (words(normDigits(text)).filter(keep).join(" ") || null);
-      if (!name) unclear = GUIDE_ASK_NAME;
+      // The district's own name ("Gwalior") is not part of the locality.
+      const name = f.name ?? (words(normDigits(detectDistrict(text)?.rest ?? text)).filter(keep).join(" ") || null);
+      if (!name && !(g.ward ?? f.ward)) unclear = GUIDE_ASK_NAME;
       next = { ...g, name, ward: g.ward ?? f.ward };
       break;
     }
     case "WARD": {
       const w = f.ward ?? (/^\d{1,3}$/.test(bare(text)) ? String(Number(bare(text))) : null);
-      if (!w) unclear = GUIDE_ASK_WARD;
+      // Ward not known: the closest rows to pick from.
+      if (!w && DONT_KNOW.test(text) && g.name) {
+        const shown = guideRows(g.name, null, data).slice(0, 9);
+        if (shown.length) return { state: { ...g, step: "PICK", options: shown.map((e) => e.sno) }, replies: [pickText(shown)] };
+      }
+      if (!w) unclear = g.name ? wardAskText(guideRows(g.name, null, data)) : GUIDE_ASK_WARD;
       next = { ...g, ward: w };
       break;
     }
