@@ -140,7 +140,7 @@ export function registryAnswer(step: RegistryStep, data: any, raw: string, today
 
   if (step === "REG_PLACE") {
     const s = v.toLowerCase();
-    const anywhere = /^2[.)]?$|दूसर|अन्य|anywhere|dusr|doosr|other|ग्वालियर|gwalior/.test(s) ? true : /^1[.)]?$|संपत्ति|सम्पत्ति|property|वही|wahi|उसी|usi|क्षेत्र/.test(s) ? false : null;
+    const anywhere = /^2[.)]?$|दूसर|अन्य|anywhere|dusr|doosr|other/.test(s) ? true : /^1[.)]?$|संपत्ति|सम्पत्ति|property|वही|wahi|उसी|usi|क्षेत्र/.test(s) ? false : null;
     if (anywhere === null) return again('कृपया "1" (संपत्ति के क्षेत्र वाला कार्यालय) या "2" (दूसरा कार्यालय) लिखें।');
     d.regAnywhere = anywhere;
     if (!anywhere) {

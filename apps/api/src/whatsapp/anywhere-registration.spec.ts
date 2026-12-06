@@ -28,6 +28,11 @@ describe("Anywhere Registration in the bot", () => {
     expect(registryNext({ regAnywhere: true, regSro: "ग्वालियर-2" })).toBe("REG_DATE");
   });
 
+  it("a place name alone is not taken as 'another office' (the property may be in that city)", () => {
+    expect(registryAnswer("REG_PLACE", {}, "ग्वालियर", today, rules).done).toBe(false);
+    expect(registryAnswer("REG_PLACE", {}, "दूसरे कार्यालय में", today, rules).data.regAnywhere).toBe(true);
+  });
+
   it("'1' keeps the property's own office, with the normal date rules", () => {
     const r = registryAnswer("REG_PLACE", {}, "1", today, rules);
     expect(r.done).toBe(true);
