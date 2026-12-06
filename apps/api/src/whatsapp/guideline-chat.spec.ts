@@ -238,7 +238,7 @@ describe("agricultural land (the office calculator's agriValue / divertedValue)"
     expect(ans.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.round(w2.total).toLocaleString("en-IN")}`);
 
     const area = guideReply({ ...g, step: "AGRI_AREA", agriArea: null }, "2 बीघा", fees);
-    expect(area.replies[0]).toContain("पक्का है या कच्चा");
+    expect(area.replies[0]).toContain("1. पक्का बीघा");
   });
 });
 

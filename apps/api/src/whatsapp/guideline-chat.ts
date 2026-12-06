@@ -83,6 +83,8 @@ export interface GuideState {
   forCost?: boolean | null;
   /** The deal amount was asked (answered with an amount, or "नहीं" = registry on the guideline value). */
   amountAsked?: boolean | null;
+  /** "2 बीघा" said without पक्का / कच्चा: the number, kept while that is asked. */
+  bighaPending?: number | null;
   /** Road premium % the customer stated (calculator road input; else 0). */
   roadPct?: number | null;
 }
@@ -801,7 +803,7 @@ export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEn
       const ask =
         g.ward && inWard.length
           ? `वार्ड ${g.ward} में कई कॉलोनियाँ हैं — कॉलोनी / मोहल्ले का नाम लिखें (जैसे: मुरार, गंगा विहार)।`
-          : g.district && g.district !== "gwalior"
+          : g.district
             ? `${districtHi(g.district)} ज़िले में संपत्ति किस कॉलोनी / मोहल्ले / गाँव में है? नाम लिखें (वार्ड नंबर पता हो तो वो भी)।`
             : GUIDE_ASK_NAME;
       return { state: { ...g, step: "NAME" }, replies: [ask] };
@@ -880,8 +882,8 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
     case "NAME": {
       // The district's own name ("Gwalior") is not part of the locality.
       const name = f.name ?? (words(normDigits(detectDistrict(text)?.rest ?? text)).filter(keep).join(" ") || null);
-      if (!name && !(g.ward ?? f.ward)) unclear = GUIDE_ASK_NAME;
-      next = { ...g, name, ward: g.ward ?? f.ward };
+      if (!name && !(g.ward ?? f.ward) && !f.district) unclear = GUIDE_ASK_NAME;
+      next = { ...g, name, ward: g.ward ?? f.ward, district: f.district ?? g.district };
       break;
     }
     case "WARD": {
@@ -901,6 +903,9 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       if (k === "none") {
         return { state: null, replies: [`ठीक है, अंदाज़े से गाइडलाइन नहीं बताई जा रही। ${GUIDE_PDF_HINT}`], outcome: "not-found" };
       }
+      // A ward number instead of a row number ("60"), or "ward 60": the rows of that ward.
+      const w = f.ward ?? (k == null && /^\d{1,3}$/.test(bare(text)) && Number(bare(text)) > opts.length ? String(Number(bare(text))) : null);
+      if (w && g.name && !g.ward && guideRows(g.name, w, data).length) return guideNext({ ...g, ward: w, options: undefined, step: "NAME" }, fees, given);
       if (k == null) {
         const shown = opts.map((sno) => data.find((e) => e.sno === sno)!).filter(Boolean);
         return { state: g, replies: [`कृपया सूची में से नंबर लिखें।\n${pickText(shown)}`] };
@@ -920,18 +925,37 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       break;
     }
     case "CORNER": {
-      const c = readCorner(text);
+      let c = readCorner(text);
+      if (c == null && DONT_KNOW.test(text)) {
+        c = false;
+        lakhNote = "(पता नहीं — कॉर्नर नहीं माना है)";
+      }
       if (c == null) unclear = GUIDE_ASK_CORNER;
       next = { ...g, corner: c };
       break;
     }
     case "BOUNDARY": {
-      const b = readBoundary(text);
+      let b = readBoundary(text);
+      if (b == null && DONT_KNOW.test(text)) {
+        b = false;
+        lakhNote = "(पता नहीं — बाउंड्री वॉल नहीं मानी है)";
+      }
       if (b == null) unclear = GUIDE_ASK_BOUNDARY;
       next = { ...g, boundary: b };
       break;
     }
     case "AGRI_AREA": {
+      // "2 बीघा", then "1" / "पक्का": the bigha kind answered.
+      if (!f.agriArea && g.bighaPending) {
+        const k = normDigits(text).trim();
+        const kind = /^1\b|पक्क|pakk|pak+a/i.test(k) ? "bigha_p" : /^2\b|कच्च|kach|kachh|kacha/i.test(k) ? "bigha_k" : null;
+        if (kind) {
+          next = { ...g, agriArea: { value: g.bighaPending, unit: kind }, bighaPending: null };
+          break;
+        }
+      }
+      const bighaN = !f.agriArea && /बीघा|bigha|beegha/i.test(text) ? normDigits(text).match(/(\d+(?:\.\d+)?)/) : null;
+      if (bighaN) return { state: { ...g, bighaPending: Number(bighaN[1]) }, replies: [`${bighaN[1]} बीघा — पक्का या कच्चा? नंबर लिखें:\n1. पक्का बीघा\n2. कच्चा बीघा`] };
       if (!f.agriArea) {
         unclear = /बीघा|bigha/i.test(text)
           ? "बीघा पक्का है या कच्चा? जैसे: 2 बीघा पक्का — या हेक्टेयर में लिखें।"
@@ -991,7 +1015,9 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       break;
     }
     case "AMOUNT": {
-      if (NO_AMOUNT.test(text.trim())) {
+      // "नहीं", "pata nahi", "abhi tay nahi hua", "guideline par hi": everything on the guideline value.
+      const bareN = /^\s*\d/.test(normDigits(text));
+      if (NO_AMOUNT.test(text.trim()) || (!bareN && parseMoney(text) == null && /नहीं|नही|nahi|nhi|nahin|तय|tay|pata|पता|malum|मालूम|guideline|गाइडलाइन|no\b/i.test(text))) {
         next = { ...g, amountAsked: true };
         break;
       }
