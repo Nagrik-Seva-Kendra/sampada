@@ -20,7 +20,7 @@ import { type GuidelineResult, GuidelineLookupService } from "./guideline-lookup
 import { IdCardExtractorService } from "./id-card-extractor.service.js";
 import { type FlowIntent, IntentClassifierService } from "./intent-classifier.service.js";
 import { idWarningsFor, mapIdRead } from "./id-cards.js";
-import { alertMessage, alertNumbers } from "./wa-alerts.js";
+import { alertMessage } from "./wa-alerts.js";
 import { isRegistryStep, REGISTRY_KEEP, registryAnswer, registryAsk, registryNext, registrySummaryLines } from "./registry-flow.js";
 import { istToday, registryRules } from "./registry-date.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
@@ -858,8 +858,7 @@ export class DraftIntakeService {
       geoTagMode: d.geoTagMode ?? null,
     });
     await this.alertOwners(cur, d, idWarn || !!cur.needsStaff);
-    // workStatus NEW puts it on the office's "WhatsApp अनुरोध" page.
-    // TODO: notify staff (e.g. push/email) when a new request arrives.
+    // workStatus NEW puts it on the office's "WhatsApp अनुरोध" page; alertOwners() WhatsApps the owner/admins.
     const ref = String(cur.id).slice(-6).toUpperCase();
     const extra = this.satisfaction
       ? await this.satisfaction.afterSubmit(cur.organizationId ?? this.orgId, cur.id, d).catch(() => [] as string[])
@@ -872,7 +871,8 @@ export class DraftIntakeService {
    * Never fails the customer's submit; unsent alerts stay PENDING on the request.
    */
   private async alertOwners(cur: any, data: any, needsStaff: boolean): Promise<void> {
-    const numbers = alertNumbers();
+    // WA_ALERT_NUMBERS, else the office's active owner/admin mobiles (Team page).
+    const numbers = await this.outbox.ownerNumbers(cur.organizationId ?? this.orgId);
     if (!numbers.length) return;
     const ref = String(cur.id).slice(-6).toUpperCase();
     const m = alertMessage({ id: cur.id, ref, phone: cur.phone ?? "", customerName: cur.customerName ?? null, data, needsStaff });

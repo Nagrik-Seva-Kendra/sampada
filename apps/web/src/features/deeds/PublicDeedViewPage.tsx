@@ -34,7 +34,11 @@ export function PublicDeedViewPage() {
     return (
       <div className="doc-viewer-shell">
         <div className="doc-viewer-paper">
-          <p style={{ textAlign: "center", color: "#6b6b6b", margin: 0 }}>This link is no longer valid.</p>
+          <p style={{ textAlign: "center", color: "#6b6b6b", margin: 0 }}>
+            यह लिंक अब बंद हो चुका है। नया लिंक पाने के लिए कार्यालय से संपर्क करें।
+            <br />
+            This link is no longer valid.
+          </p>
         </div>
       </div>
     );
