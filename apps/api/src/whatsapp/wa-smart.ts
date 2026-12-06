@@ -41,7 +41,7 @@ export function parseMenuChoice(text: string, callOn = false): MenuChoice | null
   return null;
 }
 
-const GREETING = /^(hi+|hello+|hey+|helo|hlo|namaste|namaskar|नमस्ते|नमस्कार|प्रणाम|राम राम|ram ram|jai shri ram|जय श्री राम|good (morning|evening|afternoon)|gm|सुप्रभात|menu|मेनू|help|मदद|start|शुरू|हाय|हेलो|हैलो)[\s!.,।]*$/i;
+const GREETING = /^(hi+|hy+|hii+|hello+|hellow|hey+|helo|hlo|hlw|hlo+|namaste|namaskar|नमस्ते|नमस्कार|प्रणाम|राम राम|ram ram|jai shri ram|जय श्री राम|good (morning|evening|afternoon)|gm|सुप्रभात|menu|मेनू|help|मदद|start|शुरू|हाय|हेलो|हैलो)([\s!.,।]+(ji|jee|sir|sar|madam|mam|maam|bhai|bhaiya|जी|सर|भाई|भैया))?[\s!.,।🙏]*$/i;
 export const isGreeting = (text: string) => GREETING.test(text.trim());
 
 // ---------- gibberish ----------

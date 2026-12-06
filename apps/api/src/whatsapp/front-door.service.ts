@@ -109,6 +109,8 @@ export const CALLBACK_WHEN_ASK = 'आपको कब कॉल करें? �
 export const CALLBACK_PURPOSE_ASK = "किस काम के लिए बात करनी है? छोटे में लिखें (जैसे: रजिस्ट्री की तारीख, बंधक, नामांतरण)।";
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
+const DONT_KNOW_WORDS = /पता\s*(नहीं|नही)|नहीं\s*पता|pata\s*(nahi|nhi|nahin|na)\b|nahi\s*pata|मालूम\s*नहीं|malum\s*nahi/i;
+
 /**
  * The bot's front door for numbers with no draft conversation going on: the
  * menu (1 ड्राफ्ट, 2 खर्च/गाइडलाइन, 3 मेरा काम, 4 स्टाफ), gibberish and
@@ -224,7 +226,13 @@ export class FrontDoorService {
 
   private async route(phone: string, text: string, deedWords: () => Promise<string[] | null>, now: Date): Promise<FrontReply> {
     const c = await this.prisma.waContact.findUnique({ where: { phone } });
-    const state = (c?.state as State) ?? null;
+    let state = (c?.state as State) ?? null;
+    // The place was not found and only an amount is awaited: anything that is not an amount
+    // ("Hy", "thanks", "2", a question) is a new message, not a wrong amount.
+    if (state?.mode === "cost" && state.step === "AMOUNT" && state.guideTried && !this.amountLike(text) && !this.wantsGuideline(text)) {
+      await this.setContact(phone, { state: null });
+      state = null;
+    }
 
     // "rjstri ka kharch" has few vowels but is a known word: never treated as keyboard mash.
     if (isGibberish(text) && parseMenuChoice(text, !!this.callNumber()) === null) {
@@ -264,7 +272,8 @@ export class FrontDoorService {
     // "ok" / "thanks" / "👍" with nothing open: a short thanks.
     if (!state && isThanks(text)) return { replies: [THANKS_TEXT], route: "thanks" };
     // "ऑफिस कब खुलता है" / "address bhejo".
-    if (isOfficeInfo(text)) {
+    // "पता नहीं" answering a question is "don't know", not "address".
+    if (isOfficeInfo(text) && !(state && DONT_KNOW_WORDS.test(text))) {
       const s = await this.attendance.settings(this.orgId).catch(() => null);
       if (s) return { replies: [officeInfoText(s, "78984 75648")], route: "office-info", force: true };
     }
@@ -313,6 +322,11 @@ export class FrontDoorService {
       if (greeting) await this.setContact(phone, { state: null });
     }
 
+    // "registry 40 lakh ki hai murar ward 26 1000 sqft plot": an amount with a registry is a cost question.
+    if ((choice === 1 || choice === null) && !state && !/बंधक|bandhak|mortgage|loan|लोन/i.test(text)) {
+      const m = parseMoney(text);
+      if (m && /रजिस्ट्री|registry|ragistry|rjstri|plot|प्लॉट|makan|मकान|ward|वार्ड|kharch|खर्च/i.test(text)) return this.costEstimate(phone, { mode: "cost", step: "AMOUNT" }, m, text, await this.fees());
+    }
     switch (choice) {
       case 1:
         await this.setContact(phone, { state: null });
@@ -544,6 +558,13 @@ export class FrontDoorService {
       route: "cost",
       force: true,
     };
+  }
+
+  /** An amount: "25 लाख", "25,00,000", or a bare 5..999 (lakh). Menu digits 1-4 are not. */
+  private amountLike(text: string): boolean {
+    if (parseMoney(text) !== null) return true;
+    const bare = normDigits(text).trim().match(/^(\d{1,3}(?:\.\d+)?)\s*[.)।]?$/);
+    return !!bare && Number(bare[1]) > 4;
   }
 
   private async cost(phone: string, state: Extract<NonNullable<State>, { mode: "cost" }>, text: string): Promise<FrontReply> {
