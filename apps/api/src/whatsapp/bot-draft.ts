@@ -13,9 +13,9 @@ export interface DraftKind {
 }
 
 const KINDS: { re: RegExp; kind: DraftKind }[] = [
-  { re: /संशोधन|सुधार|शुद्धि|त्रुटि|गलती|ग़लती|galti|sudhar|sanshodhan|sansodhan|amend|correction|rectif/i, kind: { archiveType: "amendment-deed", hindi: "संशोधन विलेख" } },
+  { re: /संशोधन|सुधार|शुद्धि|त्रुटि|गलती|ग़लती|गलत|galti|galat|sudhar|sanshodhan|sansodhan|sanshodan|amend|correction|rectif/i, kind: { archiveType: "amendment-deed", hindi: "संशोधन विलेख" } },
   { re: /हक\s*त्याग|हकत्याग|रिलीज|release|hak\s*tyag/i, kind: { archiveType: "release-deed", hindi: "हक त्याग पत्र" } },
-  { re: /दान|गिफ्ट|gift|daan/i, kind: { archiveType: "gift-deed", hindi: "दान पत्र" } },
+  { re: /दान|गिफ्ट|gift|daan|\bdan\b|dan\s*patr|danpatr/i, kind: { archiveType: "gift-deed", hindi: "दान पत्र" } },
   { re: /वसीयत|will|vasiyat|wasiyat/i, kind: { archiveType: "will-deed", hindi: "वसीयतनामा" } },
   { re: /बंटवारा|बँटवारा|विभाजन|partition|batwara|bantwara/i, kind: { archiveType: "partition-deed", hindi: "बंटवारा (विभाजन) पत्र" } },
   { re: /मुख्तार|पावर|power\s*of\s*attorney|\bpoa\b|mukhtar/i, kind: { archiveType: "power-of-attorney", hindi: "मुख्तारनामा" } },
@@ -31,6 +31,35 @@ export function draftKind(deedType: string | undefined, said: string | null | un
   const s = said ?? "";
   for (const k of KINDS) if (k.re.test(s)) return k.kind;
   return { archiveType: "agreement", hindi: s.trim().slice(0, 60) || "दस्तावेज़" };
+}
+
+/** A deed named in the customer's words ("sansodhan", "दान पत्र"); null when none is. */
+export function namedKind(said: string): DraftKind | null {
+  for (const k of KINDS) if (k.re.test(said)) return k.kind;
+  return null;
+}
+
+/** "draft bana doge kya sansodhan ka", "दान पत्र बनवाना है": asks for a deed to be made. */
+export function wantsDeedMade(text: string): DraftKind | null {
+  const kind = namedKind(text);
+  if (!kind) return null;
+  // "sansodhan kya hota hai?", "daan patra me kitna kharcha": a question / a cost, not "make one".
+  if (/kya\s*hot|क्या\s*होत|matlab|मतलब|kitna|kitni|कितना|कितनी|kharch|खर्च|fees?\b|फीस|duty|ड्यूटी|stamp|स्टाम्प|स्टांप/i.test(text)) return null;
+  const want =
+    /draft|ड्राफ्ट|ड्राफ़्ट|बन(वा|ा)|ban(wa|a)|bnwa|bna|चाहिए|chahiye|chaiye|करवा|karwa|krwa|लिख(वा|ना)|likh|कराना|karana|करना|karna|krna|सुधार|sudhar|ठीक|theek|thik|बदल|badal/i;
+  return want.test(text) ? kind : null;
+}
+
+/** The answer to "draft bana doge?": yes, and what to send. */
+export function draftWelcome(kind: DraftKind): string {
+  const correction = kind.archiveType === "amendment-deed";
+  return [
+    `हाँ, ${kind.hindi} का ड्राफ्ट हम बना देंगे ✅`,
+    correction
+      ? "1. पुरानी रजिस्ट्री की PDF या सभी पन्नों की साफ़ फ़ोटो भेजें\n2. लिखें क्या गलत है और सही क्या होना चाहिए (जैसे: क्रेता के पिता का नाम अरुण प्रताप गलत है, सही अंत राम है)"
+      : "1. संपत्ति की पुरानी रजिस्ट्री / कागज़ की PDF या फ़ोटो भेजें\n2. मुख्य बातें लिखें — किसके बीच, कौन सी संपत्ति, क्या शर्तें",
+    "ड्राफ्ट बनते ही जाँच के बाद यहीं भेजा जाएगा।",
+  ].join("\n");
 }
 
 /** True when the customer's words ask for a correction deed. */

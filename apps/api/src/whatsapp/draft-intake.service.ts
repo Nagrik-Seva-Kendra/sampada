@@ -415,6 +415,18 @@ export class DraftIntakeService {
 
     // A sale deed → "draft for this property?"; anything else (a bank sanction
     // letter, an unreadable scan, ...) → ask which document they want made.
+    // Asked first in words ("sansodhan ka draft bana doge"): that document, not "which one?".
+    const contact = await Promise.resolve(this.prisma.waContact?.findUnique({ where: { phone: ctx.phone } })).catch(() => null);
+    const pending: any = (contact as any)?.state?.mode === "draft" ? (contact as any).state : null;
+    if (pending) {
+      await this.prisma.waContact.updateMany({ where: { phone: ctx.phone }, data: { state: null as any } }).catch(() => undefined);
+      const data: any = { deedType: "other", requestedDeed: pending.requested, otherDetail: pending.detail ?? null };
+      const cur: any = await this.prisma.draftIntake.create({
+        data: { organizationId: this.orgId, phone: ctx.phone, customerName: ctx.name, step: "OTHER_DETAIL", data, deed: (deed ?? undefined) as any, documentKey: file.key, needsStaff: true },
+      });
+      if (data.otherDetail) return ["दस्तावेज़ मिल गया ✅", ...(await this.submitOther(cur, data))];
+      return ["दस्तावेज़ मिल गया ✅", otherDetailQuestion(data.requestedDeed)];
+    }
     const isSale = !!deed?.isSaleDeed && !!deed.property;
     await this.prisma.draftIntake.create({
       data: {

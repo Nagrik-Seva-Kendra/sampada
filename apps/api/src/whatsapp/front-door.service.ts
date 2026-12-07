@@ -40,6 +40,7 @@ import {
   registryCostText,
 } from "./wa-smart.js";
 import { isAutomatedMessage } from "./customer-questions.js";
+import { draftWelcome, wantsDeedMade } from "./bot-draft.js";
 import { maskPhone } from "./webhook-diagnostics.js";
 
 export const SPAM_PER_MINUTE = 20;
@@ -101,6 +102,8 @@ type State =
   | { mode: "call"; step: "CHOICE" }
   | { mode: "callback"; step: "WHEN" }
   | { mode: "callback"; step: "PURPOSE"; at: string | null; atText: string | null }
+  /** "draft bana doge sansodhan ka": waiting for the papers; what they write meanwhile is the instruction. */
+  | { mode: "draft"; step: "PAPERS"; requested: string; detail?: string | null }
   | null;
 
 /** A registry-cost question (as opposed to "what is the guideline rate"). */
@@ -269,6 +272,24 @@ export class FrontDoorService {
     if (isClose(text)) {
       if (state) await this.setContact(phone, { state: null });
       return { replies: [CLOSED_TEXT], route: "closed", force: true };
+    }
+    // "draft bana doge kya sansodhan ka": yes -- papers and what to correct; the intake picks it up with the file.
+    const wanted = wantsDeedMade(text);
+    if (wanted && (!state || state.mode === "draft")) {
+      await this.setContact(phone, { state: { mode: "draft", step: "PAPERS", requested: text.trim().slice(0, 200), detail: null } });
+      return { replies: [draftWelcome(wanted)], route: "draft-howto", force: true };
+    }
+    if (state?.mode === "draft") {
+      // "Buyer's father name", "pita ka naam galat hai": the instruction, kept for the draft.
+      // "Hi" or a bare menu number leaves it; "Registry", "pita ka naam" are the instruction.
+      if (isGreeting(text) || /^\s*\d\s*[.)।]?\s*$/.test(normDigits(text))) {
+        await this.setContact(phone, { state: null });
+        state = null;
+      } else {
+        const detail = [state.detail, text.trim()].filter(Boolean).join("\n").slice(0, 1500);
+        await this.setContact(phone, { state: { ...state, detail } });
+        return { replies: ["नोट कर लिया ✅ अब पुरानी रजिस्ट्री की PDF या सभी पन्नों की फ़ोटो भेज दें।"], route: "draft-howto", force: true };
+      }
     }
     // The assistant that talks like a person (WA_AI_CHAT): anything with no question open,
     // except a bare menu number. If it has no answer, the usual flow below answers.
