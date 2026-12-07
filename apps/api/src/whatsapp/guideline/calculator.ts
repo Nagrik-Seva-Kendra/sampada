@@ -141,10 +141,14 @@ function slabsFor(zone: ZoneType): { threshold: number; slabs: Slab[] } {
     return { threshold: 1000, slabs: [{ from: 0, to: 400, pct: 1 }, { from: 400, to: 700, pct: 0.8 }, { from: 700, to: 1000, pct: 0.6 }] };
   if (zone === "nigam2" || zone === "nagar")
     return { threshold: 500, slabs: [{ from: 0, to: 200, pct: 1 }, { from: 200, to: 350, pct: 0.8 }, { from: 350, to: 500, pct: 0.6 }] };
-  if (zone === "parishad")
+  // Gramin uses the same 300 sqm slabs (checked on SAMPADA 07-12-2026: Urhana, Morena and Gadajar, Gwalior).
+  if (zone === "parishad" || zone === "gramin")
     return { threshold: 300, slabs: [{ from: 0, to: 120, pct: 1 }, { from: 120, to: 210, pct: 0.8 }, { from: 210, to: 300, pct: 0.6 }] };
   return { threshold: 0, slabs: [] };
 }
+
+/** "URHANA * (1.4)": a starred gramin location keeps its first 300 sqm at plot slabs whatever the area. */
+export const isStarred = (e: GuidelineEntry): boolean => /\*/.test(`${e.en ?? ""} ${e.hi ?? ""}`);
 
 /** The zone's plot-rate part of agricultural land, in sqm, for one seller and one buyer (0 = none). */
 export const zoneThreshold = (zone: ZoneType): number => slabsFor(zone).threshold;
@@ -177,7 +181,8 @@ export function agriValue(a: AgriInput) {
   const threshold = base.threshold * partyMul;
   const slabs = base.slabs.map((s) => ({ from: s.from * partyMul, to: s.to * partyMul, pct: s.pct }));
   const areaHect = a.areaSqm / 10000;
-  const graminSmallPlot = a.zone === "gramin" && areaHect <= 0.03;
+  // Gramin, not starred: slabs only while the land is within 0.03 ha (per party); larger land is all agricultural.
+  const graminAllAgri = a.zone === "gramin" && !isStarred(a.entry) && a.areaSqm > threshold;
 
   let total = 0;
   const lines: BreakdownLine[] = [];
@@ -185,11 +190,7 @@ export function agriValue(a: AgriInput) {
   const agriPortion = Math.max(0, a.areaSqm - threshold);
   const agriPortionH = agriPortion / 10000;
 
-  if (graminSmallPlot) {
-    const v = a.areaSqm * plotR;
-    total = v;
-    lines.push({ kind: "plot", sqm: a.areaSqm, rate: plotR, value: v, pct: 1 });
-  } else if (threshold > 0 && slabs.length > 0) {
+  if (threshold > 0 && slabs.length > 0 && !graminAllAgri) {
     for (const s of slabs) {
       const portion = Math.min(Math.max(0, plotPortion - s.from), s.to - s.from);
       if (portion > 0) {
@@ -227,7 +228,8 @@ export function divertedValue(d: DivertedInput) {
   const roadMul = 1 + (d.roadPct ?? 0) / 100;
   const plotR = baseDiv * roadMul;
   const partyMul = Math.max(Math.max(1, d.sellers ?? 1), Math.max(1, d.buyers ?? 1));
-  const base = slabsFor(d.zone);
+  // Diverted gramin land stays at the plot rate (not re-checked on SAMPADA).
+  const base = d.zone === "gramin" ? { threshold: 0, slabs: [] as Slab[] } : slabsFor(d.zone);
   const threshold = base.threshold * partyMul;
   const slabs = base.slabs.map((s) => ({ from: s.from * partyMul, to: s.to * partyMul, pct: s.pct }));
 
