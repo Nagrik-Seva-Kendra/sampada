@@ -24,6 +24,8 @@ import { alertMessage } from "./wa-alerts.js";
 import { isRegistryStep, REGISTRY_KEEP, registryAnswer, registryAsk, registryNext, registrySummaryLines } from "./registry-flow.js";
 import { istToday, registryRules } from "./registry-date.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
+import { BotDraftService } from "./bot-draft.service.js";
+import { otherDetailQuestion } from "./bot-draft.js";
 import { SatisfactionService } from "./satisfaction.service.js";
 import { decrypt, encrypt, mask } from "./pii-crypto.js";
 import {
@@ -385,6 +387,7 @@ export class DraftIntakeService {
     private readonly outbox: WaOutboxService,
     private readonly intents: IntentClassifierService,
     @Optional() private readonly satisfaction?: SatisfactionService,
+    @Optional() private readonly botDraft?: BotDraftService,
   ) {}
 
   // ================= document received =================
@@ -478,6 +481,11 @@ export class DraftIntakeService {
 
       case "OTHER_DESC":
         return this.startDeed(cur, data, "other", raw);
+
+      case "OTHER_DETAIL":
+        // What the document must say / what to correct -- then submitted and drafted.
+        data.otherDetail = /^(pata\s*nahi|पता\s*नहीं|nahi|नहीं|no|skip|बस|bas)[\s.।!]*$/i.test(v) ? null : raw.trim().slice(0, 1500);
+        return this.submitOther(cur, data);
 
       case "PLOT_BUILDING":
       case "PLOT_CORNER":
@@ -679,10 +687,20 @@ export class DraftIntakeService {
     }
     data.deedType = "other";
     data.requestedDeed = (said ?? "").trim().slice(0, 200) || null;
+    // The bot drafts it: first what the document must say (for a correction, what is wrong).
+    if (this.botDraft?.enabled()) return this.goto(cur.id, data, "OTHER_DETAIL");
+    return this.submitOther(cur, data);
+  }
+
+  private async submitOther(cur: any, data: any): Promise<string[]> {
     await this.save(cur.id, { data, step: "FINAL", status: "SUBMITTED", workStatus: "NEW", needsStaff: true });
     await this.alertOwners(cur, data, true);
     const ref = String(cur.id).slice(-6).toUpperCase();
-    return [`✅ आपका अनुरोध दर्ज हो गया।\nअनुरोध नंबर: ${ref}\nइस दस्तावेज़ के लिए हमारा स्टाफ आपसे जल्द संपर्क करेगा।`];
+    const drafting = this.botDraft?.enabled();
+    return [
+      `✅ आपका अनुरोध दर्ज हो गया।\nअनुरोध नंबर: ${ref}\n` +
+        (drafting ? "ड्राफ्ट तैयार करके जाँच के बाद आपको यहीं भेजा जाएगा।" : "इस दस्तावेज़ के लिए हमारा स्टाफ आपसे जल्द संपर्क करेगा।"),
+    ];
   }
 
   /**
@@ -872,6 +890,8 @@ export class DraftIntakeService {
    * Never fails the customer's submit; unsent alerts stay PENDING on the request.
    */
   private async alertOwners(cur: any, data: any, needsStaff: boolean): Promise<void> {
+    // Every submitted request: the bot drafts the deed for the owner to check (bot-draft.service.ts).
+    this.botDraft?.start(cur.id);
     // WA_ALERT_NUMBERS, else the office's active owner/admin mobiles (Team page).
     const numbers = await this.outbox.ownerNumbers(cur.organizationId ?? this.orgId);
     if (!numbers.length) return;
@@ -1180,6 +1200,7 @@ export class DraftIntakeService {
     if (isRegistryStep(step)) return registryAsk(step, data);
     if (step === "CHOOSE_DEED") return CHOOSE_DEED_ASK;
     if (step === "OTHER_DESC") return OTHER_ASK;
+    if (step === "OTHER_DETAIL") return otherDetailQuestion(data.requestedDeed);
     if (step === "M_FIRST_DOC") return M_FIRST_DOC_ASK;
     if (step === "M_SANCTION") return M_SANCTION_ASK;
     if (step === "M_REGISTRY") return M_REGISTRY_ASK;

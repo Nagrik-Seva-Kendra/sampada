@@ -20,6 +20,7 @@ import { OwnerAssistantService } from "./owner-assistant.service.js";
 import { TaskJobsService } from "./task-jobs.service.js";
 import { DeedExtractorService } from "./deed-extractor.service.js";
 import { DraftIntakeService } from "./draft-intake.service.js";
+import { BotDraftService } from "./bot-draft.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { FrontDoorService } from "./front-door.service.js";
 import { AiChatService } from "./ai-chat.service.js";
@@ -45,6 +46,7 @@ import { WhatsappService } from "./whatsapp.service.js";
     WaConnectionService,
     WaRequestsService,
     DraftIntakeService,
+    BotDraftService,
     DeedExtractorService,
     GuidelineLookupService,
     IdCardExtractorService,
