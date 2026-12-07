@@ -102,7 +102,8 @@ export function detectZoneType(d: GuidelineEntry): ZoneType | null {
   if (d.zone) return d.zone;
   const ward = String(d.ward ?? "").trim().toUpperCase();
   const teh = String(d.teh ?? "").trim().toLowerCase();
-  if (ward === "PLANNING AREA") return "nagar";
+  // A village inside a planning area is still Rural on SAMPADA (Beragarh, Dabra, checked 07-12-2026): gramin slabs.
+  if (ward === "PLANNING AREA") return "gramin";
   if (ward === "NON-PLANNING AREA") return "gramin";
   if (/^\d+$/.test(ward)) return NIGAM_TEHSILS.includes(teh) ? "nigam1" : "parishad";
   return null;

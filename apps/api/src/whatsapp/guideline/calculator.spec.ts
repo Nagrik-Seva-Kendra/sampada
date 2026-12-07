@@ -3,6 +3,7 @@ import {
   GUIDELINE_DATA,
   agriAreaToSqm,
   agriValue,
+  detectZoneType,
   divertedValue,
   plotAreaToSqm,
   plotValue,
@@ -182,4 +183,14 @@ describe("gramin agricultural land matches SAMPADA (checked 07-12-2026 on the po
   it("29 separate sellers (not co-owners / family): each share gets the slabs (Urhana 0.57 ha → ₹1,57,68,000)", () => {
     expect(v(urhana, 0.57, 29)).toBe(15768000);
   });
+});
+
+describe("planning-area villages are gramin on SAMPADA (Beragarh, Dabra — checked 07-12-2026)", () => {
+  const beragarh = bySno(1731); // BAIRAGAR ROAD SE DOOR * (1.4), PLANNING AREA
+  const v = (ha: number) => Math.ceil(agriValue({ entry: beragarh, areaSqm: ha * 10000, irrigated: false, zone: detectZoneType(beragarh)! }).total - 1e-6);
+  it("zone is gramin", () => expect(detectZoneType(beragarh)).toBe("gramin"));
+  it.each([
+    [0.005, 200000], [0.012, 480000], [0.02, 736000], [0.021, 768000], [0.03, 984000], [0.031, 985250], [0.035, 990250],
+    [0.05, 1009000], [0.1, 1071500], [0.209, 1207750], [0.5, 1571500], [1, 2196500],
+  ])("Beragarh road se door * %s ha → ₹%s (SAMPADA)", (ha, want) => expect(v(ha)).toBe(want));
 });
