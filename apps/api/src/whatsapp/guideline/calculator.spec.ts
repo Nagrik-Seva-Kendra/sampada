@@ -83,7 +83,7 @@ const GOLDEN = [
     "expectedMaleTotal": 82080
   },
   {
-    "name": "agri gramin small plot 0.025 ha",
+    "name": "agri gramin small plot 0.025 ha (SAMPADA slabs: 120 @100%, 90 @80%, 40 @60%)",
     "input": {
       "kind": "agri",
       "sno": 2227,
@@ -92,8 +92,8 @@ const GOLDEN = [
       "irrigated": true,
       "zone": "gramin"
     },
-    "expectedTotal": 300000,
-    "expectedMaleTotal": 28500
+    "expectedTotal": 259200,
+    "expectedMaleTotal": 24624
   },
   {
     "name": "agri parishad 2 sellers 2000 sqm road 20",
@@ -164,5 +164,22 @@ describe("guideline calculator port — golden cases from the office calculator"
 
   it("has the full Gwalior 2026-27 table loaded", () => {
     expect(GUIDELINE_DATA.length).toBe(2160);
+  });
+});
+
+describe("gramin agricultural land matches SAMPADA (checked 07-12-2026 on the portal)", () => {
+  const row = (name: string, pr: number, agri: number) => ({ sno: 1, hi: name, en: name, ward: "NON-PLANNING AREA", pr, agri_irr: agri, agri_unirr: agri }) as any;
+  const urhana = row("URHANA * (1.4)", 3000, 5000000); // starred
+  const gadajar = row("GADAJAR (1.5)", 620, 1329000); // not starred
+  const v = (e: any, ha: number, sellers = 1) => Math.ceil(agriValue({ entry: e, areaSqm: ha * 10000, irrigated: false, zone: "gramin", sellers }).total - 1e-6);
+  it.each([
+    [0.005, 150000], [0.01, 300000], [0.012, 360000], [0.0123, 367200], [0.02, 552000], [0.021, 576000], [0.0215, 585000],
+    [0.03, 738000], [0.0301, 738500], [0.05, 838000], [0.1, 1088000], [0.57, 3438000], [1, 5588000], [2, 10588000],
+  ])("Urhana * %s ha → ₹%s", (ha, want) => expect(v(urhana, ha)).toBe(want));
+  it.each([
+    [0.005, 31000], [0.012, 74400], [0.021, 119040], [0.03, 152520], [0.031, 41199], [0.05, 66450], [0.1, 132900], [0.63, 837270],
+  ])("Gadajar %s ha → ₹%s", (ha, want) => expect(v(gadajar, ha)).toBe(want));
+  it("29 separate sellers (not co-owners / family): each share gets the slabs (Urhana 0.57 ha → ₹1,57,68,000)", () => {
+    expect(v(urhana, 0.57, 29)).toBe(15768000);
   });
 });
