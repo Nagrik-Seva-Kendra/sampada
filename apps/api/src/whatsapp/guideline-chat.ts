@@ -31,6 +31,7 @@ import {
   plotValue,
   stampDuty,
 } from "./guideline/calculator.js";
+import { rupees } from "./guideline/calculator.js";
 import { GUIDELINE_YEAR } from "./guideline/gwalior-2026-27.data.js";
 import { ALL_DISTRICTS, detectDistrict, districtByKey, districtRows, scanDistricts } from "./guideline/districts.js";
 import { inr, normDigits } from "./intake-rules.js";
@@ -521,7 +522,7 @@ export function guideAnswer(
   const roadPct = input.roadPct ?? 0;
   const sqm = plotAreaToSqm(area.value, area.unit);
   const r = plotValue({ entry, areaSqm: sqm, use, corner, foundation: boundary, roadPct });
-  const value = Math.round(r.value);
+  const value = rupees(r.value);
   const st = stampDuty(r.value, entry, amount ?? 0);
   const base = Math.max(amount ?? 0, value);
   const pct = (x: number) => `${+(x * 100).toFixed(1)}%`;
@@ -556,7 +557,7 @@ const UNIT_HI: Record<AgriUnit, string> = { hect: "हेक्टेयर", ac
 
 /** Stamp, registration and office-fee lines on a guideline value (same as for a plot). */
 function dutyLines(entry: GuidelineEntry, valueRaw: number, amount: number | null, fees: WaOfficeFees): { lines: string[]; stamp: ReturnType<typeof stampDuty> } {
-  const value = Math.round(valueRaw);
+  const value = rupees(valueRaw);
   const st = stampDuty(valueRaw, entry, amount ?? 0);
   const base = Math.max(amount ?? 0, value);
   const pct = (x: number) => `${+(x * 100).toFixed(1)}%`;
@@ -610,7 +611,7 @@ export function agriAnswer(
     diverted === "no"
       ? agriValue({ entry, areaSqm: sqm, irrigated, zone, roadPct, sellers, buyers })
       : divertedValue({ entry, areaSqm: sqm, use: diverted, zone, roadPct, sellers, buyers });
-  const value = Math.round(r.total);
+  const value = rupees(r.total);
   const d = dutyLines(entry, r.total, amount, fees);
   const sameRate = (entry.agri_irr || 0) === (entry.agri_unirr || 0);
   const kind =
@@ -668,7 +669,7 @@ export function flatAnswer(
     floor === -1 ? COMMERCIAL_FLAT_FACTORS.mezzanine : floor === 0 ? COMMERCIAL_FLAT_FACTORS.ground : floor === 1 ? COMMERCIAL_FLAT_FACTORS.first : floor === 2 ? COMMERCIAL_FLAT_FACTORS.second : COMMERCIAL_FLAT_FACTORS.thirdUp;
   const r = flatValue({ entry, areaSqm: sqm, commercial, floorIdx: Math.max(0, floor), lift, commercialFloorFactor: commercial ? comFactor : undefined });
   if (!r.baseRate) return null;
-  const value = Math.round(r.value);
+  const value = rupees(r.value);
   const d = dutyLines(entry, r.value, amount, fees);
   const floorHi = floor === -1 ? "मेज़ानाइन / लोअर-अपर ग्राउंड" : floor === 0 ? "भूतल" : floor >= 3 ? "तीसरी या ऊपर की मंज़िल" : `${floor} मंज़िल`;
   const lines = [
@@ -703,7 +704,7 @@ export function buildingAnswer(
   if (!netRates(entry)[kind]) return null;
   const plotSqm = plotAreaToSqm(plot.value, plot.unit);
   const r = buildingValue({ entry, plotSqm, corner, rescom: shop, floors: floorAreas.map((a) => ({ age, parts: { [kind]: a } })) });
-  const value = Math.round(r.total);
+  const value = rupees(r.total);
   const d = dutyLines(entry, r.total, amount, fees);
   const dp = depr(age);
   const lines = [

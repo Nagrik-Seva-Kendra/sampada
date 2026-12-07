@@ -4,6 +4,7 @@
  * estimate text. No Nest/Prisma imports.
  */
 import { underValueWarning } from "./under-value.js";
+import { rupees } from "./guideline/calculator.js";
 import { officeFeeFor, type WaFeeKind, type WaOfficeFees } from "@sampada/shared";
 import { inr, normDigits } from "./intake-rules.js";
 
@@ -208,20 +209,20 @@ export function registryCostText(
     const nigam = g.sdPct >= 0.095;
     const excess = Math.max(0, (input.amount ?? 0) - g.value);
     const exPct = nigam ? 0.051 : 0.021;
-    const sd = Math.round(g.value * g.sdPct) + Math.round(excess * exPct);
+    const sd = rupees(g.value * g.sdPct) + rupees(excess * exPct);
     lines.push(`गाइडलाइन मूल्य: ₹${inr(g.value)}`);
     if (input.amount) lines.push(`रजिस्ट्री राशि: ₹${inr(input.amount)}${excess > 0 ? ` (गाइडलाइन से ₹${inr(excess)} ज़्यादा)` : input.amount < g.value ? " (गाइडलाइन से कम — शुल्क गाइडलाइन पर)" : ""}`);
     lines.push(
       `स्टाम्प शुल्क: ₹${inr(sd)} (गाइडलाइन पर ${(g.sdPct * 100).toFixed(1)}%${excess > 0 ? ` + ऊपर की राशि पर ${(exPct * 100).toFixed(1)}%` : ""})`,
     );
-    lines.push(`पंजीयन शुल्क (गाइडलाइन पर): पुरुष क्रेता 3% = ₹${inr(Math.round(g.value * 0.03))}, महिला क्रेता 1% = ₹${inr(Math.round(g.value * 0.01))}`);
+    lines.push(`पंजीयन शुल्क (गाइडलाइन पर): पुरुष क्रेता 3% = ₹${inr(rupees(g.value * 0.03))}, महिला क्रेता 1% = ₹${inr(rupees(g.value * 0.01))}`);
   } else {
     // No guideline value: only a rough figure on the amount; the exact one needs the place.
     lines.push(`रजिस्ट्री राशि: ₹${inr(base)}`);
     lines.push(
-      `स्टाम्प शुल्क (मोटा अनुमान): नगर निगम क्षेत्र 9.5% = ₹${inr(Math.round(base * 0.095))}, अन्य क्षेत्र 6.5% = ₹${inr(Math.round(base * 0.065))}`,
+      `स्टाम्प शुल्क (मोटा अनुमान): नगर निगम क्षेत्र 9.5% = ₹${inr(rupees(base * 0.095))}, अन्य क्षेत्र 6.5% = ₹${inr(rupees(base * 0.065))}`,
     );
-    lines.push(`पंजीयन शुल्क: पुरुष क्रेता 3% = ₹${inr(Math.round(base * 0.03))}, महिला क्रेता 1% = ₹${inr(Math.round(base * 0.01))}`);
+    lines.push(`पंजीयन शुल्क: पुरुष क्रेता 3% = ₹${inr(rupees(base * 0.03))}, महिला क्रेता 1% = ₹${inr(rupees(base * 0.01))}`);
     lines.push("⚠️ सही खर्च गाइडलाइन मूल्य से निकलता है — जगह, संपत्ति का प्रकार और क्षेत्रफल बताने पर पक्का अनुमान मिलेगा।");
   }
   lines.push(feeLine(officeFeeFor("registry", base, cfg)));

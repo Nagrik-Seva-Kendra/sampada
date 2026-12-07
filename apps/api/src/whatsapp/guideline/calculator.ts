@@ -355,15 +355,17 @@ export function flatValue(f: {
  * Joint (male+female) = male calculation. Consideration above guideline value adds
  * extra duty on the excess: nigam 5.1%, otherwise 2.1%.
  */
-export function stampDuty(total: number, entry: GuidelineEntry, consideration = 0) {
+export function stampDuty(rawTotal: number, entry: GuidelineEntry, consideration = 0) {
+  // The guideline value as SAMPADA shows it (rounded up), and everything worked on that.
+  const total = rupees(rawTotal);
   const isNigam = isNigamArea(entry);
   const excessAmt = consideration > total ? consideration - total : 0;
   const excessPct = isNigam ? 0.051 : 0.021;
-  const excessDuty = Math.round(excessAmt * excessPct);
+  const excessDuty = rupees(excessAmt * excessPct);
   const sdPct = isNigam ? 0.095 : 0.065;
-  const sd = Math.round(total * sdPct) + excessDuty;
-  const regMale = Math.round(total * 0.03);
-  const regFemale = Math.round(total * 0.01);
+  const sd = rupees(total * sdPct) + excessDuty;
+  const regMale = rupees(total * 0.03);
+  const regFemale = rupees(total * 0.01);
   return {
     isNigam,
     sdPct,
@@ -375,5 +377,5 @@ export function stampDuty(total: number, entry: GuidelineEntry, consideration = 
   };
 }
 
-/** Rounding used by the calculator for every displayed rupee amount. */
-export const rupees = (n: number) => Math.round(n);
+/** SAMPADA rounds every rupee figure up (₹2,006.40 → ₹2,007). */
+export const rupees = (n: number) => Math.ceil(Math.round(n * 100) / 100); // paisa first: 300 × 99,000.00000000001 stays ₹2,97,00,000

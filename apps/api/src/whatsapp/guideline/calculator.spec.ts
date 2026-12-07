@@ -26,7 +26,7 @@ const GOLDEN = [
       "road": 0
     },
     "expectedTotal": 1741931,
-    "expectedMaleTotal": 217741
+    "expectedMaleTotal": 217742
   },
   {
     "name": "plot com 200 sqm A.B. road +corner",
@@ -108,7 +108,7 @@ const GOLDEN = [
       "sellers": 2
     },
     "expectedTotal": 1046880,
-    "expectedMaleTotal": 99453
+    "expectedMaleTotal": 99455
   },
   {
     "name": "diverted res nigam1 2500 sqm",
