@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { fullPhone } from "./chat-words.js";
-import { answerToCustomerText, learnedReplyText, matchLearned, type QuestionCommand, questionKeys } from "./customer-questions.js";
+import { answerToCustomerText, isAutomatedMessage, learnedReplyText, matchLearned, type QuestionCommand, questionKeys } from "./customer-questions.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { redactForModel } from "./wa-smart.js";
 
@@ -37,6 +37,11 @@ export class CustomerQuestionsService {
 
   /** Keeps the question and tells the owner; returns its number (null without an organization). */
   async record(phone: string, text: string, now = new Date()): Promise<number | null> {
+    // An app's login code / OTP (Instagram, a bank) is not a customer's question.
+    if (isAutomatedMessage(text)) {
+      this.log.log("automated message (OTP/code) not recorded");
+      return null;
+    }
     if (!this.orgId) {
       await this.outbox.alertOwners(`❓ WhatsApp नंबर ${fullPhone(phone)} का सवाल:\n"${redactForModel(text).slice(0, 300)}"`).catch(() => undefined);
       return null;
@@ -70,6 +75,12 @@ export class CustomerQuestionsService {
     const q = await this.prisma.waQuestion.findUnique({ where: { organizationId_number: { organizationId: this.orgId, number: cmd.n } } });
     if (!q) return [`सवाल #${cmd.n} नहीं मिला। खुले सवाल देखने के लिए "सवाल" लिखें।`];
 
+    if (cmd.kind === "dismiss") {
+      if (q.status !== "OPEN") return [`सवाल #${q.number} पहले ही बंद है।`];
+      await this.prisma.waQuestion.update({ where: { id: q.id }, data: { status: "DISMISSED", answeredAt: now } });
+      this.log.log(`question #${q.number} dismissed`);
+      return [`🗑️ सवाल #${q.number} हटा दिया (ग्राहक को कुछ नहीं भेजा)।`];
+    }
     if (cmd.kind === "answer") {
       const inWindow = await this.outbox.inWindow(q.phone, now);
       const sent = inWindow && process.env.WA_ACCESS_TOKEN ? (await this.outbox.post(q.phone, { type: "text", text: { body: answerToCustomerText(cmd.answer) } })).ok : false;
@@ -101,6 +112,7 @@ export class CustomerQuestionsService {
       ...rows.map((r) => `#${r.number} ${fullPhone(r.phone)}: ${r.text.slice(0, 120)}`),
       "",
       "जवाब भेजने के लिए: जवाब <नंबर> <आपका जवाब>",
+      "बिना जवाब हटाने के लिए (स्पैम / OTP / फ्रॉड): सवाल <नंबर> हटाओ",
     ].join("\n");
   }
 }

@@ -10,7 +10,17 @@ export type QuestionCommand =
   | { kind: "answer"; n: number; answer: string }
   | { kind: "learn"; n: number }
   | { kind: "forget"; n: number }
+  | { kind: "dismiss"; n: number }
   | { kind: "list" };
+
+/** OTP / login-code / bank alerts sent by apps (Instagram, banks…): not a customer, never a question. */
+export function isAutomatedMessage(text: string): boolean {
+  const t = normDigits(text);
+  if (/\?/.test(t)) return false; // a customer asking ("कोड क्या होता है?") — apps don't ask
+  const word = "(?:otp|code|verification|verify|passcode|pin|ओटीपी|कोड|सत्यापन)";
+  if (new RegExp(`\\d{4,8}\\D{0,25}${word}|${word}\\D{0,25}\\d{4,8}`, "i").test(t)) return true;
+  return /(don'?t|do not|never)\s+share|किसी\s+(के\s+)?(साथ|को)\s+(साझा|शेयर|न\s+बताएं)|is your .{0,30}(code|otp)/i.test(t);
+}
 
 /**
  * "जवाब 12 हाँ हो सकती है" / "jawab #12: ..." → answer question 12;
@@ -25,6 +35,11 @@ export function parseQuestionCommand(text: string): QuestionCommand | null {
   if (l) return { kind: "learn", n: Number(l[2]) };
   const f = t.match(/^(भूल\s*जाओ|भूलो|bhool\s*jao|bhul\s*jao|bhulo|forget)\s*#?(\d{1,5})[\s.।!]*$/i);
   if (f) return { kind: "forget", n: Number(f[2]) };
+  // "सवाल 1 हटाओ" / "हटाओ सवाल 1" / "sawal 1 band": closed without an answer (spam, OTP, wrong number).
+  const d =
+    t.match(/^(?:सवाल|sawal|swal|savaal|question)\s*#?(\d{1,5})\s*(?:हटाओ|हटा\s*दो|hatao|hata\s*do|बंद(?:\s*करो)?|band(?:\s*karo)?|close|ignore|छोड़ो|chhodo|chodo|delete|डिलीट|रद्द|radd)[\s.।!]*$/i) ??
+    t.match(/^(?:हटाओ|हटा\s*दो|hatao|hata\s*do|बंद\s*करो|band\s*karo|close|ignore|delete|डिलीट|रद्द|radd)\s*(?:सवाल|sawal|swal|savaal|question)\s*#?(\d{1,5})[\s.।!]*$/i);
+  if (d) return { kind: "dismiss", n: Number(d[1]) };
   if (/^(सवाल|सवालों|sawal|swal|savaal|questions?|ग्राहकों के सवाल|grahakon ke sawal|खुले सवाल|khule sawal)[\s?।.!]*$/i.test(t)) return { kind: "list" };
   return null;
 }
