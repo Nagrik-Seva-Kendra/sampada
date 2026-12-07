@@ -3,6 +3,8 @@ import { DailySummaryService } from "./daily-summary.service.js";
 import { isSummaryAsk } from "./daily-summary.js";
 import { CustomerQuestionsService } from "./customer-questions.service.js";
 import { parseQuestionCommand } from "./customer-questions.js";
+import { BotDraftService } from "./bot-draft.service.js";
+import { parseDraftCommand } from "./bot-draft.js";
 import { WeeklyReportService } from "./weekly-report.service.js";
 import { isWeeklyReportAsk } from "./weekly-report.js";
 import { Injectable, Logger, Optional } from "@nestjs/common";
@@ -109,6 +111,7 @@ export class OwnerAssistantService {
     @Optional() private readonly questions?: CustomerQuestionsService,
     @Optional() private readonly weekly?: WeeklyReportService,
     @Optional() private readonly daily?: DailySummaryService,
+    @Optional() private readonly botDraft?: BotDraftService,
   ) {}
 
   isOwner(phone: string): boolean {
@@ -148,6 +151,12 @@ export class OwnerAssistantService {
     text = text.trim();
     if (!text) return [];
 
+    // "ड्राफ्ट AB12CD भेजो / बदलो ... / रद्द": the bot's own drafts, never a task.
+    const dc = this.botDraft ? parseDraftCommand(text) : null;
+    if (dc) {
+      this.log.log(`owner draft command ${dc.kind}`);
+      return this.botDraft!.command(dc, now);
+    }
     // "जवाब 12 ...", "याद रखो 12", "सवाल": customers' questions, never a task.
     const qc = this.questions ? parseQuestionCommand(text) : null;
     if (qc) {
