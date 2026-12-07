@@ -104,7 +104,7 @@ describe("cost flow: the 7:09 PM conversation", () => {
     expect((await w.say("1")).replies).toEqual([GUIDE_ASK_CORNER]);
     expect((await w.say("2")).replies).toEqual([GUIDE_ASK_BOUNDARY]);
     const ans = (await w.say("2")).replies.join("\n");
-    expect(ans).toContain("गाइडलाइन मूल्य: ₹33,45,437");
+    expect(ans).toContain("गाइडलाइन मूल्य: ₹33,45,438");
     expect(ans).toContain("रजिस्ट्री राशि: ₹33,47,000");
     expect(w.contacts.get(PHONE).state).toBeNull();
   });
@@ -212,7 +212,7 @@ describe("webhook: cost answers are never swallowed; silent batches say why", ()
     await say("1");
     await say("2");
     await say("2");
-    expect(sent.at(-1)).toContain("ऊपर की राशि ₹54,563 पर 5.1%");
+    expect(sent.at(-1)).toContain("ऊपर की राशि ₹54,562 पर 5.1%");
     expect(logged).toContain("guideline chat step=- outcome=answered"); // no number in this log line
   });
 });

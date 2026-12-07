@@ -91,17 +91,17 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
     const sqm = plotAreaToSqm(2770, "sqft");
     const calc = plotValue({ entry: SNO_845, areaSqm: sqm, use: "res", corner: false });
     const sd = stampDuty(calc.value, SNO_845, 3_347_000);
-    expect(Math.round(calc.value)).toBe(3_345_437);
+    expect(Math.round(calc.value)).toBe(3_345_437); // SAMPADA shows it rounded up: 33,45,438
     expect(sd.male.stampDuty).toBe(317_897);
-    expect(sd.male.registration).toBe(100_363);
+    expect(sd.male.registration).toBe(100_364);
 
     expect(text).toContain("पंक्ति: क्र. 845 — सिंधिया नगर श्री गंगा विहार इन्क्लेव (वार्ड 60)");
     expect(text).toContain("दर: ₹13,000 प्रति वर्गमीटर (आवासीय भूखण्ड)");
     expect(text).toContain("क्षेत्रफल: 2770 वर्गफुट = 257.34 वर्गमीटर");
-    expect(text).toContain("गाइडलाइन मूल्य: ₹33,45,437");
-    expect(text).toContain("रजिस्ट्री राशि: ₹33,47,000 (गाइडलाइन से ₹1,563 ज़्यादा)");
-    expect(text).toContain("स्टाम्प शुल्क: ₹3,17,897 (नगर निगम क्षेत्र — गाइडलाइन पर 9.5% + ऊपर की राशि ₹1,563 पर 5.1% = ₹80)");
-    expect(text).toContain("पंजीयन शुल्क: पुरुष / संयुक्त क्रेता 3% = ₹1,00,363, केवल महिला क्रेता 1% = ₹33,454");
+    expect(text).toContain("गाइडलाइन मूल्य: ₹33,45,438");
+    expect(text).toContain("रजिस्ट्री राशि: ₹33,47,000 (गाइडलाइन से ₹1,562 ज़्यादा)");
+    expect(text).toContain("स्टाम्प शुल्क: ₹3,17,897 (नगर निगम क्षेत्र — गाइडलाइन पर 9.5% + ऊपर की राशि ₹1,562 पर 5.1% = ₹80)");
+    expect(text).toContain("पंजीयन शुल्क: पुरुष / संयुक्त क्रेता 3% = ₹1,00,364, केवल महिला क्रेता 1% = ₹33,455");
     expect(text).toContain("कार्यालय शुल्क: ₹5,500 (लेखन शुल्क सहित, ₹33,47,000 पर — जो ज़्यादा हो)");
     expect(text).toContain(GUIDE_DISCLAIMER);
   });
@@ -109,26 +109,26 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
   it("without an amount: only the guideline; corner +10% by the calculator", () => {
     const a = guideAnswer({ entry: SNO_845, type: "plotRes", area: { value: 2770, unit: "sqft" }, corner: true, boundary: false, amount: null }, fees);
     const calc = plotValue({ entry: SNO_845, areaSqm: plotAreaToSqm(2770, "sqft"), use: "res", corner: true });
-    expect(a.value).toBe(Math.round(calc.value));
+    expect(a.value).toBe(Math.ceil(calc.value));
     expect(a.text).toContain("+ कॉर्नर 10%");
     expect(a.text).not.toContain("रजिस्ट्री राशि");
     expect(a.text).not.toContain("ऊपर की राशि");
-    expect(a.stamp.male.stampDuty).toBe(Math.round(calc.value * 0.095));
+    expect(a.stamp.male.stampDuty).toBe(Math.ceil(Math.ceil(calc.value) * 0.095));
   });
 });
 
 describe("corner and boundary wall / नींव: +10% each, +20% together (calculator plotValue)", () => {
   const value = (corner: boolean, foundation: boolean) =>
-    Math.round(plotValue({ entry: SNO_845, areaSqm: plotAreaToSqm(2770, "sqft"), use: "res", corner, foundation }).value);
+    Math.ceil(plotValue({ entry: SNO_845, areaSqm: plotAreaToSqm(2770, "sqft"), use: "res", corner, foundation }).value);
   const answer = (corner: boolean, boundary: boolean) =>
     guideAnswer({ entry: SNO_845, type: "plotRes", area: { value: 2770, unit: "sqft" }, corner, boundary, amount: null }, fees);
 
   it("matches the calculator for every combination", () => {
-    expect(value(true, true)).toBe(Math.round(13_000 * 1.2 * plotAreaToSqm(2770, "sqft")));
+    expect(value(true, true)).toBe(Math.ceil(13_000 * 1.2 * plotAreaToSqm(2770, "sqft")));
     expect(answer(true, true).value).toBe(value(true, true));
     expect(answer(true, false).value).toBe(value(true, false));
     expect(answer(false, true).value).toBe(value(false, true));
-    expect(answer(false, false).value).toBe(3_345_437);
+    expect(answer(false, false).value).toBe(3_345_438);
     expect(answer(true, true).text).toContain("दर: ₹13,000 प्रति वर्गमीटर (आवासीय भूखण्ड) + कॉर्नर 10% + बाउंड्री वॉल/नींव 10% = ₹15,600");
     expect(answer(false, true).text).toContain("+ बाउंड्री वॉल/नींव 10% = ₹14,300");
     expect(answer(false, false).text).toContain("मान्यता: सड़क प्रीमियम 0%; कॉर्नर नहीं; बाउंड्री वॉल / नींव नहीं।");
@@ -214,7 +214,7 @@ describe("agricultural land (the office calculator's agriValue / divertedValue)"
     const want = agriValue({ entry: ALAPUR, areaSqm: 2090, irrigated: true, zone: "nigam1" });
     const st = stampDuty(want.total, ALAPUR, 2_500_000);
     const a = t.replies[0]!;
-    expect(a).toContain(`गाइडलाइन मूल्य: ₹${Math.round(want.total).toLocaleString("en-IN")}`);
+    expect(a).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
     expect(a).toContain("गाइडलाइन मूल्य: ₹8,36,10,000");
     expect(a).toContain("• 400 वर्गमीटर × ₹90,000 (भूखण्ड दर) = ₹3,60,00,000");
     expect(a).toContain("• 0.109 हेक्टेयर × ₹9,00,00,000 प्रति हेक्टेयर (कृषि दर) = ₹98,10,000");
@@ -227,7 +227,7 @@ describe("agricultural land (the office calculator's agriValue / divertedValue)"
     const g = { mode: "guide" as const, step: "DIVERTED" as const, amount: null, sno: 820, type: "agri" as const, agriArea: { value: 0.209, unit: "hect" as const } };
     const div = guideReply({ ...g, parties: { sellers: 1, buyers: 1 } }, "2", fees);
     const want = divertedValue({ entry: ALAPUR, areaSqm: 2090, use: "res", zone: "nigam1" });
-    expect(div.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.round(want.total).toLocaleString("en-IN")}`);
+    expect(div.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
     expect(div.replies[0]).toContain("डायवर्टेड ज़मीन (आवासीय)");
 
     const two = GUIDELINE_DATA.find((e) => e.agri_irr && e.agri_unirr && e.agri_irr !== e.agri_unirr && e.ward === "NON-PLANNING AREA")!;
@@ -258,7 +258,7 @@ describe("the rest of the calculator: sellers / buyers, industrial plot, road pr
     const g = { mode: "guide" as const, step: "PARTIES" as const, amount: null, sno: 820, type: "agri" as const, agriArea: { value: 0.209, unit: "hect" as const }, diverted: "no" as const };
     const t = guideReply(g, "2 1", fees);
     const want = agriValue({ entry: ALAPUR, areaSqm: 2090, irrigated: true, zone: "nigam1", sellers: 2, buyers: 1 });
-    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.round(want.total).toLocaleString("en-IN")}`);
+    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
     expect(t.replies[0]).toContain("मान्यता: विक्रेता 2 और क्रेता 1;");
   });
 
@@ -337,7 +337,7 @@ describe("house / shop building (the office calculator's bldg mode)", () => {
     t = guideReply(t.state!, "15", fees);
     const want = buildingValue({ entry: ALAPUR, plotSqm: sqft(1500), corner: false, rescom: false, floors: [{ age: 15, parts: { rcc: sqft(1200) } }, { age: 15, parts: { rcc: sqft(1000) } }] });
     expect(t.outcome).toBe("answered");
-    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.round(want.total).toLocaleString("en-IN")}`);
+    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
     expect(t.replies[0]).toContain("अवक्षयण 10%");
     expect(t.replies[0]).toContain("पहली मंज़िल");
     expect(t.replies[0]).toContain("⚠️ चेतावनी");
@@ -349,7 +349,7 @@ describe("house / shop building (the office calculator's bldg mode)", () => {
     t = guideReply(t.state!, "40 वर्गमीटर", fees);
     t = guideReply(t.state!, "0", fees);
     const want = buildingValue({ entry: ALAPUR, plotSqm: 50, corner: true, rescom: true, floors: [{ age: 0, parts: { shop: 40 } }] });
-    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.round(want.total).toLocaleString("en-IN")}`);
+    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
     expect(t.replies[0]).toContain("व्यावसायिक भूखण्ड दर + कॉर्नर 10%");
     expect(guideReply(g, "5", fees).replies[0]).toContain(GUIDE_ASK_SHOP_KIND);
   });
