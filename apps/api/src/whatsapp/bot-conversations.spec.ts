@@ -115,11 +115,10 @@ describe("customer", () => {
   it("the deed words still start a draft; numbers still work", async () => {
     const w = front();
     expect((await w.say("बंधक बनवाना है")).replies).toEqual(["DRAFT-HOWTO"]);
-    // Other documents: said plainly that the office makes them, and the owner is told.
+    // Other documents: yes, the bot drafts them -- papers and the main points asked (owner told on submit).
     const will = await w.say("वसीयत बनवानी है");
-    expect(will.route).toBe("faq-other-doc");
-    expect(will.replies[0]).toContain("हम वसीयत भी बनाते हैं");
-    expect(w.outbox.alertOwners).toHaveBeenLastCalledWith("📞 WhatsApp नंबर +91 90000 05648 वसीयत के लिए पूछ रहे हैं।");
+    expect(will.route).toBe("draft-howto");
+    expect(will.replies[0]).toContain("वसीयतनामा का ड्राफ्ट हम बना देंगे");
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
     await w.say("4");
     // 11:09 PM screenshot: the owner sees the whole number once, not "********5646 (+91…)".
