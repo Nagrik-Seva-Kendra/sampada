@@ -834,9 +834,13 @@ export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEn
       }
       return { state: null, replies: [notFoundText(g.name, g.ward ?? null, g.district)], outcome: "not-found" };
     }
-    if (!g.ward && rows.length > 9) return { state: { ...g, step: "WARD" }, replies: [wardAskText(rows)] };
+    // Too many to list: ask the ward. But when a village (no ward) is among 10-15 rows, list the best 9
+    // instead -- a ward question can never reach the village (07-12: "dongarpur" after 72 villages were added).
+    const village = rows.slice(0, 3).some((e) => !wardOf(e)); // a best match, not a far sound-alike
+    if (!g.ward && rows.length > (village ? 15 : 9)) return { state: { ...g, step: "WARD" }, replies: [wardAskText(rows)] };
     const shown = rows.slice(0, 9);
-    return { state: { ...g, step: "PICK", options: shown.map((e) => e.sno) }, replies: [pickText(shown)] };
+    const more = rows.length > 9 ? `\n(${rows.length - 9} और पंक्तियाँ हैं — आपकी वाली न दिखे तो वार्ड नंबर लिखें, जैसे: वार्ड ${wardOf(rows[9]!) ?? 60})` : "";
+    return { state: { ...g, step: "PICK", options: shown.map((e) => e.sno) }, replies: [pickText(shown) + more] };
   }
   if (!g.type) return { state: { ...g, step: "TYPE" }, replies: [GUIDE_ASK_TYPE] };
   if (g.type === "agri") return agriNext(g, fees, data);

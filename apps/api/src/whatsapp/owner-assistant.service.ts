@@ -88,6 +88,19 @@ export interface OwnerMessage {
   audio?: { key: string; buf: Buffer; mime: string };
 }
 
+/** "draft banana hai", "ड्राफ्ट बनवाना है", "deed banwani hai": a draft wanted, nobody named. */
+export function isBareDraftAsk(text: string): boolean {
+  const t = text.trim().toLowerCase().replace(/[?.!।,]+/g, " ").replace(/\s+/g, " ").trim();
+  if (t.split(" ").length > 5) return false;
+  return /^(ek\s+|एक\s+)?(draft|drafting|ड्राफ्ट|ड्राफ़्ट|deed|डीड)\s+(ban+a+n?a?|bana+na|banwa+n[ai]|banva+n[ai]|bnwa+n[ai]|bnana|बनाना|बनना|बनवाना|बनवानी|बनानी|chahiye|chaiye|चाहिए|kar+o|करो|bana+\s*do|बना\s*दो|bana+\s*doge|बना\s*दोगे)(\s+(hai|h|he|है|ho|hoga|kya|क्या|ji|जी|sir))*$/.test(t);
+}
+
+export const OWNER_DRAFT_HELP = [
+  "यह नंबर मालिक मोड में है, इसलिए यह स्टाफ का काम बन जाता — काम नहीं बनाया।",
+  'बॉट से ड्राफ्ट बनवाकर देखना हो तो पहले "ग्राहक मोड" लिखें, फिर "ड्राफ्ट बनाना है" और कागज़ भेजें — ड्राफ्ट पहले यहीं जाँच के लिए आएगा।',
+  'स्टाफ को काम देना हो तो पार्टी का नाम लिखें, जैसे: "रमेश शर्मा का ड्राफ्ट सोमवार तक"।',
+].join("\n");
+
 /**
  * The owner's WhatsApp assistant: a voice note or text becomes a to-do item
  * after "हाँ"; "3 हो गया" / "3 कल" / "काम" / "सब स्टाफ को: ..." are commands;
@@ -300,6 +313,11 @@ export class OwnerAssistantService {
     // A lone "हाँ/नहीं/रद्द" with nothing waiting for it is not a new task.
     if (NO.test(text) || CANCEL.test(text) || CHANGE.test(text) || (YES.test(text) && !isSmallTalk(text))) {
       return ['अभी कोई काम पुष्टि के लिए नहीं है। नया काम लिखें या बोलें, या सूची के लिए "काम" लिखें।'];
+    }
+    // "Draft banna hai" with no party: the owner is trying the bot's draft, not giving staff a task.
+    if (isBareDraftAsk(text)) {
+      this.log.log("owner message: bare draft ask, not a task");
+      return [OWNER_DRAFT_HELP];
     }
     // Greetings, "ok", "thanks", a word or two without any work in it: a short help, no task prompt.
     if (!looksLikeTask(text, now)) {
