@@ -125,7 +125,7 @@ const GOLDEN = [
     "expectedMaleTotal": 1866250
   },
   {
-    "name": "diverted com gramin 0.1 ha",
+    "name": "diverted com gramin 0.1 ha (SAMPADA: from 0.03 ha all at 1.5 × agri)",
     "input": {
       "kind": "diverted",
       "sno": 2232,
@@ -134,8 +134,8 @@ const GOLDEN = [
       "use": "com",
       "zone": "gramin"
     },
-    "expectedTotal": 2300000,
-    "expectedMaleTotal": 218500
+    "expectedTotal": 225000,
+    "expectedMaleTotal": 21375
   }
 ] as const;
 
@@ -193,4 +193,17 @@ describe("planning-area villages are gramin on SAMPADA (Beragarh, Dabra — chec
     [0.005, 200000], [0.012, 480000], [0.02, 736000], [0.021, 768000], [0.03, 984000], [0.031, 985250], [0.035, 990250],
     [0.05, 1009000], [0.1, 1071500], [0.209, 1207750], [0.5, 1571500], [1, 2196500],
   ])("Beragarh road se door * %s ha → ₹%s (SAMPADA)", (ha, want) => expect(v(ha)).toBe(want));
+});
+
+describe("diverted gramin land matches SAMPADA (checked 07-12-2026)", () => {
+  const dv = (e: any, ha: number) => Math.ceil(divertedValue({ entry: e, areaSqm: ha * 10000, use: "res", zone: detectZoneType(e)! }).total - 1e-6);
+  const berkheda = { sno: 1810, hi: "बेरखेडा", en: "BERKHADA (1.5)", ward: "NON-PLANNING AREA", pr: 700, pc: 1050, pi: 700, agri_irr: 750000, agri_unirr: 660000 } as any;
+  const urhana = { sno: 822, hi: "उरहाना *", en: "URHANA * (1.4)", ward: "NON-PLANNING AREA", pr: 3000, pc: 4000, pi: 3000, agri_irr: 5000000, agri_unirr: 5000000 } as any;
+  it.each([
+    [0.005, 35000], [0.0101, 70700], [0.012, 84000], [0.0121, 84560], [0.015, 100800], [0.02, 128800], [0.025, 151200], [0.029, 168000], [0.0299, 171780],
+    [0.03, 33750], [0.0301, 33863], [0.1, 112500], [0.47, 528750],
+  ])("Berkheda (not starred) diverted %s ha → ₹%s", (ha, want) => expect(Math.abs(dv(berkheda, ha) - want)).toBeLessThanOrEqual(1));
+  it.each([[0.01, 300000], [0.03, 738000], [0.05, 888000], [0.1, 1263000], [0.47, 4038000]])("Urhana * diverted %s ha → ₹%s", (ha, want) =>
+    expect(dv(urhana, ha)).toBe(want),
+  );
 });

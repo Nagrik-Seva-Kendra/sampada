@@ -229,13 +229,21 @@ export function divertedValue(d: DivertedInput) {
   const roadMul = 1 + (d.roadPct ?? 0) / 100;
   const plotR = baseDiv * roadMul;
   const partyMul = Math.max(Math.max(1, d.sellers ?? 1), Math.max(1, d.buyers ?? 1));
-  // Diverted gramin land stays at the plot rate (not re-checked on SAMPADA).
-  const base = d.zone === "gramin" ? { threshold: 0, slabs: [] as Slab[] } : slabsFor(d.zone);
+  const base = slabsFor(d.zone);
   const threshold = base.threshold * partyMul;
   const slabs = base.slabs.map((s) => ({ from: s.from * partyMul, to: s.to * partyMul, pct: s.pct }));
 
   let total = 0;
   const lines: BreakdownLine[] = [];
+  // Gramin, not starred (SAMPADA 07-12-2026, Berkheda, Dabra): below 0.03 ha the slabs; from 0.03 ha the whole
+  // area at 1.5 × the irrigated agricultural rate. Starred gramin goes on as the other zones (slabs + 1.5 × agri).
+  if (d.zone === "gramin" && !isStarred(d.entry) && d.areaSqm >= threshold) {
+    const hect = d.areaSqm / 10000;
+    const rate15 = (d.entry.agri_irr || 0) * roadMul * 1.5;
+    const v = hect * rate15;
+    lines.push({ kind: "agri15", sqm: d.areaSqm, hect, rate: rate15, value: v });
+    return { total: v, lines, threshold, partyMul, baseRate: baseDiv };
+  }
   const plotPortion = Math.min(d.areaSqm, threshold > 0 ? threshold : d.areaSqm);
   const excess = Math.max(0, d.areaSqm - threshold);
   if (threshold > 0 && slabs.length > 0) {
