@@ -56,9 +56,14 @@ const toEntry = (r: GuidelineRow): GuidelineEntry => {
   };
 };
 
-/** Same filter as the calculator: DATA = RAW.filter(r => r[0] && r[5] >= 500) */
-export const GUIDELINE_DATA: GuidelineEntry[] = GWALIOR_2026_27_RAW.filter(
-  (r) => r[0] && Number((r as unknown as number[])[5]) >= 500,
+/**
+ * Every row with a rate. The office calculator dropped rows under ₹500/sqm plot rate, which left out
+ * 72 real villages (Ikhara, Bhangarh, Karora… in Bhitarwar); the other districts never had that filter.
+ */
+export const GUIDELINE_DATA: GuidelineEntry[] = GWALIOR_2026_27_RAW.filter((r) => {
+  const n = r as unknown as number[];
+  return n[0] && (Number(n[5]) > 0 || Number(n[17]) > 0 || Number(n[18]) > 0);
+}
 ).map(toEntry);
 
 // ---------------------------------------------------------------- units
@@ -347,8 +352,16 @@ export function flatValue(f: {
   let baseR: number;
   let ff: number;
   if (!f.commercial) {
-    baseR = f.entry.multi_res && f.entry.multi_res > 0 ? f.entry.multi_res : f.entry.brt;
-    ff = f.lift ? 1.0 : [1.0, 0.95, 0.9, 0.85][Math.min(3, Math.max(0, f.floorIdx ?? 0))]!;
+    const i = Math.min(3, Math.max(0, f.floorIdx ?? 0));
+    if (f.entry.multi_res && f.entry.multi_res > 0) {
+      // उपबंध 2.1(2)/(3): no lift 100/95/90/85%, with lift every floor 100%.
+      baseR = f.entry.multi_res;
+      ff = f.lift ? 1.0 : [1.0, 0.95, 0.9, 0.85][i]!;
+    } else {
+      // उपबंध 2.1(4): no separate flat rate → RCC built-property rate × 80/75/70/65% (lift or not).
+      baseR = f.entry.brt;
+      ff = [0.8, 0.75, 0.7, 0.65][i]!;
+    }
   } else {
     baseR = f.entry.multi_com && f.entry.multi_com > 0 ? f.entry.multi_com : 0;
     ff = f.commercialFloorFactor ?? 1;

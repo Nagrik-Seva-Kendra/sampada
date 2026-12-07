@@ -101,3 +101,16 @@ describe("the chat in another district", () => {
     expect(t2.replies[0]).toContain("सागर ज़िले की");
   });
 });
+
+describe("planning-area villages in every district are gramin (as SAMPADA, Beragarh)", () => {
+  it("no PLANNING AREA row is left on nagar slabs", () => {
+    for (const dist of ALL_DISTRICTS) {
+      for (const e of districtRows(dist.key)) if (e.ward.trim().toUpperCase() === "PLANNING AREA") expect(e.zone ?? "gramin", e.en).toBe("gramin");
+    }
+  });
+  it("stays rural for stamp duty (6.5%)", () => {
+    const e = districtRows("bhopal").find((r) => r.ward === "PLANNING AREA")!;
+    expect(e.urban).toBe(false);
+    expect(stampDuty(10_00_000, e).sdPct).toBe(0.065);
+  });
+});

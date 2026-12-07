@@ -28,3 +28,12 @@ describe("building / duplex and flat: the office calculator", () => {
     expect(Math.round(v)).toBe(g.expected);
   });
 });
+
+describe("flat where the row has no flat rate (उपबंध 2.1(4))", () => {
+  // 1072 NATIONAL HIGHWAY ROAD PAR, Dabra: RCC ₹21,000, no multi-storey residential rate.
+  it.each([
+    [0, false, 16_80_000], [1, false, 15_75_000], [2, true, 14_70_000], [3, true, 13_65_000],
+  ])("floor %i (lift %s), 100 sq.m → ₹%i: RCC rate × 80 / 75 / 70 / 65%%", (floorIdx, lift, want) => {
+    expect(Math.round(flatValue({ entry: entry(1072), areaSqm: 100, commercial: false, floorIdx, lift }).value)).toBe(want);
+  });
+});

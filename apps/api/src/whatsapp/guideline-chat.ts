@@ -654,9 +654,9 @@ function agriNext(g: GuideState, fees: WaOfficeFees, data: GuidelineEntry[]): Gu
 }
 
 /**
- * A flat by the office calculator's flatValue: residential at the multi-storey
- * rate (else the RCC building rate), less 5 / 10 / 15% on the 1st / 2nd / 3rd+
- * floor without a lift; commercial (office / shop in a complex) at the
+ * A flat by flatValue: residential at the multi-storey rate, less 5 / 10 / 15% on the
+ * 1st / 2nd / 3rd+ floor without a lift; where the row has no flat rate, the RCC building
+ * rate × 80 / 75 / 70 / 65% (उपबंध 2.1(4)); commercial (office / shop in a complex) at the
  * commercial multi-storey rate on the ground floor.
  */
 export function flatAnswer(
@@ -676,7 +676,7 @@ export function flatAnswer(
     `📋 गाइडलाइन से रजिस्ट्री खर्च का अनुमान (${entryDistrictHi(entry)} · ${GUIDELINE_YEAR})`,
     `पंक्ति: ${rowLabel(entry).replace(/ — भूखण्ड.*$/, "")}`,
     `प्रकार: फ़्लैट (${commercial ? "व्यावसायिक" : "आवासीय"}), ${floorHi}${commercial ? "" : lift ? ", लिफ्ट है" : ", लिफ्ट नहीं"}`,
-    `दर: ₹${inr(r.baseRate)} प्रति वर्गमीटर${r.floorFactor !== 1 ? ` × ${r.floorFactor} (मंज़िल) = ₹${inr(Math.round(r.rate))}` : ""}`,
+    `दर: ₹${inr(r.baseRate)} प्रति वर्गमीटर${!commercial && !(entry.multi_res > 0) ? " (फ़्लैट की अलग दर नहीं, RCC भवन दर)" : ""}${r.floorFactor !== 1 ? ` × ${r.floorFactor} (${!commercial && !(entry.multi_res > 0) ? "उपबंध 2.1(4)" : "मंज़िल"}) = ₹${inr(Math.round(r.rate))}` : ""}`,
     `क्षेत्रफल: ${area.value} ${area.unit === "sqft" ? "वर्गफुट" : "वर्गमीटर"}${area.unit === "sqft" ? ` = ${+sqm.toFixed(2)} वर्गमीटर` : ""}`,
     `गाइडलाइन मूल्य: ₹${inr(value)}`,
     ...d.lines,

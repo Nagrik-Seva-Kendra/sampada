@@ -163,8 +163,9 @@ describe("guideline calculator port — golden cases from the office calculator"
     });
   }
 
-  it("has the full Gwalior 2026-27 table loaded", () => {
-    expect(GUIDELINE_DATA.length).toBe(2160);
+  it("has the full Gwalior 2026-27 table loaded, low-rate villages included", () => {
+    expect(GUIDELINE_DATA.length).toBe(2232);
+    expect(GUIDELINE_DATA.find((e) => e.en === "IKHARA (1.5)")?.agri_irr).toBe(850000); // pr 485, was left out
   });
 });
 

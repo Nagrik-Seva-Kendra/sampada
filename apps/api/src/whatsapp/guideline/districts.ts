@@ -37,7 +37,8 @@ const ZONES = new Set<ZoneType>(["nigam1", "nigam2", "nagar", "parishad", "grami
 /** Row file layout: [sno, hi, en, ward, tehsil, zone, town (Hindi), 16 rates in register order]. */
 export function rowToEntry(r: (string | number)[], district: string): GuidelineEntry {
   const num = (i: number) => Number(r[i]) || 0;
-  const zone = String(r[5]) as ZoneType;
+  // A planning-area village is Rural on SAMPADA (Beragarh, Dabra, 07-12-2026): gramin slabs, not nagar.
+  const zone = (String(r[3] ?? "").trim().toUpperCase() === "PLANNING AREA" ? "gramin" : String(r[5])) as ZoneType;
   return {
     sno: num(0),
     hi: String(r[1] ?? ""),
