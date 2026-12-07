@@ -39,6 +39,7 @@ import {
   redactForModel,
   registryCostText,
 } from "./wa-smart.js";
+import { isAutomatedMessage } from "./customer-questions.js";
 import { maskPhone } from "./webhook-diagnostics.js";
 
 export const SPAM_PER_MINUTE = 20;
@@ -62,6 +63,7 @@ const STATUS_PHRASE: Record<string, string> = {
 };
 
 export type FrontRoute =
+  | "automated"
   | "menu"
   | `faq-${string}`
   | "ask-away"
@@ -212,6 +214,11 @@ export class FrontDoorService {
    * `deedWords` is the old intake reply for messages like "बंधक बनाना है".
    */
   async handle(phone: string, text: string, deedWords: () => Promise<string[] | null>, now = new Date()): Promise<FrontReply> {
+    // An app's OTP / login code sent to this number: no reply, no question, no lead.
+    if (isAutomatedMessage(text)) {
+      this.log.log(`automated message from ${maskPhone(phone)} ignored`);
+      return { replies: [], route: "automated" };
+    }
     const r = await this.route(phone, text, deedWords, now);
     await this.markLead(phone, r.route, now).catch(() => this.log.warn("lead not marked"));
     return r;

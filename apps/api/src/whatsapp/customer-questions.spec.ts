@@ -199,3 +199,48 @@ describe("the whole loop", () => {
     expect(all).not.toContain("4444");
   });
 });
+
+describe("OTPs and app codes (07-12: an Instagram code became 'सवाल #1')", () => {
+  it.each([
+    "04721 is your Instagram code. Don't share it.",
+    "Your OTP is 482913. Do not share it with anyone.",
+    "123456 is your verification code for Facebook",
+    "आपका ओटीपी 4521 है। इसे किसी के साथ साझा न करें।",
+    "G-582910 is your Google verification code.",
+  ])("'%s' → no reply, no question, no alert", async (m) => {
+    const w = world();
+    const r = await w.customer(m);
+    expect(r.replies).toEqual([]);
+    expect(w.questions).toHaveLength(0);
+    expect(w.outbox.alertOwners).not.toHaveBeenCalled();
+  });
+
+  it.each(["प्लॉट 1200 sqft का है, कोड क्या होता है रजिस्ट्री में?", "mera mobile 9876543210 hai call karo", "khasra 1234 ki registry"])(
+    "a real customer message with numbers is not taken for an OTP: '%s'",
+    async (m) => {
+      const { isAutomatedMessage } = await import("./customer-questions.js");
+      expect(isAutomatedMessage(m)).toBe(false);
+    },
+  );
+
+  it("an open question can be closed without answering: 'सवाल 1 हटाओ' (not a task, nothing sent)", async () => {
+    const w = world();
+    await w.customer("seller ke upar court case hai kya hoga?");
+    expect((await w.owner("सवाल"))[0]).toContain("सवाल <नंबर> हटाओ");
+    for (const cmd of ["सवाल 1 हटाओ"]) expect((await w.owner(cmd))[0]).toContain("सवाल #1 हटा दिया");
+    expect(w.tasks.create).not.toHaveBeenCalled();
+    expect(w.sent).toHaveLength(0);
+    expect((await w.owner("सवाल"))[0]).toContain("कोई खुला सवाल नहीं");
+    expect((await w.owner("sawal 1 band"))[0]).toContain("पहले ही बंद");
+  });
+
+  it.each(["सवाल 3 हटाओ", "हटाओ सवाल 3", "sawal 3 hatao", "sawal #3 band karo", "question 3 ignore", "सवाल 3 बंद"])("'%s' parses as dismiss 3", async (m) => {
+    const { parseQuestionCommand } = await import("./customer-questions.js");
+    expect(parseQuestionCommand(m)).toEqual({ kind: "dismiss", n: 3 });
+  });
+
+  it("'3 हटाओ' (no सवाल) stays a task command, not a question command", async () => {
+    const { parseQuestionCommand } = await import("./customer-questions.js");
+    expect(parseQuestionCommand("3 हटाओ")).toBeNull();
+  });
+});
