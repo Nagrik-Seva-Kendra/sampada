@@ -101,6 +101,14 @@ export function DeedEditPage() {
   // what the party is looking at while both sides have the deed open.
   const remoteSelection = useLiveSelection(id);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Phones: the deed opens at its full length and the page scrolls, instead of a short box
+  // that scrolls inside itself (08-12-2026, "pure page pe kyun nahi khulti").
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el || typeof window === "undefined" || !window.matchMedia?.("(max-width: 720px)").matches) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  });
   const backdropRef = useRef<HTMLDivElement>(null);
 
   // Colleagues with this same deed open, and where each of them is typing.

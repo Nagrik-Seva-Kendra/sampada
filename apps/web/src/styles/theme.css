@@ -4455,6 +4455,12 @@ h3 {
 @media (max-width: 1180px) {
   .deed-edit-layout {
     flex-direction: column;
+    /* a column flex with flex-start shrank the form to its text width on phones */
+    align-items: stretch;
+  }
+  .deed-edit-layout > form {
+    width: 100%;
+    max-width: none;
   }
   .srcdoc {
     flex: 1 1 auto;
@@ -5178,4 +5184,20 @@ h3 {
 .srcdoc-message-hint {
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Phones: the deed at full length (the textarea grows, see DeedEditPage), Save always in reach. */
+@media (max-width: 720px) {
+  .deed-edit-layout textarea {
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .deed-edit-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    background: var(--bg, var(--surface));
+    padding: 8px 0;
+    flex-wrap: wrap;
+  }
 }
