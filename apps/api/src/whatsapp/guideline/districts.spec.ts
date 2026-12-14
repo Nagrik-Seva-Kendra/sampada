@@ -1,7 +1,7 @@
 import { DEFAULT_OFFICE_FEES } from "@sampada/shared";
 import { describe, expect, it } from "vitest";
 import { guideFacts, guideNext, guideReply, mergeFacts, type GuideState } from "../guideline-chat.js";
-import { stampDuty } from "./calculator.js";
+import { agriValue, detectZoneType, stampDuty } from "./calculator.js";
 import { choicesOf, interactivePayload } from "../wa-choices.js";
 import { ALL_DISTRICTS, detectDistrict, districtRows } from "./districts.js";
 
@@ -102,11 +102,41 @@ describe("the chat in another district", () => {
   });
 });
 
-describe("planning-area villages in every district are gramin (as SAMPADA, Beragarh)", () => {
-  it("no PLANNING AREA row is left on nagar slabs", () => {
+describe("villages in every district (as SAMPADA)", () => {
+  it("(1.1) takes 1000 sq.m, (1.2) / (1.3) 500 sq.m, the rest are gramin", () => {
     for (const dist of ALL_DISTRICTS) {
-      for (const e of districtRows(dist.key)) if (e.ward.trim().toUpperCase() === "PLANNING AREA") expect(e.zone ?? "gramin", e.en).toBe("gramin");
+      for (const e of districtRows(dist.key)) {
+        if (!/^(NON-)?PLANNING AREA$/.test(e.ward.trim().toUpperCase())) continue;
+        const tag = `${e.en} ${e.hi}`;
+        expect(e.zone ?? detectZoneType(e), e.en).toBe(/\(1\.1\)/.test(tag) ? "nigam1" : /\(1\.[23]\)/.test(tag) ? "nagar" : "gramin");
+      }
     }
+  });
+  // SAMPADA 14-12-2026, Indore: ANGEL PARK (KALOD HALA) * (1.1) 0.05 ha = Rs 45,60,001 (a rupee of SAMPADA float rounding).
+  it("Indore Angel Park (1.1) takes the 1000 sq.m slabs", () => {
+    const e = districtRows("indore").find((r) => r.sno === 3242)!;
+    expect(e.zone).toBe("nigam1");
+    expect(agriValue({ entry: e, areaSqm: 500, irrigated: true, zone: e.zone! }).total).toBe(4560000);
+  });
+  // SAMPADA 14-12-2026, Huzur, Bhopal: CHHAPDI * (1.2) 0.10 ha = Rs 37,80,000; SEMRI BAZYAFT * (1.3) 0.07 ha = Rs 34,80,000.
+  it("Bhopal Chhapdi (1.2) and Semri Bazyaft (1.3) match SAMPADA", () => {
+    const rows = districtRows("bhopal");
+    const val = (sno: number, ha: number) => {
+      const e = rows.find((r) => r.sno === sno)!;
+      return agriValue({ entry: e, areaSqm: ha * 10000, irrigated: true, zone: e.zone! }).total;
+    };
+    expect(val(1991, 0.1)).toBe(3780000);
+    expect(val(2061, 0.07)).toBe(3480000);
+  });
+  // SAMPADA 14-12-2026, Morena: HANSAI MEVADA * (1.2) Non-Planning 0.05 ha = Rs 12,30,000; KARUA * (1.4) Planning 0.05 ha = Rs 8,98,000.
+  it("Morena Hansai Mevada (1.2, Non-Planning) and Karua (1.4) match SAMPADA", () => {
+    const rows = districtRows("morena");
+    const val = (name: string, ha: number) => {
+      const e = rows.find((r) => r.en.startsWith(name))!;
+      return agriValue({ entry: e, areaSqm: ha * 10000, irrigated: true, zone: e.zone! }).total;
+    };
+    expect(val("HANSAI MEVADA", 0.05)).toBe(1230000);
+    expect(val("KARUA *", 0.05)).toBe(898000);
   });
   it("stays rural for stamp duty (6.5%)", () => {
     const e = districtRows("bhopal").find((r) => r.ward === "PLANNING AREA")!;

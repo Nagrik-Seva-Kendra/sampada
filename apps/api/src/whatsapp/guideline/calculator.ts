@@ -105,6 +105,15 @@ const NIGAM_TEHSILS = ["gird", "murar", "citycenter", "gwalior"];
  *  SAMPADA values agri land there with the 500 sq.m slabs (checked 14-12-2026, ward 01: 0.05 ha = Rs 20,50,000). */
 const PALIKA_TEHSILS = ["dabra"];
 
+/** A village (Planning Area or not) by its guideline tag: "(1.1)" → the 1000 sq.m slabs (Angel Park, Kalod Hala,
+ *  Indore, 0.05 ha = Rs 45,60,001 on SAMPADA, a rupee of float rounding), "(1.2)" / "(1.3)" → the 500 sq.m slabs, else gramin
+ *  (SAMPADA 14-12-2026: Hansai Mevada (1.2) Non-Planning, Morena, also on 500; Karua (1.4), Morena, on 300). */
+export function planningAreaZone(en?: string, hi?: string): ZoneType {
+  const tagged = `${en ?? ""} ${hi ?? ""}`;
+  if (/\(1\.1\)/.test(tagged)) return "nigam1";
+  return /\(1\.[23]\)/.test(tagged) ? "nagar" : "gramin";
+}
+
 /** calculator detectZoneType(); null = undetermined. */
 export function detectZoneType(d: GuidelineEntry): ZoneType | null {
   if (d.zone) return d.zone;
@@ -113,8 +122,8 @@ export function detectZoneType(d: GuidelineEntry): ZoneType | null {
   // A Planning Area village tagged (1.2) / (1.3) is valued on the 500 sq.m slabs (SAMPADA 14-12-2026:
   // Siroli and Addupura Jageer, Gwalior; Chhapdi (1.2) and Semri Bazyaft (1.3), Bhopal). Tagged (1.4) / (1.5)
   // it stays on the gramin rule (Beragarh (1.4), Dabra, 07-12-2026; Luharpura (1.5), Gwalior, 14-12-2026).
-  if (ward === "PLANNING AREA") return /\(1\.[23]\)/.test(`${d.en ?? ""} ${d.hi ?? ""}`) ? "nagar" : "gramin";
-  if (ward === "NON-PLANNING AREA") return "gramin";
+  if (ward === "PLANNING AREA") return planningAreaZone(d.en, d.hi);
+  if (ward === "NON-PLANNING AREA") return planningAreaZone(d.en, d.hi);
   if (/^\d+$/.test(ward)) {
     if (NIGAM_TEHSILS.includes(teh)) return "nigam1";
     if (PALIKA_TEHSILS.includes(teh)) return "nagar";

@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { GUIDELINE_DATA, type GuidelineEntry, normalizeHindiSpelling, type ZoneType } from "./calculator.js";
+import { GUIDELINE_DATA, type GuidelineEntry, normalizeHindiSpelling, planningAreaZone, type ZoneType } from "./calculator.js";
 import { type DistrictInfo, MP_DISTRICTS } from "./district-list.js";
 
 export type { DistrictInfo };
@@ -37,8 +37,11 @@ const ZONES = new Set<ZoneType>(["nigam1", "nigam2", "nagar", "parishad", "grami
 /** Row file layout: [sno, hi, en, ward, tehsil, zone, town (Hindi), 16 rates in register order]. */
 export function rowToEntry(r: (string | number)[], district: string): GuidelineEntry {
   const num = (i: number) => Number(r[i]) || 0;
-  // A planning-area village is Rural on SAMPADA (Beragarh, Dabra, 07-12-2026): gramin slabs, not nagar.
-  const zone = (String(r[3] ?? "").trim().toUpperCase() === "PLANNING AREA" ? "gramin" : String(r[5])) as ZoneType;
+  // A village is Rural on SAMPADA: tagged (1.2) / (1.3) it takes the 500 sq.m slabs, Planning Area or not
+  // (Chhapdi, Semri Bazyaft, Bhopal; Hansai Mevada, Morena; 14-12-2026), otherwise the gramin ones.
+  const zone = (
+    /^(NON-)?PLANNING AREA$/.test(String(r[3] ?? "").trim().toUpperCase()) ? planningAreaZone(String(r[2] ?? ""), String(r[1] ?? "")) : String(r[5])
+  ) as ZoneType;
   return {
     sno: num(0),
     hi: String(r[1] ?? ""),
