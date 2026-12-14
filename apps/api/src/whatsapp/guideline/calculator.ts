@@ -104,6 +104,9 @@ const NIGAM_TEHSILS = ["gird", "murar", "citycenter", "gwalior"];
 /** Gwalior district: the numbered wards of Dabra tehsil are Nagar Palika Dabra (wards 1-30).
  *  SAMPADA values agri land there with the 500 sq.m slabs (checked 14-12-2026, ward 01: 0.05 ha = Rs 20,50,000). */
 const PALIKA_TEHSILS = ["dabra"];
+// Rows 1284-1313 (the Mohana wards, Mohana bypass / Patai road) were printed under Dabra ward 30; on SAMPADA they are
+// Nagar Parishad Mohana (SRO Gwalior 1), tagged (1.4): Ambedkar ward bypass road 0.05 ha = Rs 31,02,000 (300 sqm),
+// 14-12-2026. The data now says "Mohana", so they fall to parishad below.
 
 /** A village (Planning Area or not) by its guideline tag: "(1.1)" → the 1000 sq.m slabs (Angel Park, Kalod Hala,
  *  Indore, 0.05 ha = Rs 45,60,001 on SAMPADA, a rupee of float rounding), "(1.2)" / "(1.3)" → the 500 sq.m slabs, else gramin
@@ -174,6 +177,14 @@ function slabsFor(zone: ZoneType): { threshold: number; slabs: Slab[] } {
 /** "URHANA * (1.4)": a starred gramin location keeps its first 300 sqm at plot slabs whatever the area. */
 export const isStarred = (e: GuidelineEntry): boolean => /\*/.test(`${e.en ?? ""} ${e.hi ?? ""}`);
 
+/** A gramin village keeps its first 300 sqm on the plot slabs, whatever the area, when tagged (1.4); tagged (1.5)
+ *  it is all agricultural above 300 sqm. The tag decides, not the * (SAMPADA 14-12-2026: Umri (1.4), Balaghat, no * :
+ *  0.05 ha = Rs 4,03,960 on the slabs; Nunavaaha * (1.5), Datia: 0.05 ha = Rs 60,000 all agri). No tag: the * decides. */
+export const keepsPlotSlabs = (e: GuidelineEntry): boolean => {
+  const m = /\(1\.(\d)\)/.exec(`${e.en ?? ""} ${e.hi ?? ""}`);
+  return m ? Number(m[1]) <= 4 : isStarred(e);
+};
+
 /** The zone's plot-rate part of agricultural land, in sqm, for one seller and one buyer (0 = none). */
 export const zoneThreshold = (zone: ZoneType): number => slabsFor(zone).threshold;
 
@@ -206,7 +217,7 @@ export function agriValue(a: AgriInput) {
   const slabs = base.slabs.map((s) => ({ from: s.from * partyMul, to: s.to * partyMul, pct: s.pct }));
   const areaHect = a.areaSqm / 10000;
   // Gramin, not starred: slabs only while the land is within 0.03 ha (per party); larger land is all agricultural.
-  const graminAllAgri = a.zone === "gramin" && !isStarred(a.entry) && a.areaSqm > threshold;
+  const graminAllAgri = a.zone === "gramin" && !keepsPlotSlabs(a.entry) && a.areaSqm > threshold;
 
   let total = 0;
   const lines: BreakdownLine[] = [];
@@ -260,7 +271,7 @@ export function divertedValue(d: DivertedInput) {
   const lines: BreakdownLine[] = [];
   // Gramin, not starred (SAMPADA 07-12-2026, Berkheda, Dabra): below 0.03 ha the slabs; from 0.03 ha the whole
   // area at 1.5 × the irrigated agricultural rate. Starred gramin goes on as the other zones (slabs + 1.5 × agri).
-  if (d.zone === "gramin" && !isStarred(d.entry) && d.areaSqm >= threshold) {
+  if (d.zone === "gramin" && !keepsPlotSlabs(d.entry) && d.areaSqm >= threshold) {
     const hect = d.areaSqm / 10000;
     const rate15 = (d.entry.agri_irr || 0) * roadMul * 1.5;
     const v = hect * rate15;

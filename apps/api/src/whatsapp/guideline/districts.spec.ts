@@ -112,6 +112,18 @@ describe("villages in every district (as SAMPADA)", () => {
       }
     }
   });
+  // SAMPADA 14-12-2026, 0.05 ha irrigated: THUTHI MUKHYA MARG * (1.3) Non-Planning, Anuppur = Rs 6,15,000 (500 sqm);
+  // UMRI(VISHISHT GRAM) 20 METER TAK (1.4), no *, Katangi, Balaghat = Rs 4,03,960 (300 sqm slabs + agri);
+  // NUNAVAAHA * (1.5) Non-Planning, Datia = Rs 60,000 (all agri: the tag decides, not the *).
+  it("Thuthi (1.3), Umri (1.4) and Nunavaaha * (1.5) match SAMPADA", () => {
+    const val = (dist: string, sno: number) => {
+      const e = districtRows(dist).find((r) => r.sno === sno)!;
+      return agriValue({ entry: e, areaSqm: 500, irrigated: true, zone: e.zone! }).total;
+    };
+    expect(val("anuppur", 227)).toBe(615000);
+    expect(val("balaghat", 1109)).toBe(403960);
+    expect(val("datia", 838)).toBe(60000);
+  });
   // SAMPADA 14-12-2026, Indore: ANGEL PARK (KALOD HALA) * (1.1) 0.05 ha = Rs 45,60,001 (a rupee of SAMPADA float rounding).
   it("Indore Angel Park (1.1) takes the 1000 sq.m slabs", () => {
     const e = districtRows("indore").find((r) => r.sno === 3242)!;
