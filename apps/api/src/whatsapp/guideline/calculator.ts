@@ -101,6 +101,9 @@ export function normalizeHindiSpelling(s: string): string {
 // ---------------------------------------------------------------- zone
 export type ZoneType = "nigam1" | "nigam2" | "nagar" | "parishad" | "gramin";
 const NIGAM_TEHSILS = ["gird", "murar", "citycenter", "gwalior"];
+/** Gwalior district: the numbered wards of Dabra tehsil are Nagar Palika Dabra (wards 1-30).
+ *  SAMPADA values agri land there with the 500 sq.m slabs (checked 14-12-2026, ward 01: 0.05 ha = Rs 20,50,000). */
+const PALIKA_TEHSILS = ["dabra"];
 
 /** calculator detectZoneType(); null = undetermined. */
 export function detectZoneType(d: GuidelineEntry): ZoneType | null {
@@ -110,7 +113,11 @@ export function detectZoneType(d: GuidelineEntry): ZoneType | null {
   // A village inside a planning area is still Rural on SAMPADA (Beragarh, Dabra, checked 07-12-2026): gramin slabs.
   if (ward === "PLANNING AREA") return "gramin";
   if (ward === "NON-PLANNING AREA") return "gramin";
-  if (/^\d+$/.test(ward)) return NIGAM_TEHSILS.includes(teh) ? "nigam1" : "parishad";
+  if (/^\d+$/.test(ward)) {
+    if (NIGAM_TEHSILS.includes(teh)) return "nigam1";
+    if (PALIKA_TEHSILS.includes(teh)) return "nagar";
+    return "parishad";
+  }
   return null;
 }
 

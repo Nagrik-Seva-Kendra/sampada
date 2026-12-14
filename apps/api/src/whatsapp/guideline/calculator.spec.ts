@@ -208,3 +208,19 @@ describe("diverted gramin land matches SAMPADA (checked 07-12-2026)", () => {
     expect(dv(urhana, ha)).toBe(want),
   );
 });
+
+describe("agri slabs per sub-area match SAMPADA (Property Valuation, checked 14-12-2026)", () => {
+  const val = (sno: number, ha: number, sellers = 1) => {
+    const e = bySno(sno);
+    return Math.ceil(agriValue({ entry: e, areaSqm: ha * 10000, irrigated: true, zone: detectZoneType(e)!, sellers }).total - 1e-6);
+  };
+  it("Dabra ward 01 is Nagar Palika (500 sq.m slabs)", () => expect(detectZoneType(bySno(1073))).toBe("nagar"));
+  it("Bhitarwar ward 01 is Nagar Parishad (300 sq.m slabs)", () => expect(detectZoneType(bySno(1368))).toBe("parishad"));
+  it("Gwalior ward 66 is Nagar Nigam Gwalior (1000 sq.m slabs)", () => expect(detectZoneType(bySno(1039))).toBe("nigam1"));
+  // Nagar Palika Dabra, ward 01, NATIONAL HIGHWAY ROAD SE HATKAR: plot 5,000, agri 30,00,000/ha (SAMPADA ID 33780942).
+  it("Dabra palika 0.05 ha → ₹20,50,000", () => expect(val(1073, 0.05)).toBe(2050000));
+  // Nagar Parishad Bhitarwar, ward 01, SOUTH: plot 9,800, agri 11,81,000/ha; co-owners count as one (SAMPADA ID 33781015).
+  it("Bhitarwar parishad 0.05 ha → ₹24,34,420", () => expect(val(1368, 0.05)).toBe(2434420));
+  // Nagar Nigam Gwalior, ward 66, BELA (ROAD SE ANDAR): plot 5,000, agri 1,50,00,000/ha, 2 separate sellers (SAMPADA ID 33781062).
+  it("Gwalior nigam 0.25 ha, 2 separate sellers → ₹89,50,000", () => expect(val(1039, 0.25, 2)).toBe(8950000));
+});
