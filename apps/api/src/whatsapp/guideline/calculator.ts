@@ -110,8 +110,10 @@ export function detectZoneType(d: GuidelineEntry): ZoneType | null {
   if (d.zone) return d.zone;
   const ward = String(d.ward ?? "").trim().toUpperCase();
   const teh = String(d.teh ?? "").trim().toLowerCase();
-  // A village inside a planning area is still Rural on SAMPADA (Beragarh, Dabra, checked 07-12-2026): gramin slabs.
-  if (ward === "PLANNING AREA") return "gramin";
+  // A Planning Area village tagged (1.2) / (1.3) is valued on the 500 sq.m slabs (SAMPADA 14-12-2026:
+  // Siroli and Addupura Jageer, Gwalior; Chhapdi (1.2) and Semri Bazyaft (1.3), Bhopal). Tagged (1.4) / (1.5)
+  // it stays on the gramin rule (Beragarh (1.4), Dabra, 07-12-2026; Luharpura (1.5), Gwalior, 14-12-2026).
+  if (ward === "PLANNING AREA") return /\(1\.[23]\)/.test(`${d.en ?? ""} ${d.hi ?? ""}`) ? "nagar" : "gramin";
   if (ward === "NON-PLANNING AREA") return "gramin";
   if (/^\d+$/.test(ward)) {
     if (NIGAM_TEHSILS.includes(teh)) return "nigam1";

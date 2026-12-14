@@ -223,4 +223,21 @@ describe("agri slabs per sub-area match SAMPADA (Property Valuation, checked 14-
   it("Bhitarwar parishad 0.05 ha → ₹24,34,420", () => expect(val(1368, 0.05)).toBe(2434420));
   // Nagar Nigam Gwalior, ward 66, BELA (ROAD SE ANDAR): plot 5,000, agri 1,50,00,000/ha, 2 separate sellers (SAMPADA ID 33781062).
   it("Gwalior nigam 0.25 ha, 2 separate sellers → ₹89,50,000", () => expect(val(1039, 0.25, 2)).toBe(8950000));
+  // Rural villages by guideline tag (all irrigated, 1 seller unless noted).
+  it("Planning (1.2) villages are on the 500 sq.m slabs", () => {
+    expect(detectZoneType(bySno(2107))).toBe("nagar");
+    expect(detectZoneType(bySno(2067))).toBe("nagar");
+  });
+  it("Planning (1.4) and (1.5) villages stay gramin", () => {
+    expect(detectZoneType(bySno(1731))).toBe("gramin");
+    expect(detectZoneType(bySno(2034))).toBe("gramin");
+  });
+  // SIROLI (ROAD SE ANDAR) * (1.2), Murar: plot 4,500, agri 25,00,000/ha.
+  it("Siroli road se andar (1.2) 0.05 ha → ₹18,45,000", () => expect(val(2107, 0.05)).toBe(1845000));
+  // ADDUPURA JAGEER * (1.2), Gwalior Gramin: plot 5,000, agri 2,00,00,000/ha.
+  it("Addupura Jageer (1.2) 0.10 ha → ₹30,50,000", () => expect(val(2067, 0.1)).toBe(3050000));
+  // LUHARPURA (1.5), Planning Area: plot 2,500, agri 10,00,000/ha — all agricultural above 300 sq.m.
+  it("Luharpura (1.5) 0.05 ha → ₹50,000", () => expect(val(2034, 0.05)).toBe(50000));
+  // SIHOLI (1.5), Non-Planning, Murar: plot 2,400, agri 84,00,000/ha, 2 separate sellers → 600 sq.m slabs.
+  it("Siholi (1.5) 0.05 ha, 2 separate sellers → ₹10,36,800", () => expect(val(2122, 0.05, 2)).toBe(1036800));
 });
