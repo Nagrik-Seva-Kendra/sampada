@@ -227,6 +227,23 @@ describe("agri slabs per sub-area match SAMPADA (Property Valuation, checked 14-
     expect(detectZoneType(bySno(1282))).toBe("nagar");
     expect(val(1284, 0.05)).toBe(3102000);
   });
+  // SAMPADA "View Guideline Rates", 15-12-2026. The PDF printed ward numbers in the godown column for
+  // Mohana, Bilaua and Pichhore, and filed Bilaua (1455-1480) and Pichhore (1481-1525) under Bhitarwar ward 15.
+  it("godown rates are SAMPADA's, not ward numbers", () => {
+    expect(bySno(1284).godown).toBe(38800); // Mohana ward 01, bypass road par
+    expect(bySno(1290).godown).toBe(29800); // Mohana ward 04, road se andar
+    expect(bySno(1455).godown).toBe(22000); // Bilaua ward 01, bade ke piche ka kshetra
+    expect(bySno(1481).godown).toBe(33400); // Pichhore ward 01, main road par
+    expect(bySno(1514).godown).toBe(29200); // Pichhore ward 12, main road par
+    const odd = GUIDELINE_DATA.filter((e) => e.godown > 0 && e.godown < 100).map((e) => e.sno);
+    expect(odd).toEqual([]);
+  });
+  it("Bilaua and Pichhore are Nagar Parishads with their own wards", () => {
+    expect(detectZoneType(bySno(1455))).toBe("parishad");
+    expect(detectZoneType(bySno(1525))).toBe("parishad");
+    expect(bySno(1479).ward).toBe("15");
+    expect(bySno(1514).ward).toBe("12");
+  });
   // Nagar Parishad Bhitarwar, ward 01, SOUTH: plot 9,800, agri 11,81,000/ha; co-owners count as one (SAMPADA ID 33781015).
   it("Bhitarwar parishad 0.05 ha → ₹24,34,420", () => expect(val(1368, 0.05)).toBe(2434420));
   // Nagar Nigam Gwalior, ward 66, BELA (ROAD SE ANDAR): plot 5,000, agri 1,50,00,000/ha, 2 separate sellers (SAMPADA ID 33781062).
