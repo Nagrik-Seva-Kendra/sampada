@@ -37,4 +37,12 @@ describe("flat where the row has no flat rate (उपबंध 2.1(4))", () => {
   ])("floor %i (lift %s), 100 sq.m → ₹%i: RCC rate × 80 / 75 / 70 / 65%%", (floorIdx, lift, want) => {
     expect(Math.round(flatValue({ entry: entry(1072), areaSqm: 100, commercial: false, floorIdx, lift }).value)).toBe(want);
   });
+  it("road premium raises only the plot part, like an open plot", () => {
+    const e = entry(845);
+    const floors = [{ age: 5, parts: { rcc: 100 } }];
+    const base = buildingValue({ entry: e, plotSqm: 100, corner: false, rescom: false, floors });
+    const road = buildingValue({ entry: e, plotSqm: 100, corner: false, rescom: false, floors, roadPct: 20 });
+    expect(road.plotValue).toBeCloseTo(base.plotValue * 1.2, 6);
+    expect(road.constructionValue).toBe(base.constructionValue);
+  });
 });

@@ -340,14 +340,16 @@ export interface BuildingInput {
   /** Plot area (sqm) under the building; 0 = construction only. */
   plotSqm: number;
   corner: boolean;
+  /** Road premium in percent on the plot rate, the same way as for an open plot (0 = none). */
+  roadPct?: number;
   /** Residential-cum-commercial: plot at the commercial rate. */
   rescom: boolean;
   /** Index 0 = ground floor. */
   floors: BuildingFloor[];
 }
-/** calculator calc(), mode "bldg": plot (pr / pc, corner +10%) + each floor's construction (net rate × floor factor × (1 − depreciation)). */
+/** calculator calc(), mode "bldg": plot (pr / pc, road %, corner +10%) + each floor's construction (net rate × floor factor × (1 − depreciation)). */
 export function buildingValue(b: BuildingInput) {
-  const plotRate = (b.rescom ? b.entry.pc : b.entry.pr) * (b.corner ? 1.1 : 1.0);
+  const plotRate = (b.rescom ? b.entry.pc : b.entry.pr) * (1 + (b.roadPct ?? 0) / 100) * (b.corner ? 1.1 : 1.0);
   const plotValue = b.plotSqm * plotRate;
   const nr = netRates(b.entry);
   const floors = b.floors.map((f, idx) => {

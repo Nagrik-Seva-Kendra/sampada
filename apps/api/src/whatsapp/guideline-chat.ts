@@ -697,13 +697,14 @@ const FLOOR_HI = (i: number) => (i === 0 ? "भूतल" : i === 1 ? "पहल
  * (1 − depreciation by age). The whole building is taken as one kind.
  */
 export function buildingAnswer(
-  input: { entry: GuidelineEntry; shop: boolean; plot: { value: number; unit: "sqft" | "sqm" }; corner: boolean; kind: ConstructionKind; floorAreas: number[]; age: number; amount: number | null },
+  input: { entry: GuidelineEntry; shop: boolean; plot: { value: number; unit: "sqft" | "sqm" }; corner: boolean; kind: ConstructionKind; floorAreas: number[]; age: number; amount: number | null; roadPct?: number | null },
   fees: WaOfficeFees,
 ): { text: string; value: number } | null {
   const { entry, shop, plot, corner, kind, floorAreas, age, amount } = input;
+  const roadPct = input.roadPct ?? 0;
   if (!netRates(entry)[kind]) return null;
   const plotSqm = plotAreaToSqm(plot.value, plot.unit);
-  const r = buildingValue({ entry, plotSqm, corner, rescom: shop, floors: floorAreas.map((a) => ({ age, parts: { [kind]: a } })) });
+  const r = buildingValue({ entry, plotSqm, corner, roadPct, rescom: shop, floors: floorAreas.map((a) => ({ age, parts: { [kind]: a } })) });
   const value = rupees(r.total);
   const d = dutyLines(entry, r.total, amount, fees);
   const dp = depr(age);
@@ -712,7 +713,7 @@ export function buildingAnswer(
     `पंक्ति: ${rowLabel(entry).replace(/ — भूखण्ड.*$/, "")}`,
     `प्रकार: ${shop ? "व्यावसायिक भवन" : "मकान / डुप्लेक्स"} — ${KIND_HI[kind]}, ${age} साल पुराना${dp ? ` (अवक्षयण ${dp}%)` : ""}`,
     "गणना:",
-    `• भूखण्ड: ${plot.value} ${plot.unit === "sqft" ? `वर्गफुट (${+plotSqm.toFixed(2)} वर्गमीटर)` : "वर्गमीटर"} × ₹${inr(Math.round(r.plotRate))} (${shop ? "व्यावसायिक" : "आवासीय"} भूखण्ड दर${corner ? " + कॉर्नर 10%" : ""}) = ₹${inr(Math.round(r.plotValue))}`,
+    `• भूखण्ड: ${plot.value} ${plot.unit === "sqft" ? `वर्गफुट (${+plotSqm.toFixed(2)} वर्गमीटर)` : "वर्गमीटर"} × ₹${inr(Math.round(r.plotRate))} (${shop ? "व्यावसायिक" : "आवासीय"} भूखण्ड दर${roadPct ? ` + सड़क प्रीमियम ${roadPct}%` : ""}${corner ? " + कॉर्नर 10%" : ""}) = ₹${inr(Math.round(r.plotValue))}`,
     ...r.floors.map((f) => {
       const p = f.parts[0]!;
       return `• ${FLOOR_HI(f.idx)}: ${+p.area.toFixed(2)} वर्गमीटर × ₹${inr(Math.round(p.rate))} (निर्माण दर × ${Math.round(p.ff * 100)}%${dp ? ` − ${dp}%` : ""}) = ₹${inr(Math.round(p.value))}`;
@@ -738,7 +739,7 @@ function buildingNext(g: GuideState, fees: WaOfficeFees, data: GuidelineEntry[])
   if (g.age == null) return { state: { ...g, step: "AGE" }, replies: [GUIDE_ASK_AGE] };
   const ask = askAmount(g);
   if (ask) return ask;
-  const a = buildingAnswer({ entry, shop, plot: g.area, corner: g.corner, kind: g.buildKind, floorAreas: g.floorAreas, age: g.age, amount: g.amount }, fees);
+  const a = buildingAnswer({ entry, shop, plot: g.area, corner: g.corner, kind: g.buildKind, floorAreas: g.floorAreas, age: g.age, amount: g.amount, roadPct: g.roadPct }, fees);
   if (!a) return { state: null, replies: [`इस पंक्ति में ${KIND_HI[g.buildKind]} निर्माण की दर नहीं है, इसलिए अनुमान नहीं दिया जा रहा। ${GUIDE_PDF_HINT}`], outcome: "not-found" };
   return { state: null, replies: [a.text], outcome: "answered" };
 }
