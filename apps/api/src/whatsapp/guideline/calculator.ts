@@ -406,7 +406,9 @@ export function flatValue(f: {
  * calculator stamp-duty block (MP 2026-27, as coded in the office calculator):
  * nigam: SD 9.5%; otherwise 6.5%. Registration: male 3%, female 1%.
  * Joint (male+female) = male calculation. Consideration above guideline value adds
- * extra duty on the excess: nigam 5.1%, otherwise 2.1%.
+ * extra duty on the excess: nigam 5.1%, otherwise 2.1%. Made of: 5% govt (+1% on the excess),
+ * 3% municipal (nigam only) and 1% janpad on the higher of guideline and consideration, and
+ * upkar 10% of the govt duty — each rounded up on its own, as SAMPADA does.
  */
 export function stampDuty(rawTotal: number, entry: GuidelineEntry, consideration = 0) {
   // The guideline value as SAMPADA shows it (rounded up), and everything worked on that.
@@ -414,16 +416,27 @@ export function stampDuty(rawTotal: number, entry: GuidelineEntry, consideration
   const isNigam = isNigamArea(entry);
   const excessAmt = consideration > total ? consideration - total : 0;
   const excessPct = isNigam ? 0.051 : 0.021;
-  const excessDuty = rupees(excessAmt * excessPct);
   const sdPct = isNigam ? 0.095 : 0.065;
-  const sd = rupees(total * sdPct) + excessDuty;
+  // SAMPADA works out and rounds up each duty on its own, then adds them (seen on a registered plot deed of
+  // December 2026: 1,14,080 govt + 1,21,500 municipal + 40,500 janpad + 11,408 upkar).
+  // Rounding the 9.5% / 5.1% totals instead came out ₹1-3 off in most cases.
+  const base = Math.max(total, consideration);
+  const govt = rupees(total * 0.05 + excessAmt * 0.01);
+  const municipal = isNigam ? rupees(base * 0.03) : 0;
+  const janpad = rupees(base * 0.01);
+  const upkar = rupees(govt * 0.1);
+  const sd = govt + municipal + janpad + upkar;
+  // For the reply text only: the duty the amount above the guideline adds (the total is the sum of parts above).
+  const excessDuty = rupees(excessAmt * excessPct);
   const regMale = rupees(total * 0.03);
   const regFemale = rupees(total * 0.01);
   return {
     isNigam,
     sdPct,
+    excessPct,
     excessAmt,
     excessDuty,
+    parts: { govt, municipal, janpad, upkar },
     male: { stampDuty: sd, registration: regMale, total: sd + regMale },
     female: { stampDuty: sd, registration: regFemale, total: sd + regFemale },
     joint: { stampDuty: sd, registration: regMale, total: sd + regMale },

@@ -27,7 +27,7 @@ const GOLDEN = [
       "road": 0
     },
     "expectedTotal": 1741931,
-    "expectedMaleTotal": 217742
+    "expectedMaleTotal": 217743
   },
   {
     "name": "plot com 200 sqm A.B. road +corner",
@@ -162,6 +162,15 @@ describe("guideline calculator port — golden cases from the office calculator"
       expect(stampDuty(total, entry, i.consideration ?? 0).male.total).toBe(c.expectedMaleTotal);
     });
   }
+
+  // सालूपुरा 1500 sqft: the office HTML said ₹2,17,742 (9.5% rounded once); each part rounded up, as SAMPADA does, is ₹2,17,743.
+  it("a registered plot deed of December 2026: each duty rounded up on its own", () => {
+    const plot = { ...bySno(1063), urban: true };
+    const sd = stampDuty(1839480, plot, 4050000);
+    expect(sd.parts).toEqual({ govt: 114080, municipal: 121500, janpad: 40500, upkar: 11408 });
+    expect(sd.male.stampDuty).toBe(287488);
+    expect(sd.male.registration).toBe(55185);
+  });
 
   it("has the full Gwalior 2026-27 table loaded, low-rate villages included", () => {
     expect(GUIDELINE_DATA.length).toBe(2232);
