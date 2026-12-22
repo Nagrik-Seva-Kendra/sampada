@@ -1,13 +1,22 @@
 import { inflateRawSync } from "node:zlib";
 import {
+  BLANK,
   type ColonyBuyer,
   type ColonyCheck,
+  COLONY_BLOCK_PARTS,
+  COLONY_BUYER_MARKERS,
   COLONY_MARKERS,
+  COLONY_OPTIONAL_MARKERS,
+  COLONY_PAYMENT_MARKERS,
+  COLONY_VALUE_MARKERS,
+  type ColonyWording,
   formatParty,
   formatPartyBlock,
+  honorificFor,
   type Instalment,
   missingSampadaFields,
   numberToHindiRupees,
+  numberToHindiWords,
 } from "@sampada/shared";
 
 /**
@@ -17,6 +26,7 @@ import {
  */
 
 const SQM_PER_SQFT = 0.09290304;
+const M_PER_FT = 0.3048;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export const CASH_LIMIT = 200_000;
 
@@ -66,13 +76,27 @@ export function suggestTemplate(content: string): { template: string; found: str
   return { template: out.join("\n"), found: [...found] };
 }
 
+/** The blocks a standard text lacks: neither the block's marker nor the value markers that stand for it. */
 export function missingMarkers(template: string): string[] {
-  return COLONY_MARKERS.filter((m) => !template.includes(m));
+  return COLONY_MARKERS.filter((m) => !template.includes(m) && !COLONY_BLOCK_PARTS[m].every((x) => template.includes(x)));
+}
+
+const markersOf = (text: string): string[] => text.match(/\{\{[^{}]*\}\}/g) ?? [];
+/** "{{…}}" nobody fills (a typing mistake would be printed in the deed): of the standard text and the colony's own lines. */
+export function unknownMarkers(template: string, wording?: Partial<ColonyWording> | null): string[] {
+  const known: readonly string[] = [...COLONY_MARKERS, ...COLONY_OPTIONAL_MARKERS, ...COLONY_VALUE_MARKERS];
+  const out = [
+    ...markersOf(template).filter((m) => !known.includes(m)),
+    ...markersOf(wording?.buyer ?? "").filter((m) => !(COLONY_BUYER_MARKERS as readonly string[]).includes(m)),
+    ...Object.values(wording?.payments ?? {}).flatMap((x) => markersOf(x ?? "").filter((m) => !(COLONY_PAYMENT_MARKERS as readonly string[]).includes(m))),
+  ];
+  return [...new Set(out)];
 }
 
 // ---------- the 4 blocks ----------
-export function plotLabel(block: string, plotNo: string): string {
-  return block ? `ब्लॉक ${block} - प्लाट ${plotNo}` : `यूनिट ${plotNo}`;
+/** "ब्लॉक E - प्लाट 47"; without a block "प्लाट 95" in a plotted colony, "यूनिट TF-16" in a building. */
+export function plotLabel(block: string, plotNo: string, kind: string = "SHOP"): string {
+  return block ? `ब्लॉक ${block} - प्लाट ${plotNo}` : `${kind === "PLOT" ? "प्लाट" : "यूनिट"} ${plotNo}`;
 }
 
 export function buyerBlock(buyers: (ColonyBuyer & { aadhaarText?: string; panText?: string })[]): string {
@@ -97,7 +121,7 @@ export function plotBlock(
     ].join("\n");
   }
   return [
-    `ब्लॉक - ${p.block}`,
+    ...(p.block ? [`ब्लॉक - ${p.block}`] : []),
     `प्लाट क्रमांक - ${p.plotNo}`,
     sqft ? `क्षेत्रफल - ${dims}${r2(sqft)} वर्गफुट यानी ${r2(sqft * SQM_PER_SQFT)} वर्गमीटर है` : "क्षेत्रफल - ____",
   ].join("\n");
@@ -120,22 +144,142 @@ const MODE_HI: Record<string, string> = { cash: "नकद", cheque: "चैक"
 const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 const inr = (n: number) => n.toLocaleString("en-IN");
 
+const paymentLine = (x: Instalment) => `दिनांक ${dmy(x.date)} को रूपये ${inr(x.amount)}/- ${MODE_HI[x.mode] ?? x.mode}${x.ref ? ` (${x.ref})` : ""} द्वारा`;
+
 export function paymentBlock(consideration: number, inst: Instalment[]): string {
   const lines = [
     `उक्त विक्रीत प्लाट का प्रतिफल रूपये ${inr(consideration)}/- (${numberToHindiRupees(consideration)}) विक्रेता ने क्रेता से निम्नानुसार प्राप्त कर लिया है -`,
-    ...inst.map((x, i) => `${i + 1}. दिनांक ${dmy(x.date)} को रूपये ${inr(x.amount)}/- ${MODE_HI[x.mode] ?? x.mode}${x.ref ? ` (${x.ref})` : ""} द्वारा`),
+    ...inst.map((x, i) => `${i + 1}. ${paymentLine(x)}`),
     "अब भविष्य में कुछ भी लेना देना शेष नहीं रहा है।",
   ];
   return lines.join("\n");
 }
 
-/** The template with every marker filled. */
+/** The template with every marker filled (one pass: a value is never read as a marker). */
 export function fillTemplate(template: string, v: Record<string, string>): string {
-  return template.replace(/\{\{(BUYER|PLOT|BOUNDARY|PAYMENT|PARTNER|DEV_PERMISSION|MAINTENANCE)\}\}/g, (m, k: string) => v[k] ?? m);
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (m, k: string) => v[k] ?? m);
 }
 
-export function deedTitle(project: string, block: string, plotNo: string, buyer: string): string {
-  return `विक्रय पत्र — ${project} ब्लॉक ${block} प्लाट ${plotNo} — ${buyer}`.slice(0, 200);
+export function deedTitle(project: string, block: string, plotNo: string, buyer: string, kind: string = "PLOT"): string {
+  const where = block ? `ब्लॉक ${block} प्लाट ${plotNo}` : plotLabel("", plotNo, kind);
+  return `विक्रय पत्र — ${project} ${where} — ${buyer}`.slice(0, 200);
+}
+
+// ---------- the colony's own wording ----------
+/**
+ * The plot's size as printed: sides in metres (two decimals) and feet, area in
+ * sq m and sq ft. When the sides make up the area, the sq m is the product of
+ * the printed metres, so the line adds up (9.14 x 15.24 = 139.29); a plot of
+ * another shape gets it from the sq ft.
+ */
+export function plotMeasures(p: { ewFt: number | null; nsFt: number | null; areaSqft: number | null }) {
+  const sides = p.ewFt && p.nsFt ? p.ewFt * p.nsFt : null;
+  const sqft = p.areaSqft ?? sides;
+  const metres = (ft: number | null) => (ft ? (ft * M_PER_FT).toFixed(2) : null);
+  const ewM = metres(p.ewFt);
+  const nsM = metres(p.nsFt);
+  const square = sides && sqft && Math.abs(sides - sqft) / sqft <= 0.01;
+  return {
+    ewM,
+    nsM,
+    ewFt: p.ewFt ? String(r2(p.ewFt)) : null,
+    nsFt: p.nsFt ? String(r2(p.nsFt)) : null,
+    sqm: square ? (Number(ewM) * Number(nsM)).toFixed(2) : sqft ? (sqft * SQM_PER_SQFT).toFixed(2) : null,
+    sqft: sqft ? String(r2(sqft)) : null,
+  };
+}
+
+/** A typed "श्री " / "श्रीमती " is dropped only as a word of its own ("श्रीकांत" stays whole). */
+const SHRI = /^\s*(?:श्रीमती|श्रीमति|सुश्री|श्री|कुमारी|कु\.|smt\.?|shri|mrs\.?|mr\.?|ms\.?)(?:\s+|(?<=\.))/i;
+const LATE = /^\s*(?:स्व\.\s*|स्व\s+|स्वर्गीय\s+|late\.?\s+)/i;
+const bare = (name: string) => name.replace(SHRI, "").trim();
+/** "मोहन लाल" → "श्री मोहन लाल"; "स्व. श्री मोहन लाल" keeps its "स्व."; empty stays empty. */
+const withShri = (name: string) => (name.trim() ? `${LATE.test(name) ? "स्व. " : ""}श्री ${bare(name.replace(LATE, ""))}` : "");
+
+export type DeedBuyer = Pick<ColonyBuyer, "name" | "relation" | "guardian" | "address"> & {
+  /** Last four digits of the Aadhaar: all that the colony's own wording ever prints. */
+  aadhaarLast4: string | null;
+};
+/** Label of a blank deed date (the only blank a deed made by itself may have). */
+export const DEED_DATE_LABEL = "विलेख दिनांक";
+/** The office party line, for a colony without its own buyer line. */
+const OFFICE_BUYER = "{{TITLE}} {{NAME}} {{RELATION}} {{GUARDIAN}} (आधार नं. {{AADHAAR}})";
+
+/**
+ * The values of a standard text in the colony's own wording (COLONY_VALUE_MARKERS)
+ * and the labels of what stays blank in it. Several buyers are numbered; every
+ * payment is a line of its own.
+ */
+export function ownWordingValues(i: {
+  template: string;
+  wording: Partial<ColonyWording> | null | undefined;
+  plot: { block: string; plotNo: string; ewFt: number | null; nsFt: number | null; areaSqft: number | null; east: string | null; west: string | null; north: string | null; south: string | null };
+  buyers: DeedBuyer[];
+  consideration: number;
+  instalments: Instalment[];
+  expenseBy: string | null | undefined;
+  deedDate: string | null | undefined;
+}): { values: Record<string, string>; blanks: string[] } {
+  const values: Record<string, string> = {};
+  const blanks = new Set<string>();
+  const uses = (marker: string) => i.template.includes(`{{${marker}}}`);
+  const put = (marker: string, value: string | null | undefined, label: string) => {
+    const v = (value ?? "").trim();
+    values[marker] = v || BLANK;
+    if (!v && uses(marker)) blanks.add(label);
+  };
+  /** One of the colony's own lines: [value, its label when empty]. */
+  const line = (pattern: string, v: Record<string, [string, string]>) =>
+    pattern.replace(/\{\{([A-Z_]+)\}\}/g, (m, k: string) => {
+      const x = v[k];
+      if (x && !x[0]) blanks.add(x[1]);
+      return x ? x[0] || BLANK : m;
+    });
+
+  if (uses("BUYER_LINES")) {
+    const many = i.buyers.length > 1;
+    const lines = i.buyers.map((b, n) => {
+      const who = many ? `क्रेता ${n + 1}` : "क्रेता";
+      const text = line(i.wording?.buyer || OFFICE_BUYER, {
+        TITLE: [honorificFor(b.relation), ""],
+        NAME: [bare(b.name), `${who} का नाम`],
+        RELATION: [b.relation, ""],
+        GUARDIAN: [withShri(b.guardian), `${who} के पिता / पति का नाम`],
+        AADHAAR: [b.aadhaarLast4 ? `XXXX XXXX ${b.aadhaarLast4}` : "", `${who} का आधार`],
+        ADDRESS: [b.address.replace(/[।\s]+$/, "").trim(), `${who} का पता`],
+      });
+      return many ? `${n + 1}. ${text}` : text;
+    });
+    put("BUYER_LINES", lines.join("\n"), "क्रेता");
+  }
+  if (uses("PAYMENT_LINES")) {
+    const lines = i.instalments.map((x, n) => {
+      const which = i.instalments.length > 1 ? `भुगतान ${n + 1}` : "भुगतान";
+      const own = i.wording?.payments?.[x.mode];
+      return own
+        ? line(own, { AMOUNT: [inr(x.amount), ""], BANK: [(x.bank ?? "").trim(), `${which} का बैंक`], REF: [x.ref.trim(), `${which} का नंबर`], DATE: [dmy(x.date), ""] })
+        : `${paymentLine(x)}।`;
+    });
+    put("PAYMENT_LINES", lines.join("\n"), "भुगतान का विवरण");
+  }
+  const m = plotMeasures(i.plot);
+  put("PLOT_NO", i.plot.plotNo, "प्लाट क्रमांक");
+  put("BLOCK", i.plot.block, "ब्लॉक");
+  put("EW_M", m.ewM, "पूर्व-पश्चिम की नाप");
+  put("NS_M", m.nsM, "उत्तर-दक्षिण की नाप");
+  put("EW_FT", m.ewFt, "पूर्व-पश्चिम की नाप");
+  put("NS_FT", m.nsFt, "उत्तर-दक्षिण की नाप");
+  put("SQM", m.sqm, "क्षेत्रफल");
+  put("SQFT", m.sqft, "क्षेत्रफल");
+  put("EAST", i.plot.east, "पूर्व की सीमा");
+  put("WEST", i.plot.west, "पश्चिम की सीमा");
+  put("NORTH", i.plot.north, "उत्तर की सीमा");
+  put("SOUTH", i.plot.south, "दक्षिण की सीमा");
+  put("AMOUNT", i.consideration ? inr(i.consideration) : "", "प्रतिफल राशि");
+  put("AMOUNT_WORDS", i.consideration ? numberToHindiWords(i.consideration) : "", "प्रतिफल राशि");
+  put("EXPENSE_BY", i.expenseBy === "BUYER" ? "क्रेता पक्ष" : i.expenseBy === "SELLER" ? "विक्रेता पक्ष" : "", "पंजीयन खर्च कौन देगा");
+  put("DEED_DATE", i.deedDate ? dmy(i.deedDate) : "", DEED_DATE_LABEL);
+  return { values, blanks: [...blanks] };
 }
 
 // ---------- checks ----------
@@ -157,7 +301,7 @@ export function saleChecks(input: {
   }
   const cash = input.instalments.filter((x) => x.mode === "cash");
   if (cash.some((x) => x.amount >= CASH_LIMIT) || cash.reduce((a, x) => a + x.amount, 0) >= CASH_LIMIT) {
-    out.push({ level: "warning", code: "cashLimit", message: "नकद भुगतान ₹2 लाख या अधिक है (आयकर धारा 269ST) — जाँचें।" });
+    out.push({ level: "warning", code: "cashLimit", message: "नकद भुगतान ₹2 लाख या अधिक है (आयकर अधिनियम 2025 धारा 186, पहले 269ST) — जाँचें।" });
   }
   const { areaSqft, ewFt, nsFt } = input.plot;
   if (areaSqft && ewFt && nsFt && Math.abs(ewFt * nsFt - areaSqft) / areaSqft > 0.01) {
@@ -287,9 +431,11 @@ export interface PlotRow {
   south: string | null;
   corner: boolean;
   floor: string | null;
+  /** Only when the file says "बिका" / "sold". */
+  status?: "SOLD";
 }
 
-const HEADERS: Record<keyof PlotRow, RegExp> = {
+const HEADERS: Record<Exclude<keyof PlotRow, "status">, RegExp> = {
   block: /^(ब्लॉक|ब्लाक|block)$/i,
   plotNo: /^(प्ला(ट|ॅट)\s*(क्रमांक|नं\.?|नंबर)?|plot\s*(no\.?|number)?)$/i,
   ewFt: /^(पूर्व.?पश्चिम|ew|e-w|east.?west|चौड़ाई|width)(\s*\(.*\))?$/i,
@@ -307,13 +453,37 @@ const num = (s: string | undefined) => {
   return v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
 };
 
-/** Header row → plot rows; errors per row (Hindi). */
-export function parsePlots(rows: string[][]): { plots: (PlotRow & { row: number })[]; errors: { row: number; reason: string }[] } {
+/** A side in metres → feet; the whole foot when that is what the metres were rounded from (9.14 m → 30 ft). */
+export function metresToFeet(m: number): number {
+  const whole = Math.round(m / M_PER_FT);
+  return whole > 0 && Number((whole * M_PER_FT).toFixed(2)) === m ? whole : Math.round((m / M_PER_FT) * 1e4) / 1e4;
+}
+/** Sq m → sq ft; the product of the sides in feet when it is the same area up to the rounding of the metres. */
+export function sqmToSqft(sqm: number, ewFt: number | null, nsFt: number | null): number {
+  const sides = ewFt && nsFt ? ewFt * nsFt : null;
+  return r2(sides && Math.abs(sides * SQM_PER_SQFT - sqm) / sqm < 0.002 ? sides : sqm / SQM_PER_SQFT);
+}
+/** "क्षेत्रफल वर्गमीटर" → "क्षेत्रफल (वर्गमीटर)": the unit always in brackets, as HEADERS expects it. */
+const unitInBrackets = (h: string) =>
+  h.replace(/^([^()]*[^()\s])\s+((?:वर्ग\s*)?(?:मीटर|फुट|फीट)|sq\.?\s*(?:m|mtr|met(?:er|re)s?|ft|feet)\.?|met(?:er|re)s?|mtr|feet|ft)\.?$/i, "$1 ($2)");
+const IN_METRES = /\(\s*(?:(?:वर्ग\s*)?(?:मीटर|मी\.?)|(?:sq\.?\s*)?(?:m|mt|mtr|met(?:er|re)s?)\.?)\s*\)$/i;
+
+/**
+ * Header row → plot rows; errors per row (Hindi). Sizes may be in feet or in
+ * metres ("पूर्व-पश्चिम (मीटर)", "क्षेत्रफल (वर्गमीटर)"); with both, feet are taken.
+ */
+export function parsePlots(rows: string[][], hasBlocks = true): { plots: (PlotRow & { row: number })[]; errors: { row: number; reason: string }[] } {
   const errors: { row: number; reason: string }[] = [];
   if (!rows.length) return { plots: [], errors: [{ row: 1, reason: "फ़ाइल खाली है।" }] };
-  const head = rows[0]!.map((h) => h.trim());
-  const col = {} as Record<keyof PlotRow, number>;
-  for (const k of Object.keys(HEADERS) as (keyof PlotRow)[]) col[k] = head.findIndex((h) => HEADERS[k].test(h));
+  const head = rows[0]!.map((h) => unitInBrackets(h.trim()));
+  type Col = keyof typeof HEADERS;
+  const col = {} as Record<Col, number>;
+  for (const k of Object.keys(HEADERS) as Col[]) col[k] = head.findIndex((h) => HEADERS[k].test(h) && !IN_METRES.test(h));
+  const metre = (k: Col) => head.findIndex((h) => HEADERS[k].test(h) && IN_METRES.test(h));
+  const inMetres = { ewFt: metre("ewFt"), nsFt: metre("nsFt"), areaSqft: metre("areaSqft") };
+  const statusCol = head.findIndex((h) => /^(स्थिति|status)$/i.test(h));
+  // A colony without blocks: a (say empty) "ब्लॉक" column is not read.
+  if (!hasBlocks) col.block = -1;
   // Shop / unit projects may have no "ब्लॉक" column ("यूनिट" / "दुकान" in the plot column).
   if (col.plotNo < 0) col.plotNo = head.findIndex((h) => /^(यूनिट|दुकान|unit|shop)\s*(क्रमांक|नं\.?|नंबर|no\.?)?$/i.test(h));
   if (col.plotNo < 0) return { plots: [], errors: [{ row: 1, reason: 'पहली पंक्ति में "ब्लॉक" और "प्लाट क्रमांक" (या "यूनिट क्रमांक") कॉलम चाहिए।' }] };
@@ -321,26 +491,31 @@ export function parsePlots(rows: string[][]): { plots: (PlotRow & { row: number 
   const seen = new Set<string>();
   rows.slice(1).forEach((r, i) => {
     const row = i + 2;
-    const get = (k: keyof PlotRow) => (col[k] >= 0 ? (r[col[k]] ?? "").trim() : "");
+    const get = (k: Col) => (col[k] >= 0 ? (r[col[k]] ?? "").trim() : "");
+    const m = (k: keyof typeof inMetres) => (inMetres[k] >= 0 ? num(r[inMetres[k]]) : null);
+    const side = (k: "ewFt" | "nsFt") => num(get(k)) ?? (m(k) ? metresToFeet(m(k)!) : null);
     const block = get("block").toUpperCase();
     const plotNo = col.block < 0 ? get("plotNo").replace(/\s+/g, "").toUpperCase() : get("plotNo");
     if ((col.block >= 0 && !block) || !plotNo) return errors.push({ row, reason: "ब्लॉक या प्लाट क्रमांक खाली है।" });
     const key = `${block}|${plotNo}`;
-    if (seen.has(key)) return errors.push({ row, reason: `ब्लॉक ${block} प्लाट ${plotNo} दो बार है।` });
+    if (seen.has(key)) return errors.push({ row, reason: `${block ? `ब्लॉक ${block} ` : ""}प्लाट ${plotNo} दो बार है।` });
     seen.add(key);
+    const ewFt = side("ewFt");
+    const nsFt = side("nsFt");
     plots.push({
       row,
       block,
       plotNo,
-      ewFt: num(get("ewFt")),
-      nsFt: num(get("nsFt")),
-      areaSqft: num(get("areaSqft")),
+      ewFt,
+      nsFt,
+      areaSqft: num(get("areaSqft")) ?? (m("areaSqft") ? sqmToSqft(m("areaSqft")!, ewFt, nsFt) : null),
       east: get("east") || null,
       west: get("west") || null,
       north: get("north") || null,
       south: get("south") || null,
       corner: /^(हाँ|हां|हा|yes|y|1|true|कॉर्नर|corner)$/i.test(get("corner")),
       floor: get("floor") || null,
+      ...(statusCol >= 0 && /^(बिक|विक्रीत|रजिस्ट्री|sold|registered)/i.test((r[statusCol] ?? "").trim()) ? { status: "SOLD" as const } : {}),
     });
   });
   return { plots, errors };
@@ -354,9 +529,13 @@ export function parseUnitRef(text: string): string | null {
   return m ? `${m[1]!.toUpperCase()}-${m[2]!.toUpperCase()}` : null;
 }
 
-/** "E-47" / "ब्लॉक E प्लाट 47" → { block, plotNo }. */
-export function parsePlotRef(text: string): { block: string; plotNo: string } | null {
+/** "E-47" / "ब्लॉक E प्लाट 47" → { block, plotNo }; in a colony without blocks "95" / "प्लाट 95" (nothing else in the text). */
+export function parsePlotRef(text: string, hasBlocks = true): { block: string; plotNo: string } | null {
   const s = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  if (!hasBlocks) {
+    const n = s.match(/^\s*(?:प्लाट|प्लॉट|plot)?\s*(?:क्रमांक|नंबर|नं\.?|number|no\.?)?\s*[-:]?\s*(\d{1,4}[A-Za-z]?)\s*$/i);
+    return n ? { block: "", plotNo: n[1]!.toUpperCase() } : null;
+  }
   const m = s.match(/(?:ब्लॉक|ब्लाक|block)?\s*([A-Za-z])\s*[-/ ]\s*(?:प्लाट|प्लॉट|plot)?\s*(\d{1,4}[A-Za-z]?)/i);
   return m ? { block: m[1]!.toUpperCase(), plotNo: m[2]! } : null;
 }
@@ -368,7 +547,7 @@ export function parsePlotRef(text: string): { block: string; plotNo: string } | 
  *   पता: ...   मोबाइल: ...   राशि: 1500000   भागीदार: महेश
  * → the fields (Aadhaar is taken on the web form, never over chat).
  */
-export function parseCompanySale(text: string): {
+export function parseCompanySale(text: string, hasBlocks = true): {
   plot: { block: string; plotNo: string } | null;
   buyer: { name: string; relation: "पुत्र" | "पुत्री" | "पत्नी"; guardian: string } | null;
   address: string;
@@ -385,7 +564,7 @@ export function parseCompanySale(text: string): {
   const lakh = amt.match(/([\d.]+)\s*(लाख|lakh)/i);
   const amount = lakh ? Math.round(Number(lakh[1]) * 100_000) : Number(amt.replace(/[^\d]/g, "")) || null;
   return {
-    plot: parsePlotRef(lines[0]!.replace(/^(बिक्री|बिक्रि|sale|bikri)\s*/i, "")),
+    plot: parsePlotRef(lines[0]!.replace(/^(बिक्री|बिक्रि|sale|bikri)\s*/i, ""), hasBlocks),
     buyer: rel ? { name: rel[1]!.replace(/^(श्री|श्रीमती|सुश्री)\s*/, "").trim(), relation: rel[2] as "पुत्र", guardian: rel[3]!.trim() } : null,
     address: field(/^(पता|address|pata)/i),
     mobile: field(/^(मोबाइल|mobile|फोन)/i).replace(/\D/g, "").slice(-10),

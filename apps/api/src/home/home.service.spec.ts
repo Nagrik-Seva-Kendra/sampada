@@ -101,4 +101,18 @@ describe("HomeService.search", () => {
     const hits = await new HomeService(p, ctx("OWNER")).search("E-४७");
     expect(hits.find((h) => h.kind === "plot")).toMatchObject({ title: "फ्लोरा सिटी ब्लॉक E - प्लाट 47", to: "/colony" });
   });
+
+  it("a colony project the owner is still testing: neither counted nor found by anyone else", async () => {
+    for (const role of ["OWNER", "ADMIN"]) {
+      const { p, calls } = fakePrisma();
+      // The database would leave the owner-only project out of the second query.
+      p.colonyProject.findMany = async (a: any) => (calls.push({ model: "colonyProject", op: "findMany", where: a.where }), a.where.ownerOnly === false ? [] : [{ id: "pr1", name: "परीक्षण कॉलोनी" }]);
+      await new HomeService(p, ctx(role)).summary();
+      const drafts = calls.find((c) => c.model === "colonySale" && c.op === "count")!.where;
+      expect(drafts.projectId).toEqual(role === "OWNER" ? undefined : { notIn: ["pr1"] });
+      expect(calls.filter((c) => c.model === "colonyProject").map((c) => c.where)).toEqual(role === "OWNER" ? [] : [{ organizationId: ORG, ownerOnly: true }]);
+      const hits = await new HomeService(p, ctx(role)).search("E-47");
+      expect(hits.filter((h) => h.kind === "plot")).toHaveLength(role === "OWNER" ? 1 : 0);
+    }
+  });
 });

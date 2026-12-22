@@ -3,9 +3,11 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { ClsService } from "nestjs-cls";
 import type { Prisma } from "@prisma/client";
 import {
+  BLANK,
   type ColonyBuyer,
   type ColonyCheck,
   type ColonyDashboard,
+  type ColonyDeedPreview,
   type ColonyImportResult,
   type ColonyPartner,
   type ColonyPlot,
@@ -14,11 +16,15 @@ import {
   type ColonySale,
   type ColonySaleInput,
   type ColonyGuidelineRow,
+  type ColonySetupFile,
+  type ColonySetupResult,
   type ColonySetupSuggestion,
   type ColonySoldPlotsInput,
+  ColonyWording,
   type Instalment,
+  usesOwnWording,
 } from "@sampada/shared";
-import { boundaryNamesSelf, buildSetupSuggestion, colonyGuideline, devanagariForms, duplicateClauses, guidelineCandidates, templateLeftovers } from "./colony-setup.js";
+import { boundaryNamesSelf, buildSetupSuggestion, colonyDuty, colonyGuideline, devanagariForms, duplicateClauses, guidelineCandidates, MAINT_RE, templateLeftovers } from "./colony-setup.js";
 import type { StaffUser } from "../auth/jwt-staff.guard.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { tenantCreateData } from "../prisma/tenant-scope.extension.js";
@@ -32,9 +38,11 @@ import { maskPhone } from "../whatsapp/webhook-diagnostics.js";
 import {
   boundaryBlock,
   buyerBlock,
+  DEED_DATE_LABEL,
   deedTitle,
   fillTemplate,
   missingMarkers,
+  ownWordingValues,
   parseCompanySale,
   parsePlotRef,
   parsePlots,
@@ -45,16 +53,31 @@ import {
   readTable,
   saleChecks,
   suggestTemplate,
+  unknownMarkers,
 } from "./colony-rules.js";
 
 const isManager = (role: string) => role === "OWNER" || role === "ADMIN";
+/** A project still being tested is there for the owner only. */
+const maySee = (p: { ownerOnly?: boolean | null }, role: string) => !p.ownerOnly || role === "OWNER";
+/** A plotted colony that numbers its plots without a block ("प्लाट 95"). */
+const blockless = (p: { kind: string; hasBlocks?: boolean | null }) => p.kind !== "SHOP" && p.hasBlocks === false;
 type BuyerStored = Omit<ColonyBuyer, "aadhaar" | "pan"> & { aadhaar: string | null; pan: string | null };
+/** What a sale says, as stored. */
+interface SaleFacts {
+  partnerKey: string;
+  buyers: BuyerStored[];
+  consideration: number;
+  instalments: Instalment[];
+  expenseBy?: string | null;
+  deedDate?: string | null;
+}
 
 /**
  * Colony auto-draft. Setup (project master, plot import, template) is
  * OWNER/ADMIN; "live" is OWNER only; any staff member enters sales and
- * creates deeds once the project is live. Company people write on WhatsApp
- * (company mode). Aadhaar/PAN are stored encrypted and never logged.
+ * creates deeds once the project is live. An "ownerOnly" project (still being
+ * tested) does not exist for anyone but the owner. Company people write on
+ * WhatsApp (company mode). Aadhaar/PAN are stored encrypted and never logged.
  */
 @Injectable()
 export class ColonyService {
@@ -75,9 +98,9 @@ export class ColonyService {
     return t;
   }
 
-  private async project(id: string, organizationId: string) {
-    const p = await this.prisma.colonyProject.findFirst({ where: { id, organizationId } });
-    if (!p) throw new NotFoundException("प्रोजेक्ट नहीं मिला।");
+  private async project(id: string, t: TenantContext) {
+    const p = await this.prisma.colonyProject.findFirst({ where: { id, organizationId: t.organizationId } });
+    if (!p || !maySee(p, t.role)) throw new NotFoundException("प्रोजेक्ट नहीं मिला।");
     return p;
   }
 
@@ -85,6 +108,8 @@ export class ColonyService {
     const out: string[] = [];
     const miss = missingMarkers(p.template ?? "");
     if (miss.length) out.push(`मानक टेक्स्ट में ये हिस्से चिह्नित नहीं: ${miss.join(", ")}`);
+    const unknown = unknownMarkers(p.template ?? "", p.wording as ColonyWording);
+    if (unknown.length) out.push(`अनजान चिह्न (डीड में ऐसे ही छप जाएँगे): ${unknown.join(", ")}`);
     const partners = (p.partners as ColonyPartner[]) ?? [];
     if (!partners.length || partners.some((x) => x.text.includes("____"))) out.push("भागीदारों का पूरा विवरण भरें।");
     const tpl = String(p.template ?? "");
@@ -94,7 +119,7 @@ export class ColonyService {
     if (!tpl.includes("{{DEV_PERMISSION}}") && !filled("devPermissions") && !/अनुमति|स्वीकृति|अनुज्ञा/.test(tpl)) out.push("विकास अनुमति न मानक टेक्स्ट में है न खानों में — भरें।");
     // One maintenance clause is enough (the second is optional); it must appear only once in the deed.
     if (tpl.includes("{{MAINTENANCE}}") && !filled("maintenanceClauses")) out.push("मानक टेक्स्ट में {{MAINTENANCE}} है पर रखरखाव की शर्त खाली है — भरें (एक काफ़ी है)।");
-    if (!tpl.includes("{{MAINTENANCE}}") && !filled("maintenanceClauses") && !/रखरखाव|रख-रखाव|मेंटेनेंस/.test(tpl)) out.push("रखरखाव की शर्त भरें (एक काफ़ी है)।");
+    if (!tpl.includes("{{MAINTENANCE}}") && !filled("maintenanceClauses") && !MAINT_RE.test(tpl)) out.push("रखरखाव की शर्त भरें (एक काफ़ी है)।");
     const left = templateLeftovers(tpl);
     if (left.length) out.push(`मानक टेक्स्ट में किसी पुरानी बिक्री की बातें बची हैं: ${left.join(", ")}।`);
     const dup = contentChecks({ ...p, template: p.template ?? "" }, null).find((c) => c.code === "duplicateClause");
@@ -121,6 +146,9 @@ export class ColonyService {
       template: p.template,
       templateDeedId: p.templateDeedId,
       companyNumbers: (p.companyNumbers as string[]) ?? [],
+      hasBlocks: p.hasBlocks !== false,
+      ownerOnly: !!p.ownerOnly,
+      wording: ColonyWording.parse(p.wording ?? {}),
       live: p.live,
       readiness: await this.readiness(p),
       createdAt: p.createdAt.toISOString(),
@@ -131,7 +159,7 @@ export class ColonyService {
   async projects(): Promise<ColonyProject[]> {
     const t = requireTenantContext(this.cls);
     const rows = await this.prisma.colonyProject.findMany({ where: { organizationId: t.organizationId }, orderBy: { createdAt: "asc" } });
-    return Promise.all(rows.map((r) => this.projectItem(r)));
+    return Promise.all(rows.filter((r) => maySee(r, t.role)).map((r) => this.projectItem(r)));
   }
 
   /** Saving a standard text that still carries one old sale's amount / UTR / cheque / DD / block line is refused. */
@@ -146,7 +174,7 @@ export class ColonyService {
     if (await this.prisma.colonyProject.findFirst({ where: { organizationId: t.organizationId, name: input.name } })) {
       throw new BadRequestException("इस नाम का प्रोजेक्ट पहले से है।");
     }
-    const row = await this.prisma.colonyProject.create({ data: { organizationId: t.organizationId, ...this.projectData(input) } });
+    const row = await this.prisma.colonyProject.create({ data: { organizationId: t.organizationId, ...this.projectData(input, t.role) } });
     this.log.log(`project created: ${row.name}`);
     return this.projectItem(row);
   }
@@ -154,12 +182,12 @@ export class ColonyService {
   async update(id: string, input: ColonyProjectInput): Promise<ColonyProject> {
     const t = this.manager();
     this.checkTemplate(input.template);
-    await this.project(id, t.organizationId);
-    const row = await this.prisma.colonyProject.update({ where: { id }, data: this.projectData(input) });
+    await this.project(id, t);
+    const row = await this.prisma.colonyProject.update({ where: { id }, data: this.projectData(input, t.role) });
     return this.projectItem(row);
   }
 
-  private projectData(i: ColonyProjectInput) {
+  private projectData(i: ColonyProjectInput, role: string) {
     return {
       name: i.name,
       kind: i.kind,
@@ -176,14 +204,45 @@ export class ColonyService {
       template: i.template,
       templateDeedId: i.templateDeedId,
       companyNumbers: i.companyNumbers.map((n) => normalizePhone(n)).filter((n): n is string => !!n) as any,
+      // Left out = unchanged.
+      ...(i.hasBlocks === undefined ? {} : { hasBlocks: i.hasBlocks }),
+      ...(i.wording === undefined ? {} : { wording: i.wording as any }),
+      ...(i.ownerOnly === undefined || role !== "OWNER" ? {} : { ownerOnly: i.ownerOnly }),
     };
+  }
+
+  /**
+   * A whole project from one setup file (OWNER only): created, or -- while it is
+   * not live -- updated by name; its plots added / updated. The file can mark a
+   * free plot sold, never free a sold one.
+   */
+  async importSetup(input: ColonySetupFile): Promise<ColonySetupResult> {
+    const t = requireTenantContext(this.cls);
+    if (t.role !== "OWNER") throw new ForbiddenException("सेटअप फ़ाइल केवल मालिक लगा सकते हैं।");
+    const existing = await this.prisma.colonyProject.findFirst({ where: { organizationId: t.organizationId, name: input.project.name } });
+    if (existing?.live) throw new BadRequestException("यह प्रोजेक्ट लाइव है — पहले लाइव बंद करें, फिर सेटअप फ़ाइल लगाएँ।");
+    const project = existing ? await this.update(existing.id, input.project) : await this.create(input.project);
+    const plots: ColonyImportResult = { added: 0, updated: 0, errors: [] };
+    for (const { status, ...x } of input.plots) {
+      const data = { ...x, block: blockless(project) ? "" : x.block.toUpperCase() };
+      const old = await this.prisma.colonyPlot.findFirst({ where: { projectId: project.id, block: data.block, plotNo: x.plotNo } });
+      if (old) {
+        await this.prisma.colonyPlot.update({ where: { id: old.id }, data: old.status === "AVAILABLE" ? { ...data, status } : data });
+        plots.updated++;
+      } else {
+        await this.prisma.colonyPlot.create({ data: { organizationId: t.organizationId, projectId: project.id, ...data, status } });
+        plots.added++;
+      }
+    }
+    this.log.log(`setup file: ${project.name}, plots +${plots.added} ~${plots.updated}`);
+    return { project: await this.projectItem(await this.project(project.id, t)), plots };
   }
 
   /** OWNER only; going live needs a complete project. */
   async setLive(id: string, live: boolean): Promise<ColonyProject> {
     const t = requireTenantContext(this.cls);
     if (t.role !== "OWNER") throw new ForbiddenException("प्रोजेक्ट को लाइव केवल मालिक कर सकते हैं।");
-    const p = await this.project(id, t.organizationId);
+    const p = await this.project(id, t);
     if (live) {
       const r = await this.readiness(p);
       if (r.length) throw new BadRequestException(`अभी लाइव नहीं हो सकता: ${r.join(" ")}`);
@@ -205,7 +264,7 @@ export class ColonyService {
   // ---------- plots ----------
   async plots(projectId: string): Promise<ColonyPlot[]> {
     const t = requireTenantContext(this.cls);
-    await this.project(projectId, t.organizationId);
+    await this.project(projectId, t);
     const rows = await this.prisma.colonyPlot.findMany({ where: { projectId }, orderBy: [{ block: "asc" }, { plotNo: "asc" }] });
     return rows
       .map((r) => ({ id: r.id, block: r.block, plotNo: r.plotNo, ewFt: r.ewFt, nsFt: r.nsFt, areaSqft: r.areaSqft, east: r.east, west: r.west, north: r.north, south: r.south, corner: r.corner, floor: r.floor, status: r.status as ColonyPlot["status"] }))
@@ -214,24 +273,25 @@ export class ColonyService {
 
   async importPlots(projectId: string, file: { buffer: Buffer; originalname: string }): Promise<ColonyImportResult> {
     const t = this.manager();
-    await this.project(projectId, t.organizationId);
+    const project = await this.project(projectId, t);
     let rows: string[][];
     try {
       rows = readTable(file.buffer, file.originalname);
     } catch {
       throw new BadRequestException("फ़ाइल पढ़ी नहीं जा सकी (Excel .xlsx या CSV भेजें)।");
     }
-    const { plots, errors } = parsePlots(rows);
+    const { plots, errors } = parsePlots(rows, !blockless(project));
     let added = 0;
     let updated = 0;
     for (const p of plots) {
-      const { row: _row, ...data } = p;
+      const { row: _row, status, ...data } = p;
       const existing = await this.prisma.colonyPlot.findFirst({ where: { projectId, block: p.block, plotNo: p.plotNo } });
       if (existing) {
-        await this.prisma.colonyPlot.update({ where: { id: existing.id }, data });
+        // "बिका" in the file marks a free plot; a plot with a sale entered here keeps its status.
+        await this.prisma.colonyPlot.update({ where: { id: existing.id }, data: status && existing.status === "AVAILABLE" ? { ...data, status } : data });
         updated++;
       } else {
-        await this.prisma.colonyPlot.create({ data: { organizationId: t.organizationId, projectId, ...data } });
+        await this.prisma.colonyPlot.create({ data: { organizationId: t.organizationId, projectId, ...data, ...(status ? { status } : {}) } });
         added++;
       }
     }
@@ -254,7 +314,22 @@ export class ColonyService {
     }));
   }
 
-  private async checksFor(sale: { id?: string; plotId: string; consideration: number; instalments: Instalment[]; buyers: BuyerStored[]; partnerKey: string }, project: any): Promise<ColonyCheck[]> {
+  /** The colony's own wording filled for a sale (and what stays blank); nothing for a colony on the office's 4 blocks. */
+  private ownWording(p: any, s: SaleFacts, plot: any): { values: Record<string, string>; blanks: string[] } {
+    if (!plot || !usesOwnWording(p.template ?? "")) return { values: {}, blanks: [] };
+    return ownWordingValues({
+      template: p.template,
+      wording: p.wording as ColonyWording,
+      plot,
+      buyers: s.buyers.map((b) => ({ ...b, aadhaarLast4: (b.aadhaar && safeMask(b.aadhaar)?.match(/\d{4}$/)?.[0]) || null })),
+      consideration: s.consideration,
+      instalments: s.instalments,
+      expenseBy: s.expenseBy,
+      deedDate: s.deedDate,
+    });
+  }
+
+  private async checksFor(sale: SaleFacts & { id?: string; plotId: string }, project: any): Promise<ColonyCheck[]> {
     const plot = await this.prisma.colonyPlot.findFirst({ where: { id: sale.plotId } });
     const other = await this.prisma.colonySale.findFirst({ where: { plotId: sale.plotId, status: { not: "CANCELLED" }, ...(sale.id ? { id: { not: sale.id } } : {}) } });
     const checks = saleChecks({
@@ -271,6 +346,8 @@ export class ColonyService {
     }
     if (!project.live) checks.push({ level: "warning", code: "notLive", message: "प्रोजेक्ट अभी लाइव नहीं — डीड मालिक के लाइव करने के बाद बनेगी।" });
     checks.push(...contentChecks(project, plot));
+    const { blanks } = this.ownWording(project, sale, plot);
+    if (blanks.length) checks.push({ level: "warning", code: "deedBlanks", message: `डीड में ये जगहें खाली (${BLANK}) रहेंगी: ${blanks.join(", ")}।` });
     return checks;
   }
 
@@ -286,16 +363,18 @@ export class ColonyService {
       id: s.id,
       number: s.number,
       plotId: s.plotId,
-      plotLabel: plot ? plotLabel(plot.block, plot.plotNo) : "—",
+      plotLabel: plot ? plotLabel(plot.block, plot.plotNo, project.kind) : "—",
       partnerKey: s.partnerKey,
       buyers,
       consideration: s.consideration,
       instalments: s.instalments as Instalment[],
+      expenseBy: s.expenseBy ?? null,
+      deedDate: s.deedDate ?? null,
       source: s.source,
       status: s.status,
       deedId: s.deedId,
       deedType: deed?.type ?? null,
-      title: plot ? deedTitle(project.name, plot.block, plot.plotNo, buyers[0]?.name ?? "") : "—",
+      title: plot ? deedTitle(project.name, plot.block, plot.plotNo, buyers[0]?.name ?? "", project.kind) : "—",
       checks: s.status === "DRAFT" ? await this.checksFor({ ...s, instalments: s.instalments as Instalment[], buyers: s.buyers as BuyerStored[] }, project) : [],
       createdAt: s.createdAt.toISOString(),
     };
@@ -303,14 +382,14 @@ export class ColonyService {
 
   async sales(projectId: string): Promise<ColonySale[]> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const rows = await this.prisma.colonySale.findMany({ where: { projectId }, orderBy: { number: "desc" }, take: 500 });
     return Promise.all(rows.map((r) => this.saleItem(r, p)));
   }
 
   async createSale(projectId: string, input: ColonySaleInput, source: "web" | "excel" = "web"): Promise<ColonySale> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const plot = await this.prisma.colonyPlot.findFirst({ where: { id: input.plotId, projectId } });
     if (!plot) throw new BadRequestException("यह प्लाट इस प्रोजेक्ट में नहीं है।");
     const buyers = this.storeBuyers(input.buyers);
@@ -326,18 +405,20 @@ export class ColonyService {
         buyers: buyers as any,
         consideration: input.consideration,
         instalments: input.instalments as any,
+        expenseBy: input.expenseBy ?? null,
+        deedDate: input.deedDate ?? null,
         source,
         createdById: t.userId,
       },
     });
     await this.prisma.colonyPlot.update({ where: { id: plot.id }, data: { status: "DRAFTED" } });
-    this.log.log(`sale #${row.number} (${source}) for ${plotLabel(plot.block, plot.plotNo)}`);
+    this.log.log(`sale #${row.number} (${source}) for ${plotLabel(plot.block, plot.plotNo, p.kind)}`);
     return this.saleItem(row, p);
   }
 
   async updateSale(projectId: string, saleId: string, input: ColonySaleInput): Promise<ColonySale> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const s = await this.prisma.colonySale.findFirst({ where: { id: saleId, projectId } });
     if (!s) throw new NotFoundException("बिक्री नहीं मिली।");
     if (s.status !== "DRAFT") throw new BadRequestException("डीड बन चुकी है — बदलाव डीड में करें।");
@@ -345,14 +426,21 @@ export class ColonyService {
     const buyers = this.storeBuyers(input.buyers, s.buyers as BuyerStored[]);
     const row = await this.prisma.colonySale.update({
       where: { id: saleId },
-      data: { partnerKey: input.partnerKey, buyers: buyers as any, consideration: input.consideration, instalments: input.instalments as any },
+      data: {
+        partnerKey: input.partnerKey,
+        buyers: buyers as any,
+        consideration: input.consideration,
+        instalments: input.instalments as any,
+        ...(input.expenseBy === undefined ? {} : { expenseBy: input.expenseBy }),
+        ...(input.deedDate === undefined ? {} : { deedDate: input.deedDate }),
+      },
     });
     return this.saleItem(row, p);
   }
 
   async cancelSale(projectId: string, saleId: string): Promise<ColonySale> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const s = await this.prisma.colonySale.findFirst({ where: { id: saleId, projectId } });
     if (!s) throw new NotFoundException("बिक्री नहीं मिली।");
     if (s.status === "DEED_CREATED" && !isManager(t.role)) throw new ForbiddenException("डीड बनी बिक्री केवल मालिक/एडमिन रद्द कर सकते हैं।");
@@ -365,7 +453,7 @@ export class ColonyService {
   /** Fills the 4 blocks into the colony text and saves the deed (live projects, no error checks). */
   async createDeed(projectId: string, saleId: string, user: StaffUser): Promise<ColonySale> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     if (!p.live) throw new BadRequestException("प्रोजेक्ट अभी लाइव नहीं है (मालिक लाइव करेंगे)।");
     const s = await this.prisma.colonySale.findFirst({ where: { id: saleId, projectId } });
     if (!s) throw new NotFoundException("बिक्री नहीं मिली।");
@@ -378,29 +466,57 @@ export class ColonyService {
     return this.saleItem(row, p);
   }
 
-  /** The deed from the colony text (tenant context must be set: DeedTemplate is tenant-scoped). */
-  private async makeDeed(p: any, s: any, creator: { id: string; name: string; role: string }) {
-    const buyers = s.buyers as BuyerStored[];
-    const instalments = s.instalments as Instalment[];
-    const plot = (await this.prisma.colonyPlot.findFirst({ where: { id: s.plotId } }))!;
-    const partner = ((p.partners as ColonyPartner[]) ?? []).find((x) => x.key === s.partnerKey)!;
+  /**
+   * The deed text without saving anything (OWNER/ADMIN), to test a project
+   * before it goes live: with what is still blank, and the duty by the office
+   * calculator. Aadhaar / PAN masked.
+   */
+  async previewDeed(projectId: string, saleId: string): Promise<ColonyDeedPreview> {
+    const t = this.manager();
+    const p = await this.project(projectId, t);
+    const s = await this.prisma.colonySale.findFirst({ where: { id: saleId, projectId } });
+    const plot = s && (await this.prisma.colonyPlot.findFirst({ where: { id: s.plotId } }));
+    if (!s || !plot) throw new NotFoundException("बिक्री नहीं मिली।");
+    const facts = { ...s, buyers: s.buyers as BuyerStored[], instalments: s.instalments as Instalment[] } as SaleFacts;
+    const { content, blanks } = this.deedText(p, facts, plot, true);
+    const left = content.split(BLANK).length - 1;
+    return {
+      title: deedTitle(p.name, plot.block, plot.plotNo, facts.buyers[0]?.name ?? "", p.kind),
+      content,
+      blanks: blanks.length || !left ? blanks : [`${left} जगह ${BLANK}`],
+      duty: colonyDuty(p, plot, s.consideration, facts.buyers),
+    };
+  }
+
+  /** The colony text filled for a sale. `masked`: only the last four characters of an Aadhaar / PAN. */
+  private deedText(p: any, s: SaleFacts, plot: any, masked: boolean): { content: string; blanks: string[] } {
+    const partner = ((p.partners as ColonyPartner[]) ?? []).find((x) => x.key === s.partnerKey);
+    const id = (v: string | null) => (v ? ((masked ? safeMask(v) : safeDecrypt(v)) ?? undefined) : undefined);
+    const own = this.ownWording(p, s, plot);
     const content = fillTemplate(p.template, {
-      BUYER: buyerBlock(
-        buyers.map((b) => ({ ...b, aadhaar: "", pan: "", aadhaarText: b.aadhaar ? safeDecrypt(b.aadhaar) : undefined, panText: b.pan ? safeDecrypt(b.pan) : undefined })),
-      ),
+      ...own.values,
+      BUYER: buyerBlock(s.buyers.map((b) => ({ ...b, aadhaar: "", pan: "", aadhaarText: id(b.aadhaar), panText: id(b.pan) }))),
       PLOT: plotBlock(plot, p.kind),
       BOUNDARY: boundaryBlock(plot, p.kind),
-      PAYMENT: paymentBlock(s.consideration, instalments),
-      PARTNER: partner.text,
+      PAYMENT: paymentBlock(s.consideration, s.instalments),
+      PARTNER: partner?.text ?? BLANK,
       DEV_PERMISSION: ((p.devPermissions as string[]) ?? []).filter(Boolean).join("\n"),
       MAINTENANCE: ((p.maintenanceClauses as string[]) ?? []).filter(Boolean).join("\n\n"),
     });
+    return { content, blanks: [...(partner ? [] : ["भागीदार"]), ...own.blanks] };
+  }
+
+  /** The deed from the colony text (tenant context must be set: DeedTemplate is tenant-scoped). */
+  private async makeDeed(p: any, s: any, creator: { id: string; name: string; role: string }) {
+    const buyers = s.buyers as BuyerStored[];
+    const plot = (await this.prisma.colonyPlot.findFirst({ where: { id: s.plotId } }))!;
+    const { content } = this.deedText(p, s, plot, false);
     const deedId = randomUUID();
     await this.prisma.deedTemplate.create({
       data: tenantCreateData<Prisma.DeedTemplateUncheckedCreateInput>({
         id: deedId,
         type: "sale-deed",
-        title: deedTitle(p.name, plot.block, plot.plotNo, buyers[0]?.name ?? ""),
+        title: deedTitle(p.name, plot.block, plot.plotNo, buyers[0]?.name ?? "", p.kind),
         content,
         status: "active",
         createdById: creator.id,
@@ -422,7 +538,7 @@ export class ColonyService {
    */
   async importSales(projectId: string, file: { buffer: Buffer; originalname: string }): Promise<ColonyImportResult> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const rows = readTable(file.buffer, file.originalname);
     const head = (rows[0] ?? []).map((h) => h.trim());
     const col = (re: RegExp) => head.findIndex((h) => re.test(h));
@@ -443,16 +559,18 @@ export class ColonyService {
     };
     const errors: { row: number; reason: string }[] = [];
     let added = 0;
-    if (c.block < 0 || c.plot < 0 || c.name < 0 || c.amount < 0) {
-      return { added: 0, updated: 0, errors: [{ row: 1, reason: "ब्लॉक, प्लाट, क्रेता और राशि के कॉलम चाहिए।" }] };
+    const noBlock = blockless(p);
+    if ((c.block < 0 && !noBlock) || c.plot < 0 || c.name < 0 || c.amount < 0) {
+      return { added: 0, updated: 0, errors: [{ row: 1, reason: `${noBlock ? "" : "ब्लॉक, "}प्लाट, क्रेता और राशि के कॉलम चाहिए।` }] };
     }
     const partners = (p.partners as ColonyPartner[]) ?? [];
     for (const [i, r] of rows.slice(1).entries()) {
       const row = i + 2;
       const get = (k: number) => (k >= 0 ? (r[k] ?? "").trim() : "");
-      const plot = await this.prisma.colonyPlot.findFirst({ where: { projectId, block: get(c.block).toUpperCase(), plotNo: get(c.plot) } });
+      const block = noBlock ? "" : get(c.block).toUpperCase();
+      const plot = await this.prisma.colonyPlot.findFirst({ where: { projectId, block, plotNo: get(c.plot) } });
       if (!plot) {
-        errors.push({ row, reason: `ब्लॉक ${get(c.block)} प्लाट ${get(c.plot)} प्लाट मास्टर में नहीं।` });
+        errors.push({ row, reason: `${noBlock ? "" : `ब्लॉक ${get(c.block)} `}प्लाट ${get(c.plot)} प्लाट मास्टर में नहीं।` });
         continue;
       }
       const amount = Number(get(c.amount).replace(/[^\d]/g, ""));
@@ -495,11 +613,11 @@ export class ColonyService {
 
   async dashboard(projectId: string): Promise<ColonyDashboard> {
     const t = requireTenantContext(this.cls);
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const plots = await this.prisma.colonyPlot.findMany({ where: { projectId }, select: { block: true, status: true } });
     const sales = await this.sales(projectId);
     const live = sales.filter((s) => s.status !== "CANCELLED");
-    const blocks = [...new Set(plots.map((x) => x.block))].sort();
+    const blocks = [...new Set(plots.map((x) => x.block))].filter(Boolean).sort();
     return {
       project: await this.projectItem(p),
       plots: {
@@ -532,7 +650,7 @@ export class ColonyService {
    */
   async setupSuggest(projectId: string, extra = ""): Promise<ColonySetupSuggestion> {
     const t = this.manager();
-    const p = await this.project(projectId, t.organizationId);
+    const p = await this.project(projectId, t);
     const base = [...ColonyService.names(p), ...extra.split(",").map((x) => x.trim()).filter((x) => x.length >= 3)];
     // A Latin name also in Devanagari ("FLORA CITY" → "फ्लोरा सिटी", "फ्लोरा"): most deeds are written in Hindi.
     const names = [...new Set([...base, ...base.flatMap((n) => devanagariForms(n))])];
@@ -565,7 +683,7 @@ export class ColonyService {
       ? await this.prisma.deedTemplate.findMany({ where: { id: { in: ids.filter((id) => !generated.has(id)) }, type: "sale-deed" }, select: { id: true, title: true, content: true, createdAt: true } })
       : [];
     const deeds = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map((d) => ({ id: d.id, title: d.title, content: d.content, date: d.createdAt }));
-    const suggestion = { ...buildSetupSuggestion(deeds, names, p.kind === "SHOP" ? "SHOP" : "PLOT"), projectId };
+    const suggestion = { ...buildSetupSuggestion(deeds, names, p.kind === "SHOP" ? "SHOP" : "PLOT", !blockless(p)), projectId };
     this.log.log(`setup suggestion for ${p.name}: ${deeds.length} deed(s), ${suggestion.plots.length} plot(s), ${suggestion.partners.length} partner variant(s)`);
     return suggestion;
   }
@@ -573,11 +691,11 @@ export class ColonyService {
   /** Plots / units read from the old deeds, imported as SOLD (existing rows are updated and marked SOLD). */
   async importSoldPlots(projectId: string, input: ColonySoldPlotsInput): Promise<ColonyImportResult> {
     const t = this.manager();
-    await this.project(projectId, t.organizationId);
+    const project = await this.project(projectId, t);
     let added = 0;
     let updated = 0;
     for (const x of input.plots) {
-      const data = { ...x, block: x.block.toUpperCase(), status: "SOLD" };
+      const data = { ...x, block: blockless(project) ? "" : x.block.toUpperCase(), status: "SOLD" };
       const existing = await this.prisma.colonyPlot.findFirst({ where: { projectId, block: data.block, plotNo: x.plotNo } });
       if (existing) {
         await this.prisma.colonyPlot.update({ where: { id: existing.id }, data });
@@ -593,7 +711,7 @@ export class ColonyService {
 
   async setCorner(projectId: string, plotId: string, corner: boolean): Promise<ColonyPlot[]> {
     const t = this.manager();
-    await this.project(projectId, t.organizationId);
+    await this.project(projectId, t);
     const r = await this.prisma.colonyPlot.updateMany({ where: { id: plotId, projectId }, data: { corner } });
     if (!r.count) throw new NotFoundException("प्लाट नहीं मिला।");
     return this.plots(projectId);
@@ -631,7 +749,7 @@ export class ColonyService {
     const all = await this.prisma.colonyProject.findMany({ where: { organizationId: this.orgId } });
     // The owner in "कंपनी मोड" sends for any project, like a company number.
     if (this.inOwnerCompanyMode(phone)) return all;
-    return all.filter((x) => ((x.companyNumbers as string[]) ?? []).includes(phone));
+    return all.filter((x) => !x.ownerOnly && ((x.companyNumbers as string[]) ?? []).includes(phone));
   }
 
   /** The owner's "कंपनी मोड" (30 minutes): their papers / texts go the company way. In memory: a restart ends it. */
@@ -683,11 +801,12 @@ export class ColonyService {
     this.lastProject.set(phone, { id: p.id, until: Date.now() + 30 * 60_000 });
     if (!sale.plot) return { replies: [`${p.name}: कागज़ में प्लाट नंबर नहीं मिला। प्लाट नंबर साफ़ लिखकर दोबारा भेजें।`], ownerAlert: null };
 
+    const block = blockless(p) ? "" : sale.plot.block;
     const plot =
       p.kind === "SHOP"
-        ? await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, plotNo: sale.plot.block ? `${sale.plot.block}-${sale.plot.plotNo}` : sale.plot.plotNo } })
-        : await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block: sale.plot.block, plotNo: sale.plot.plotNo } });
-    const label = plotLabel(sale.plot.block, sale.plot.plotNo);
+        ? await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, plotNo: block ? `${block}-${sale.plot.plotNo}` : sale.plot.plotNo } })
+        : await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block, plotNo: sale.plot.plotNo } });
+    const label = plotLabel(block, sale.plot.plotNo, p.kind);
     if (!plot) return { replies: [`${p.name}: ${label} प्लाट मास्टर में नहीं है। सही प्लाट नंबर लिखकर दोबारा भेजें।`], ownerAlert: null };
     // A draft of this plot (from a paper, the web or Excel) is filled in; a made deed or an old sold record blocks.
     const existing = await this.prisma.colonySale.findFirst({ where: { plotId: plot.id, status: { not: "CANCELLED" } }, orderBy: { number: "desc" } });
@@ -750,8 +869,8 @@ export class ColonyService {
     if (!row) return null;
     const p = await this.prisma.colonyProject.findFirst({ where: { id: row.projectId } });
     const plot = await this.prisma.colonyPlot.findFirst({ where: { id: row.plotId } });
-    if (!p || !plot) return null;
-    const label = plotLabel(plot.block, plot.plotNo);
+    if (!p || !plot || (p.ownerOnly && !this.inOwnerCompanyMode(phone))) return null;
+    const label = plotLabel(plot.block, plot.plotNo, p.kind);
     if (row.status === "DEED_CREATED") return { replies: [`${p.name} ${label}: बिक्री #${row.number} की डीड बन चुकी है ✅`], ownerAlert: null };
     if (row.status !== "DRAFT") return null;
     return this.finishSale(p, row, label, []);
@@ -763,10 +882,14 @@ export class ColonyService {
     const instalments = (row.instalments as Instalment[]) ?? [];
     const consideration = row.consideration || null;
     const partner = ((p.partners as ColonyPartner[]) ?? []).find((x) => x.key === row.partnerKey) ?? null;
+    const plot = await this.prisma.colonyPlot.findFirst({ where: { id: row.plotId } });
+    // A colony with its own wording also prints the bank, the address …: no deed by itself with a blank in it (but its date).
+    const blanks = this.ownWording(p, { ...row, buyers, instalments }, plot).blanks.filter((x) => x !== DEED_DATE_LABEL);
     const missing = [
       ...unclear,
       ...saleGaps({ buyers: buyers.map((b) => ({ name: b.name, guardian: b.guardian, hasAadhaar: !!b.aadhaar })), consideration, instalments }),
       ...(partner ? [] : ["भागीदार (कंपनी की ओर से कौन हस्ताक्षर करेगा)"]),
+      ...blanks,
     ].filter((m, i, a) => a.indexOf(m) === i);
     const who = buyers.map((b) => b.name).filter(Boolean).join(", ") || "—";
     const head = `${p.name} — बिक्री #${row.number}: ${label}, क्रेता ${who}, राशि ₹${(consideration ?? 0).toLocaleString("en-IN")}`;
@@ -829,14 +952,17 @@ export class ColonyService {
     }
     this.lastProject.set(phone, { id: p.id, until: Date.now() + 30 * 60_000 });
     if (p.kind === "SHOP") return this.handleCompanyUnits(p, phone, text);
-    const s = text.trim();
-    const sale = parseCompanySale(s);
+    // A colony without blocks: "95" / "प्लाट 95", with or without the project's name in front.
+    const noBlock = blockless(p);
+    const eg = noBlock ? "95" : "E-47";
+    const s = noBlock ? withoutNames(text.trim(), p) : text.trim();
+    const sale = parseCompanySale(s, !noBlock);
     if (sale) {
-      if (!sale.plot) return ['प्लाट समझ नहीं आया। पहली पंक्ति ऐसे लिखें: "बिक्री E-47"'];
+      if (!sale.plot) return [`प्लाट समझ नहीं आया। पहली पंक्ति ऐसे लिखें: "बिक्री ${eg}"`];
       const plot = await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block: sale.plot.block, plotNo: sale.plot.plotNo } });
-      if (!plot) return [`${plotLabel(sale.plot.block, sale.plot.plotNo)} प्लाट मास्टर में नहीं है।`];
-      if (plot.status !== "AVAILABLE") return [`${plotLabel(plot.block, plot.plotNo)} पहले से दर्ज / बिका हुआ है — दोबारा बिक्री नहीं हो सकती।`];
-      if (!sale.buyer || !sale.amount) return ['क्रेता और राशि लिखें, जैसे:\nबिक्री E-47\nक्रेता: श्याम पुत्र श्री मोहन\nपता: ...\nमोबाइल: ...\nराशि: 1500000\nभागीदार: महेश'];
+      if (!plot) return [`${plotLabel(sale.plot.block, sale.plot.plotNo, p.kind)} प्लाट मास्टर में नहीं है।`];
+      if (plot.status !== "AVAILABLE") return [`${plotLabel(plot.block, plot.plotNo, p.kind)} पहले से दर्ज / बिका हुआ है — दोबारा बिक्री नहीं हो सकती।`];
+      if (!sale.buyer || !sale.amount) return [`क्रेता और राशि लिखें, जैसे:\nबिक्री ${eg}\nक्रेता: श्याम पुत्र श्री मोहन\nपता: ...\nमोबाइल: ...\nराशि: 1500000\nभागीदार: महेश`];
       const partners = (p.partners as ColonyPartner[]) ?? [];
       const partner = partners.find((x) => x.label === sale.partner || x.key === sale.partner.toLowerCase())?.key ?? "";
       const last = await this.prisma.colonySale.findFirst({ where: { projectId: p.id }, orderBy: { number: "desc" }, select: { number: true } });
@@ -856,7 +982,7 @@ export class ColonyService {
       await this.prisma.colonyPlot.update({ where: { id: plot.id }, data: { status: "DRAFTED" } });
       this.log.log(`sale #${row.number} (whatsapp) from ${maskPhone(phone)}`);
       return [
-        `✅ बिक्री #${row.number} दर्ज (ड्राफ्ट): ${plotLabel(plot.block, plot.plotNo)}, राशि ₹${sale.amount.toLocaleString("en-IN")}।` +
+        `✅ बिक्री #${row.number} दर्ज (ड्राफ्ट): ${plotLabel(plot.block, plot.plotNo, p.kind)}, राशि ₹${sale.amount.toLocaleString("en-IN")}।` +
           `\nआधार, भुगतान की किश्तें${partner ? "" : " और भागीदार"} ऑफिस वेब पर भरेगा, फिर डीड बनेगी।`,
       ];
     }
@@ -865,17 +991,24 @@ export class ColonyService {
       const n = (st: string) => plots.filter((x) => x.status === st).length;
       return [`${p.name}: कुल ${plots.length} प्लाट — उपलब्ध ${n("AVAILABLE")}, ड्राफ्ट ${n("DRAFTED")}, बिके ${n("SOLD")}।`];
     }
-    const ref = parsePlotRef(s);
+    const ref = parsePlotRef(s, !noBlock);
     if (ref && s.length <= 30) {
       const plot = await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block: ref.block, plotNo: ref.plotNo } });
-      if (!plot) return [`${plotLabel(ref.block, ref.plotNo)} प्लाट मास्टर में नहीं है।`];
+      if (!plot) return [`${plotLabel(ref.block, ref.plotNo, p.kind)} प्लाट मास्टर में नहीं है।`];
       const st = plot.status === "AVAILABLE" ? "उपलब्ध" : plot.status === "DRAFTED" ? "बिक्री दर्ज (डीड बाकी)" : "बिक चुका";
-      return [`${p.name} ${plotLabel(plot.block, plot.plotNo)}: ${st}\n${plotBlock(plot)}\n${boundaryBlock(plot)}`];
+      return [`${p.name} ${plotLabel(plot.block, plot.plotNo, p.kind)}: ${st}\n${plotBlock(plot)}\n${boundaryBlock(plot)}`];
     }
     return [
-      `${p.name} — कंपनी मोड:\n• पूरी बिक्री: क्रेता, आधार, प्लाट, राशि, किश्तें और भागीदार वाला कागज़ (फ़ोटो / PDF) भेजें — डीड अपने आप बनेगी\n• प्लाट देखें: "E-47"\n• कुल स्थिति: "स्थिति"\n• बिक्री दर्ज (लिखकर): पहली पंक्ति "बिक्री E-47", फिर क्रेता:, पता:, मोबाइल:, राशि:, भागीदार:`,
+      `${p.name} — कंपनी मोड:\n• पूरी बिक्री: क्रेता, आधार, प्लाट, राशि, किश्तें और भागीदार वाला कागज़ (फ़ोटो / PDF) भेजें — डीड अपने आप बनेगी\n• प्लाट देखें: "${eg}"\n• कुल स्थिति: "स्थिति"\n• बिक्री दर्ज (लिखकर): पहली पंक्ति "बिक्री ${eg}", फिर क्रेता:, पता:, मोबाइल:, राशि:, भागीदार:`,
     ];
   }
+}
+
+/** A message's first line without the project's name / aliases ("बिक्री फ्लोरा 95" → "बिक्री 95"). */
+function withoutNames(text: string, p: { name: string; aliases?: string | null }): string {
+  const [first = "", ...rest] = text.split("\n");
+  const bare = ColonyService.names(p).reduce((x, n) => x.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " "), first);
+  return [bare.replace(/\s+/g, " ").trim(), ...rest].join("\n");
 }
 
 /** The project a company message names (name or an alias, spaces / case ignored). */

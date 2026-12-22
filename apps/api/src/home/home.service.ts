@@ -53,12 +53,14 @@ export class HomeService {
       { key: "tasksToday", value: tasksToday, to: "/tasks", alert: tasksToday > 0 },
     ];
     if (manage) {
+      // A colony project still being tested ("ownerOnly") is not counted for anyone but the owner.
+      const hidden = t.role === "OWNER" ? [] : await safe(this.prisma.colonyProject.findMany({ where: { organizationId: org, ownerOnly: true }, select: { id: true } }), []);
       const [leaves, present, staff, aiReview, colony, copies, low] = await Promise.all([
         safe(this.prisma.leaveRequest.count({ where: { organizationId: org, status: "PENDING" } }), 0),
         safe(this.prisma.attendanceRecord.count({ where: { organizationId: org, day: today, kind: "IN" } }), 0),
         safe(this.prisma.membership.count({ where: { organizationId: org, status: "ACTIVE", role: { not: "OWNER" } } }), 0),
         safe(this.prisma.deedTemplate.count({ where: { aiDraftStatus: "REVIEW_PENDING" } }), 0),
-        safe(this.prisma.colonySale.count({ where: { organizationId: org, status: "DRAFT" } }), 0),
+        safe(this.prisma.colonySale.count({ where: { organizationId: org, status: "DRAFT", ...(hidden.length ? { projectId: { notIn: hidden.map((x) => x.id) } } : {}) } }), 0),
         safe(this.prisma.archiveCopyRequest.count({ where: { organizationId: org, status: "REQUESTED" } }), 0),
         safe(this.prisma.draftIntake.count({ where: { organizationId: org, rating: { lte: 3 }, ratingAt: { gte: new Date(now.getTime() - 30 * 864e5) } } }), 0),
       ]);
@@ -141,8 +143,13 @@ export class HomeService {
     const plot = q.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))).match(/^([A-Za-z])\s*[-/ ]\s*(\d{1,4}[A-Za-z]?)$/);
     if (plot) {
       const plots = await this.prisma.colonyPlot.findMany({ where: { organizationId: org, block: plot[1]!.toUpperCase(), plotNo: plot[2]! }, select: { id: true, block: true, plotNo: true, status: true, projectId: true }, take: 4 });
-      const projects = plots.length ? await this.prisma.colonyProject.findMany({ where: { id: { in: plots.map((p) => p.projectId) } }, select: { id: true, name: true } }) : [];
-      for (const p of plots) hits.push({ kind: "plot", id: p.id, title: `${projects.find((x) => x.id === p.projectId)?.name ?? ""} ब्लॉक ${p.block} - प्लाट ${p.plotNo}`, subtitle: p.status, to: "/colony" });
+      const projects = plots.length
+        ? await this.prisma.colonyProject.findMany({ where: { id: { in: plots.map((p) => p.projectId) }, ...(t.role === "OWNER" ? {} : { ownerOnly: false }) }, select: { id: true, name: true } })
+        : [];
+      for (const p of plots) {
+        const project = projects.find((x) => x.id === p.projectId);
+        if (project) hits.push({ kind: "plot", id: p.id, title: `${project.name} ब्लॉक ${p.block} - प्लाट ${p.plotNo}`, subtitle: p.status, to: "/colony" });
+      }
     }
     this.log.log(`search: ${hits.length} hit(s)`);
     return hits;

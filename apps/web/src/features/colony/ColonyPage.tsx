@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import {
+  COLONY_BUYER_MARKERS,
+  COLONY_PAYMENT_MARKERS,
   type ColonyBuyer,
+  type ColonyDeedPreview,
+  type ColonyPlot,
   type ColonyProject,
   type ColonyProjectInput,
   type ColonySale,
   type ColonySaleInput,
   FLORA_CITY_DEFAULTS,
   type Instalment,
+  modesWithBank,
   type PaymentMode,
 } from "@sampada/shared";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,6 +20,7 @@ import { apiErrorMessage } from "../../lib/api";
 import { useActiveOrganization } from "../../stores/authStore";
 import { useWaT } from "../whatsapp/waI18n";
 import { formatDate } from "../whatsapp/waLabels";
+import { DeedPreviewDialog } from "./DeedPreviewDialog";
 import { useColonyActions, useColonyData, useColonyProjects } from "./useColony";
 import { SetupFromDeeds } from "./SetupFromDeeds";
 import "../whatsapp/waRequests.css";
@@ -40,6 +46,8 @@ export function ColonyPage() {
     if (!projectId && projects.data?.length) setProjectId(projects.data[0]!.id);
   }, [projects.data, projectId]);
   const project = projects.data?.find((p) => p.id === projectId) ?? null;
+  // Counts setup files taken: the Setup form then starts afresh with what the file brought.
+  const [filesTaken, setFilesTaken] = useState(0);
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newKind, setNewKind] = useState<"PLOT" | "SHOP">("PLOT");
@@ -104,11 +112,19 @@ export function ColonyPage() {
             )}
           </div>
         )}
-        {isOwner && (projects.data ?? []).length > 0 && (
+        {isOwner && projects.data && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
-            <button type="button" className="doc-btn" onClick={() => setNewOpen((v) => !v)}>
-              + {t("coNewProject")}
-            </button>
+            {projects.data.length > 0 && (
+              <button type="button" className="doc-btn" onClick={() => setNewOpen((v) => !v)}>
+                + {t("coNewProject")}
+              </button>
+            )}
+            <SetupFileButton
+              onDone={(id) => {
+                setProjectId(id);
+                setFilesTaken((n) => n + 1);
+              }}
+            />
             {newOpen && (
               <>
                 <input className="dr-action-select" style={{ flex: "1 1 240px" }} placeholder={t("coSetupName")} value={newName} onChange={(e) => setNewName(e.target.value)} />
@@ -137,6 +153,7 @@ export function ColonyPage() {
               )}
               <b>{project.name}</b>
               <span className={`status-pill ${project.live ? "good" : "warn"}`}>{project.live ? t("coLive") : t("coNotLive")}</span>
+              {project.ownerOnly && <span className="status-pill neutral">🔒 {t("coOwnerOnlyPill")}</span>}
               {(["dashboard", "sales", "plots", ...(canManage ? ["setup"] : [])] as Tab[]).map((k) => (
                 <button key={k} type="button" className={tab === k ? "btn-calc" : "doc-btn"} onClick={() => setTab(k)}>
                   {t(`coTab${k[0]!.toUpperCase()}${k.slice(1)}` as StringKey)}
@@ -144,14 +161,57 @@ export function ColonyPage() {
               ))}
             </div>
             {tab === "dashboard" && <DashboardTab project={project} isOwner={isOwner} />}
-            {tab === "sales" && <SalesTab project={project} />}
-            {tab === "plots" && <PlotsTab projectId={project.id} canManage={canManage} />}
+            {tab === "sales" && <SalesTab project={project} canManage={canManage} />}
+            {tab === "plots" && <PlotsTab project={project} canManage={canManage} />}
             {/* Keyed by project: switching project starts a fresh form and a fresh "from old deeds" panel. */}
-            {tab === "setup" && canManage && <SetupTab key={project.id} project={project} />}
+            {tab === "setup" && canManage && <SetupTab key={`${project.id}:${filesTaken}`} project={project} isOwner={isOwner} />}
           </>
         )}
       </div>
     </section>
+  );
+}
+
+/** OWNER: a whole project (master, standard text, plots) from one .json file. */
+function SetupFileButton({ onDone }: { onDone: (projectId: string) => void }) {
+  const { t } = useWaT();
+  const a = useColonyActions(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  async function take(file: File) {
+    setMsg(null);
+    let json: unknown;
+    try {
+      json = JSON.parse(await file.text());
+    } catch {
+      setMsg({ text: t("coSetupFileBad"), ok: false });
+      return;
+    }
+    try {
+      const r = await a.setupFile.mutateAsync(json);
+      onDone(r.project.id);
+      setMsg({ text: t("coSetupFileDone", { name: r.project.name, n: r.plots.added, u: r.plots.updated }), ok: true });
+    } catch (err) {
+      setMsg({ text: await apiErrorMessage(err, t("coSaveError")), ok: false });
+    }
+  }
+  return (
+    <>
+      <label className="doc-btn" style={{ display: "inline-block", cursor: a.setupFile.isPending ? "wait" : "pointer" }}>
+        ⬆ {t("coSetupFile")}
+        <input
+          type="file"
+          accept=".json,application/json"
+          style={{ display: "none" }}
+          disabled={a.setupFile.isPending}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void take(f);
+          }}
+        />
+      </label>
+      {msg && <span className={msg.ok ? "doc-sub" : "modal-error"}>{msg.text}</span>}
+    </>
   );
 }
 
@@ -201,6 +261,7 @@ function DashboardTab({ project, isOwner }: { project: ColonyProject; isOwner: b
         ) : (
           <p className="doc-sub">{t("coOwnerLive")}</p>
         )}
+        {project.ownerOnly && <p className="doc-sub">🔒 {t("coOwnerOnlyLive")}</p>}
         {error && <p className="modal-error">{error}</p>}
       </div>
     </div>
@@ -247,17 +308,20 @@ function ImportBox({ hint, onFile, busy }: { hint: string; onFile: (f: File) => 
   );
 }
 
-function PlotsTab({ projectId, canManage }: { projectId: string; canManage: boolean }) {
+/** "ब्लॉक " in the list of columns, for a colony that has blocks. */
+const blockColumn = (project: ColonyProject) => (project.hasBlocks ? "ब्लॉक, " : "");
+
+function PlotsTab({ project, canManage }: { project: ColonyProject; canManage: boolean }) {
   const { t } = useWaT();
-  const { plots } = useColonyData(projectId);
-  const a = useColonyActions(projectId);
+  const { plots } = useColonyData(project.id);
+  const a = useColonyActions(project.id);
   return (
     <div className="dr-form" style={{ overflowX: "auto" }}>
-      {canManage && <ImportBox hint={t("coImportPlotsHint")} busy={a.importPlots.isPending} onFile={(f) => a.importPlots.mutateAsync(f)} />}
+      {canManage && <ImportBox hint={t("coImportPlotsHint", { b: blockColumn(project) })} busy={a.importPlots.isPending} onFile={(f) => a.importPlots.mutateAsync(f)} />}
       <table style={{ borderCollapse: "collapse", fontSize: 13, width: "100%" }}>
         <thead>
           <tr style={{ textAlign: "left" }}>
-            <th>{t("coBlock")}</th>
+            {project.hasBlocks && <th>{t("coBlock")}</th>}
             <th>{t("coPlot")}</th>
             <th>{t("coFloor")}</th>
             <th>{t("coCorner")}</th>
@@ -273,7 +337,7 @@ function PlotsTab({ projectId, canManage }: { projectId: string; canManage: bool
         <tbody>
           {(plots.data ?? []).map((p) => (
             <tr key={p.id} style={{ borderTop: "1px solid #e5e7eb" }}>
-              <td>{p.block || "—"}</td>
+              {project.hasBlocks && <td>{p.block || "—"}</td>}
               <td>{p.plotNo}</td>
               <td>{p.floor ?? "—"}</td>
               <td>
@@ -296,11 +360,12 @@ function PlotsTab({ projectId, canManage }: { projectId: string; canManage: bool
   );
 }
 
-function SalesTab({ project }: { project: ColonyProject }) {
+function SalesTab({ project, canManage }: { project: ColonyProject; canManage: boolean }) {
   const { t, lang } = useWaT();
   const { sales } = useColonyData(project.id);
   const a = useColonyActions(project.id);
   const [editing, setEditing] = useState<ColonySale | "new" | null>(null);
+  const [preview, setPreview] = useState<ColonyDeedPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = (p: Promise<unknown>) => p.catch(async (e) => setError(await apiErrorMessage(e, t("coSaveError"))));
   return (
@@ -309,7 +374,7 @@ function SalesTab({ project }: { project: ColonyProject }) {
         <button type="button" className="btn-calc" onClick={() => setEditing("new")}>
           + {t("coNewSale")}
         </button>
-        <ImportBox hint={t("coImportSalesHint")} busy={a.importSales.isPending} onFile={(f) => a.importSales.mutateAsync(f)} />
+        <ImportBox hint={t("coImportSalesHint", { b: blockColumn(project) })} busy={a.importSales.isPending} onFile={(f) => a.importSales.mutateAsync(f)} />
       </div>
       {error && <p className="modal-error">{error}</p>}
       {sales.data && !sales.data.length && <p className="doc-sub">{t("coNoSales")}</p>}
@@ -336,6 +401,11 @@ function SalesTab({ project }: { project: ColonyProject }) {
                   <button type="button" className="doc-btn" onClick={() => setEditing(s)}>
                     {t("coEdit")}
                   </button>
+                  {canManage && (
+                    <button type="button" className={project.live ? "doc-btn" : "btn-calc"} disabled={a.preview.isPending} onClick={() => run(a.preview.mutateAsync(s.id).then(setPreview))}>
+                      {t("coPreview")}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={!project.live || s.checks.some((c) => c.level === "error") ? "doc-btn" : "btn-calc"}
@@ -361,6 +431,7 @@ function SalesTab({ project }: { project: ColonyProject }) {
         </div>
       ))}
       {editing && <SaleDialog project={project} sale={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {preview && <DeedPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }
@@ -375,17 +446,24 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
     consideration: sale?.consideration ?? 0,
     instalments: sale?.instalments?.length ? sale.instalments : [{ date: today(), amount: 0, mode: "rtgs", ref: "" }],
     buyers: sale ? sale.buyers.map((b) => ({ ...emptyBuyer(), ...b, aadhaar: "", pan: "" })) : [emptyBuyer()],
+    expenseBy: sale?.expenseBy ?? null,
+    deedDate: sale?.deedDate ?? null,
   }));
   const [error, setError] = useState<string | null>(null);
+  // Asked only where this colony's deed prints them.
+  const bankModes = modesWithBank(project.wording);
+  const asks = (marker: string) => project.template.includes(marker);
+  const plotName = (p: ColonyPlot) => (p.block ? `${t("coBlock")} ${p.block} - ${t("coPlot")} ${p.plotNo}` : `${t(project.kind === "SHOP" ? "coUnit" : "coPlot")} ${p.plotNo}`);
   const total = f.instalments.reduce((s, x) => s + (Number(x.amount) || 0), 0);
   const setBuyer = (i: number, patch: Partial<ColonyBuyer>) => setF({ ...f, buyers: f.buyers.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
   const setInst = (i: number, patch: Partial<Instalment>) => setF({ ...f, instalments: f.instalments.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const input = { ...f, instalments: f.instalments.map(({ bank, ...x }) => (bank && bankModes.includes(x.mode) ? { ...x, bank } : x)) };
     try {
-      if (sale) await a.updateSale.mutateAsync({ id: sale.id, input: f });
-      else await a.createSale.mutateAsync(f);
+      if (sale) await a.updateSale.mutateAsync({ id: sale.id, input });
+      else await a.createSale.mutateAsync(input);
       onClose();
     } catch (err) {
       setError(await apiErrorMessage(err, t("coSaveError")));
@@ -415,7 +493,7 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
                 <option value="">—</option>
                 {available.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {t("coBlock")} {p.block} - {t("coPlot")} {p.plotNo} {p.areaSqft ? `(${p.areaSqft} वर्गफुट)` : ""}
+                    {plotName(p)} {p.areaSqft ? `(${p.areaSqft} वर्गफुट)` : ""}
                   </option>
                 ))}
               </select>
@@ -484,6 +562,12 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
                   ))}
                 </select>
               </label>
+              {bankModes.includes(x.mode) && (
+                <label className="modal-field">
+                  {t("coBank")}
+                  <input value={x.bank ?? ""} maxLength={80} onChange={(e) => setInst(i, { bank: e.target.value })} />
+                </label>
+              )}
               <label className="modal-field">
                 {t("coRef")}
                 <input value={x.ref} maxLength={120} onChange={(e) => setInst(i, { ref: e.target.value })} />
@@ -503,6 +587,26 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
               {t("coInstTotal", { t: inr(total) })}
             </span>
           </div>
+          {(asks("{{EXPENSE_BY}}") || asks("{{DEED_DATE}}")) && (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {asks("{{EXPENSE_BY}}") && (
+                <label className="modal-field" style={{ flex: "1 1 200px" }}>
+                  {t("coExpenseBy")}
+                  <select value={f.expenseBy ?? ""} onChange={(e) => setF({ ...f, expenseBy: (e.target.value || null) as ColonySaleInput["expenseBy"] })}>
+                    <option value="">{t("coChoose")}</option>
+                    <option value="BUYER">{t("coExpense_BUYER")}</option>
+                    <option value="SELLER">{t("coExpense_SELLER")}</option>
+                  </select>
+                </label>
+              )}
+              {asks("{{DEED_DATE}}") && (
+                <label className="modal-field" style={{ flex: "1 1 200px" }}>
+                  {t("coDeedDate")}
+                  <input type="date" value={f.deedDate ?? ""} onChange={(e) => setF({ ...f, deedDate: e.target.value || null })} />
+                </label>
+              )}
+            </div>
+          )}
           {error && <p className="modal-error">{error}</p>}
           <button type="submit" className="btn-calc modal-submit" disabled={a.createSale.isPending || a.updateSale.isPending}>
             {t("coSave")}
@@ -520,7 +624,7 @@ function maintForm(text: string): StringKey | null {
   return null;
 }
 
-function SetupTab({ project }: { project: ColonyProject }) {
+function SetupTab({ project, isOwner }: { project: ColonyProject; isOwner: boolean }) {
   const { t } = useWaT();
   const a = useColonyActions(project.id);
   const [f, setF] = useState<ColonyProjectInput>(() => ({
@@ -539,7 +643,11 @@ function SetupTab({ project }: { project: ColonyProject }) {
     template: project.template,
     templateDeedId: project.templateDeedId,
     companyNumbers: project.companyNumbers,
+    hasBlocks: project.hasBlocks,
+    wording: project.wording,
+    ...(isOwner ? { ownerOnly: project.ownerOnly } : {}),
   }));
+  const wording = f.wording ?? project.wording;
   const [numbers, setNumbers] = useState(project.companyNumbers.map((n) => n.slice(-10)).join(", "));
   const [deedRef, setDeedRef] = useState(project.templateDeedId ?? "");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -622,6 +730,20 @@ function SetupTab({ project }: { project: ColonyProject }) {
           <input type="number" min={0} value={f.guidelineRatePerSqm ?? ""} onChange={(e) => setF({ ...f, guidelineRatePerSqm: e.target.value === "" ? null : Number(e.target.value) })} />
         </label>
       </div>
+      <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 10, fontSize: 14 }}>
+        {f.kind === "PLOT" && (
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={f.hasBlocks ?? true} onChange={(e) => setF({ ...f, hasBlocks: e.target.checked })} />
+            {t("coHasBlocks")}
+          </label>
+        )}
+        {isOwner && (
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={f.ownerOnly ?? false} onChange={(e) => setF({ ...f, ownerOnly: e.target.checked })} />
+            🔒 {t("coOwnerOnly")}
+          </label>
+        )}
+      </div>
       <div style={{ fontWeight: 700, marginTop: 12 }}>{t("coGuidelineRow")}</div>
       <p className="doc-sub" style={{ margin: "2px 0 6px" }}>{f.guidelineSno ? `#${f.guidelineSno}` : t("coGuidelineNone")}</p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -662,8 +784,23 @@ function SetupTab({ project }: { project: ColonyProject }) {
         {t("coCompanyNumbers")}
         <input value={numbers} onChange={(e) => setNumbers(e.target.value)} />
       </label>
+      <details style={{ marginTop: 12 }}>
+        <summary style={{ fontWeight: 700, cursor: "pointer" }}>{t("coWording")}</summary>
+        <p className="doc-sub">{t("coWordingHint")}</p>
+        <label className="modal-field">
+          {t("coWordingBuyer", { m: COLONY_BUYER_MARKERS.join(" ") })}
+          <textarea rows={3} value={wording.buyer} onChange={(e) => setF({ ...f, wording: { ...wording, buyer: e.target.value } })} />
+        </label>
+        {MODES.map((m) => (
+          <label key={m} className="modal-field" style={{ marginTop: 8 }}>
+            {t("coWordingPayment", { mode: t(`coMode_${m}` as StringKey), m: COLONY_PAYMENT_MARKERS.join(" ") })}
+            <input value={wording.payments[m] ?? ""} onChange={(e) => setF({ ...f, wording: { ...wording, payments: { ...wording.payments, [m]: e.target.value } } })} />
+          </label>
+        ))}
+      </details>
       <div style={{ fontWeight: 700, marginTop: 12 }}>{t("coTemplate")}</div>
       <p className="doc-sub">{t("coTemplateHint")}</p>
+      <p className="doc-sub">{t("coOwnHint")}</p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input className="dr-action-select" style={{ flex: "1 1 280px" }} placeholder={t("coFromDeed")} value={deedRef} onChange={(e) => setDeedRef(e.target.value)} />
         <button type="button" className="doc-btn" disabled={!deedRef.trim() || a.suggest.isPending} onClick={suggest}>

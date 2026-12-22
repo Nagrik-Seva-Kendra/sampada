@@ -9,6 +9,43 @@ import { z } from "zod";
 export const COLONY_MARKERS = ["{{BUYER}}", "{{PLOT}}", "{{BOUNDARY}}", "{{PAYMENT}}"] as const;
 /** Optional markers filled from the project master. */
 export const COLONY_OPTIONAL_MARKERS = ["{{PARTNER}}", "{{DEV_PERMISSION}}", "{{MAINTENANCE}}"] as const;
+/**
+ * Single values a standard text may carry instead of a whole block, so a colony
+ * whose deeds have their own wording ("9.14 मीटर वाय 15.24 मीटर …", "पूरब - …")
+ * keeps it to the letter: only the values change.
+ */
+export const COLONY_VALUE_MARKERS = [
+  "{{BUYER_LINES}}",
+  "{{PLOT_NO}}",
+  "{{BLOCK}}",
+  "{{EW_M}}",
+  "{{NS_M}}",
+  "{{EW_FT}}",
+  "{{NS_FT}}",
+  "{{SQM}}",
+  "{{SQFT}}",
+  "{{EAST}}",
+  "{{WEST}}",
+  "{{NORTH}}",
+  "{{SOUTH}}",
+  "{{AMOUNT}}",
+  "{{AMOUNT_WORDS}}",
+  "{{PAYMENT_LINES}}",
+  "{{EXPENSE_BY}}",
+  "{{DEED_DATE}}",
+] as const;
+/** The value markers that together stand for each of the four blocks. */
+export const COLONY_BLOCK_PARTS: Record<(typeof COLONY_MARKERS)[number], readonly string[]> = {
+  "{{BUYER}}": ["{{BUYER_LINES}}"],
+  "{{PLOT}}": ["{{PLOT_NO}}", "{{SQFT}}"],
+  "{{BOUNDARY}}": ["{{EAST}}", "{{WEST}}", "{{NORTH}}", "{{SOUTH}}"],
+  "{{PAYMENT}}": ["{{AMOUNT}}", "{{PAYMENT_LINES}}"],
+};
+/** A standard text in the colony's own wording (it uses value markers). */
+export const usesOwnWording = (template: string): boolean => COLONY_VALUE_MARKERS.some((m) => template.includes(m));
+/** What the colony's own buyer line / payment lines may carry. Of an Aadhaar only the last four digits ("XXXX XXXX 1234"). */
+export const COLONY_BUYER_MARKERS = ["{{TITLE}}", "{{NAME}}", "{{RELATION}}", "{{GUARDIAN}}", "{{AADHAAR}}", "{{ADDRESS}}"] as const;
+export const COLONY_PAYMENT_MARKERS = ["{{AMOUNT}}", "{{BANK}}", "{{REF}}", "{{DATE}}"] as const;
 
 export const ColonyPartner = z.object({
   key: z.string().trim().min(1).max(30),
@@ -22,6 +59,25 @@ export type ColonyPartner = z.infer<typeof ColonyPartner>;
 /** PLOT: a plotted colony (block / plot). SHOP: a commercial building (unit no. / floor), e.g. "TF-16". */
 export const ColonyProjectKind = z.enum(["PLOT", "SHOP"]);
 export type ColonyProjectKind = z.infer<typeof ColonyProjectKind>;
+
+export const PaymentMode = z.enum(["cash", "cheque", "upi", "rtgs", "dd", "loan"]);
+export type PaymentMode = z.infer<typeof PaymentMode>;
+
+/**
+ * The colony's own lines for what repeats in a deed ({{BUYER_LINES}} and
+ * {{PAYMENT_LINES}}): one buyer (may be several lines) with COLONY_BUYER_MARKERS,
+ * one payment of each mode with COLONY_PAYMENT_MARKERS. Empty = the office
+ * standard line. {{GUARDIAN}} comes with its "श्री" / "स्व. श्री".
+ */
+export const ColonyWording = z
+  .object({
+    buyer: z.string().trim().max(600).default(""),
+    payments: z.record(PaymentMode, z.string().trim().max(300)).default({}),
+  })
+  .strict();
+export type ColonyWording = z.infer<typeof ColonyWording>;
+/** The payment modes whose line prints the bank (the sale form asks for it). */
+export const modesWithBank = (w: ColonyWording): PaymentMode[] => PaymentMode.options.filter((m) => w.payments[m]?.includes("{{BANK}}"));
 
 export const ColonyProjectInput = z
   .object({
@@ -48,6 +104,12 @@ export const ColonyProjectInput = z
     templateDeedId: z.string().max(64).nullable(),
     /** WhatsApp numbers of the company's people (company mode); 10 digits or with 91. */
     companyNumbers: z.array(z.string().trim().max(20)).max(10),
+    // The next three: left out = unchanged (a new project: has blocks, seen by all staff, standard lines).
+    /** false: plots are numbered without a block ("प्लाट 95"). */
+    hasBlocks: z.boolean().optional(),
+    /** While testing: only the owner sees the project. Only the owner changes it. */
+    ownerOnly: z.boolean().optional(),
+    wording: ColonyWording.optional(),
   })
   .strict();
 export type ColonyProjectInput = z.infer<typeof ColonyProjectInput>;
@@ -76,6 +138,9 @@ export const FLORA_CITY_DEFAULTS: ColonyProjectInput = {
 
 export interface ColonyProject extends ColonyProjectInput {
   id: string;
+  hasBlocks: boolean;
+  ownerOnly: boolean;
+  wording: ColonyWording;
   live: boolean;
   /** What is still missing before it may go live (Hindi). */
   readiness: string[];
@@ -110,14 +175,13 @@ export interface ColonyImportResult {
   errors: { row: number; reason: string }[];
 }
 
-export const PaymentMode = z.enum(["cash", "cheque", "upi", "rtgs", "dd", "loan"]);
-export type PaymentMode = z.infer<typeof PaymentMode>;
-
 export const Instalment = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount: z.number().int().min(1).max(1_000_000_000),
   mode: PaymentMode,
   ref: z.string().trim().max(120).default(""),
+  /** The bank of the payment, for colonies whose payment lines print it ({{BANK}}). */
+  bank: z.string().trim().max(80).optional(),
 });
 export type Instalment = z.infer<typeof Instalment>;
 
@@ -135,6 +199,10 @@ export const ColonyBuyer = z.object({
 });
 export type ColonyBuyer = z.infer<typeof ColonyBuyer>;
 
+/** Who pays the registration expenses ({{EXPENSE_BY}}). */
+export const ColonyExpenseBy = z.enum(["BUYER", "SELLER"]);
+export type ColonyExpenseBy = z.infer<typeof ColonyExpenseBy>;
+
 export const ColonySaleInput = z
   .object({
     plotId: z.string().min(1).max(64),
@@ -142,6 +210,15 @@ export const ColonySaleInput = z
     buyers: z.array(ColonyBuyer).min(1).max(4),
     consideration: z.number().int().min(1).max(1_000_000_000),
     instalments: z.array(Instalment).min(1).max(20),
+    // Both: left out = unchanged; null = not said yet, a blank ("____") in the deed.
+    /** {{EXPENSE_BY}} */
+    expenseBy: ColonyExpenseBy.nullable().optional(),
+    /** {{DEED_DATE}} */
+    deedDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
   })
   .strict();
 export type ColonySaleInput = z.infer<typeof ColonySaleInput>;
@@ -159,7 +236,8 @@ export interface ColonyCheck {
     | "notLive"
     | "partner"
     | "boundarySelf"
-    | "duplicateClause";
+    | "duplicateClause"
+    | "deedBlanks";
   message: string;
 }
 
@@ -172,6 +250,8 @@ export interface ColonySale {
   buyers: (Omit<ColonyBuyer, "aadhaar" | "pan"> & { aadhaarMasked: string | null; panMasked: string | null })[];
   consideration: number;
   instalments: Instalment[];
+  expenseBy: ColonyExpenseBy | null;
+  deedDate: string | null;
   /** whatsapp | web | excel */
   source: string;
   status: "DRAFT" | "DEED_CREATED" | "CANCELLED";
@@ -180,6 +260,24 @@ export interface ColonySale {
   title: string;
   checks: ColonyCheck[];
   createdAt: string;
+}
+
+/** The deed text of a sale without saving a deed (to test a project before it goes live). Aadhaar / PAN masked. */
+export interface ColonyDeedPreview {
+  title: string;
+  content: string;
+  /** What is still blank ("____") in the text (Hindi). */
+  blanks: string[];
+  /** Guideline value and duty from the office calculator; null without a guideline row / area. */
+  duty: {
+    guideline: number;
+    how: string;
+    stampDuty: number;
+    registration: number;
+    total: number;
+    /** Every buyer is a woman: registration 1%. */
+    allWomen: boolean;
+  } | null;
 }
 
 export interface ColonyDashboard {
@@ -264,3 +362,26 @@ export const ColonySoldPlotsInput = z
   })
   .strict();
 export type ColonySoldPlotsInput = z.infer<typeof ColonySoldPlotsInput>;
+
+// ---------- a project's setup as one file ----------
+export const ColonySetupPlot = ColonySoldPlotsInput.shape.plots.element.extend({
+  status: z.enum(["AVAILABLE", "SOLD"]).default("AVAILABLE"),
+});
+export type ColonySetupPlot = z.infer<typeof ColonySetupPlot>;
+/**
+ * A whole project setup in one JSON file (owner only): the project master with
+ * its standard text, and the plots. The same file again updates the project
+ * while it is not live; it can mark a free plot sold, never free a sold one.
+ */
+export const ColonySetupFile = z
+  .object({
+    colonySetup: z.literal(1),
+    project: ColonyProjectInput,
+    plots: z.array(ColonySetupPlot).max(2000).default([]),
+  })
+  .strict();
+export type ColonySetupFile = z.infer<typeof ColonySetupFile>;
+export interface ColonySetupResult {
+  project: ColonyProject;
+  plots: ColonyImportResult;
+}

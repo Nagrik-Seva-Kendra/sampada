@@ -1073,6 +1073,12 @@ model ColonyProject {
   templateDeedId     String?
   /// WhatsApp numbers of the company's people (company mode).
   companyNumbers     Json     @default("[]")
+  /// false: plots are numbered without a block ("प्लाट 95")
+  hasBlocks          Boolean  @default(true)
+  /// Seen and used by the owner only (while testing)
+  ownerOnly          Boolean  @default(false)
+  /// The colony's own buyer / payment lines (ColonyWording); {} = the office lines
+  wording            Json     @default("{}")
   /// Set by the owner only.
   live               Boolean  @default(false)
   createdAt          DateTime @default(now())
@@ -1118,6 +1124,10 @@ model ColonySale {
   buyers         Json
   consideration  Int
   instalments    Json
+  /// BUYER | SELLER pays the registration expenses; null = not said
+  expenseBy      String?
+  /// Date on the deed (YYYY-MM-DD); null = a blank for staff
+  deedDate       String?
   /// web | excel | whatsapp
   source         String   @default("web")
   /// DRAFT | DEED_CREATED | CANCELLED

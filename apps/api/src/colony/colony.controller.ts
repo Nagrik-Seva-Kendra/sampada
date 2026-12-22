@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Request } from "express";
-import { ColonyProjectInput, ColonySaleInput, ColonySoldPlotsInput } from "@sampada/shared";
+import { ColonyProjectInput, ColonySaleInput, ColonySetupFile, ColonySoldPlotsInput } from "@sampada/shared";
 import { z } from "zod";
 import { JwtStaffGuard, type StaffUser } from "../auth/jwt-staff.guard.js";
 import { ColonyService } from "./colony.service.js";
@@ -27,6 +27,12 @@ export class ColonyController {
   @Post("projects")
   create(@Body() body: unknown) {
     return this.service.create(ColonyProjectInput.parse(body));
+  }
+
+  /** OWNER: a whole project (master, standard text, plots) from one setup file. */
+  @Post("setup-file")
+  setupFile(@Body() body: unknown) {
+    return this.service.importSetup(ColonySetupFile.parse(body));
   }
 
   @Put("projects/:id")
@@ -106,6 +112,12 @@ export class ColonyController {
   @Post("projects/:id/sales/:saleId/cancel")
   cancel(@Param("id") id: string, @Param("saleId") saleId: string) {
     return this.service.cancelSale(id, saleId);
+  }
+
+  /** OWNER/ADMIN: the deed text without saving a deed (testing; Aadhaar / PAN masked). */
+  @Get("projects/:id/sales/:saleId/preview")
+  preview(@Param("id") id: string, @Param("saleId") saleId: string) {
+    return this.service.previewDeed(id, saleId);
   }
 
   @Post("projects/:id/sales/:saleId/deed")

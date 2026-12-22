@@ -1,5 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColonyDashboard, ColonyImportResult, ColonyPlot, ColonyProject, ColonyProjectInput, ColonySale, ColonySaleInput, ColonyGuidelineRow, ColonySetupSuggestion, ColonySoldPlotsInput } from "@sampada/shared";
+import type {
+  ColonyDashboard,
+  ColonyDeedPreview,
+  ColonyGuidelineRow,
+  ColonyImportResult,
+  ColonyPlot,
+  ColonyProject,
+  ColonyProjectInput,
+  ColonySale,
+  ColonySaleInput,
+  ColonySetupResult,
+  ColonySetupSuggestion,
+  ColonySoldPlotsInput,
+} from "@sampada/shared";
 import { api } from "../../lib/api";
 import { authHeaders, useAuthStore } from "../../stores/authStore";
 
@@ -10,7 +23,9 @@ export function useColonyProjects() {
   return useQuery({
     queryKey: ["colony", "projects"],
     enabled: !!token,
-    queryFn: () => api.get("colony/projects", { headers: authHeaders(token) }).json<ColonyProject[]>(),
+    // Web and API are deployed apart: from an API one version behind, the newer fields get their defaults.
+    queryFn: async () =>
+      (await api.get("colony/projects", { headers: authHeaders(token) }).json<ColonyProject[]>()).map((p) => ({ ...p, hasBlocks: p.hasBlocks ?? true, wording: p.wording ?? { buyer: "", payments: {} } })),
   });
 }
 
@@ -38,6 +53,7 @@ export function useColonyActions(projectId: string | null) {
   return {
     create: useMutation<ColonyProject, Error, ColonyProjectInput>({ mutationFn: (json) => api.post("colony/projects", { ...h, json }).json(), onSuccess }),
     save: useMutation<ColonyProject, Error, ColonyProjectInput>({ mutationFn: (json) => api.put(`colony/projects/${projectId}`, { ...h, json }).json(), onSuccess }),
+    setupFile: useMutation<ColonySetupResult, Error, unknown>({ mutationFn: (json) => api.post("colony/setup-file", { ...h, json }).json(), onSuccess }),
     live: useMutation<ColonyProject, Error, boolean>({ mutationFn: (live) => api.put(`colony/projects/${projectId}/live`, { ...h, json: { live } }).json(), onSuccess }),
     suggest: useMutation<{ template: string; found: string[]; missing: string[] }, Error, string>({
       mutationFn: (deedId) => api.get(`colony/template-suggest/${deedId}`, h).json(),
@@ -64,6 +80,7 @@ export function useColonyActions(projectId: string | null) {
       onSuccess,
     }),
     cancelSale: useMutation<ColonySale, Error, string>({ mutationFn: (id) => api.post(`colony/projects/${projectId}/sales/${id}/cancel`, h).json(), onSuccess }),
+    preview: useMutation<ColonyDeedPreview, Error, string>({ mutationFn: (id) => api.get(`colony/projects/${projectId}/sales/${id}/preview`, h).json() }),
     deed: useMutation<ColonySale, Error, string>({ mutationFn: (id) => api.post(`colony/projects/${projectId}/sales/${id}/deed`, h).json(), onSuccess }),
   };
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ColonyGuidelineRow, ColonyProjectInput, ColonySetupSuggestion, ColonySource } from "@sampada/shared";
+import { type ColonyGuidelineRow, type ColonyProjectInput, type ColonySetupSuggestion, type ColonySource, usesOwnWording } from "@sampada/shared";
 import { apiErrorMessage } from "../../lib/api";
 import { useWaT } from "../whatsapp/waI18n";
 import { useColonyActions } from "./useColony";
@@ -60,7 +60,8 @@ export function SetupFromDeeds({ projectId, f, setF }: { projectId: string; f: C
     ...(x.partners.length ? { partners: x.partners.slice(0, 6).map(({ from: _f, ...p }) => p) } : {}),
     ...(x.devPermissions.length ? { devPermissions: [x.devPermissions[0]?.value ?? "", x.devPermissions[1]?.value ?? ""] } : {}),
     ...(x.maintenanceClauses.length ? { maintenanceClauses: [x.maintenanceClauses[0]?.value ?? "", x.maintenanceClauses[1]?.value ?? ""] } : {}),
-    ...(x.template ? { template: x.template.value, templateDeedId: x.template.from[0]?.deedId ?? null } : {}),
+    // A standard text in the colony's own wording is never replaced by "apply all" (its own button still does).
+    ...(x.template && !usesOwnWording(f.template) ? { template: x.template.value, templateDeedId: x.template.from[0]?.deedId ?? null } : {}),
     ...(x.guideline[0] ? { guidelineSno: x.guideline[0].sno } : {}),
   });
 

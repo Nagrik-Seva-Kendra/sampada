@@ -1,13 +1,14 @@
 import {
+  type ColonyDeedPreview,
   type ColonyGuidelineRow,
   type ColonyPartner,
   type ColonyProjectKind,
   type ColonySetupSuggestion,
   type ColonySource,
   type ColonySourced,
-  COLONY_MARKERS,
 } from "@sampada/shared";
-import { flatValue, GUIDELINE_DATA, type GuidelineEntry, plotAreaToSqm, plotValue } from "../whatsapp/guideline/calculator.js";
+import { flatValue, GUIDELINE_DATA, type GuidelineEntry, plotAreaToSqm, plotValue, rupees, stampDuty } from "../whatsapp/guideline/calculator.js";
+import { metresToFeet, missingMarkers, sqmToSqft } from "./colony-rules.js";
 
 /**
  * Pure rules for "Setup from the old deeds": what an old sale deed of a colony /
@@ -41,7 +42,9 @@ const SELLER_HEAD = /^\s*(विक्रेता|विक्रयकर्�
 const BUYER_HEAD = /^\s*(क्रेता|क्रयकर्ता)\s*(पक्ष|गण)?/;
 const DEV_RE = /(अनुमति|स्वीकृति|अनुज्ञा|अनुज्ञप्ति|परमिशन|permission|नगर तथा ग्राम निवेश|टी\.?\s*एन\.?\s*सी\.?\s*पी|T\s*&\s*C\s*P|रेरा|RERA|कॉलोनी\s*सेल|विकास\s*अनुमति)/i;
 const DEV_REF_RE = /(क्रमांक|क्र\.|नं\.|No\.?|दिनांक)/i;
-const MAINT_RE = /(रखरखाव|रख-रखाव|रख रखाव|मेंटेनेंस|मेन्टेनेन्स|मेंटेनेन्स|अनुरक्षण|maintenance)/i;
+/** "मेंटेनेंस" in every spelling the deeds use (मेन्टेनेन्स, मेंटीनेंस, मेन्टीनेंस …). */
+const MAINT_WORD = "मे(?:ं|न्)ट[ेी]ने(?:ं|न्)स";
+export const MAINT_RE = new RegExp(`(रख-?\\s*रखाव|${MAINT_WORD}|अनुरक्षण|maintenance)`, "i");
 const PLOT_LINE = /^\s*(कुल\s*(?:क्षेत्रफल|एरिया)|ब्लॉक|ब्लाक|block\b|प्ला(ट|ॅट)\s*(क्रमांक|नं|नंबर|क्र)|क्षेत्रफल|रकबा|(दुकान|शॉप|shop|यूनिट|इकाई)\s*(क्रमांक|नं|नंबर|no)?|(भूतल|प्रथम|द्वितीय|तृतीय|चतुर्थ|पंचम)\s*तल|तल\s*[-:]|मंजिल|मंज़िल|प्रकोष्ठ\s*\/?\s*(?:SHOP\s*)?(?:क्रमांक|नं)|फ्लोर\s*[-:]|एरिया\s*[-:])/i;
 const DIRS = "(पूर्व|पूरब|पश्चिम|पश्चिमी|उत्तर|दक्षिण)";
 const BOUNDARY_LINE = new RegExp(`^\\s*${DIRS}\\s*(में|दिशा में|दिशा)?\\s*[-:]`);
@@ -54,7 +57,7 @@ const SHOP_RE = /(दुकान|शॉप|shop|यूनिट|unit|कार�
 const FLOOR_RE = /(भूतल|ग्राउंड\s*फ्लोर|प्रथम\s*तल|द्वितीय\s*तल|तृतीय\s*तल|चतुर्थ\s*तल|पंचम\s*तल|(?:ground|first|second|third|fourth|fifth)\s*floor|लोअर\s*ग्राउंड|अपर\s*ग्राउंड)/i;
 const MASTER_DEED = /मास्टर\s*डीड|master\s*deed/i;
 
-const MAINT_SUBJECT = /(रख-?\s*रखाव|रख\s*रखाव|रखरखाव|मेन्टेनेन्स\s*राशि|मेंटेनेंस\s*राशि|प्रति\s*वर्ग\s*फुट|प्रतिवर्गफुट|सोसायटी|अनुरक्षण)/;
+const MAINT_SUBJECT = new RegExp(`(रख-?\\s*रखाव|${MAINT_WORD}\\s*राशि|प्रति\\s*वर्ग\\s*फुट|प्रतिवर्गफुट|सोसायटी|अनुरक्षण)`);
 const POSSESSION = /(रिक्त|मूर्तिमंत|कब्जा\s*(?:सौंप|दे\s*दिया|प्राप्त)|आधिपत्य)/;
 /**
  * A paragraph whose subject is maintenance (रख-रखाव / मेन्टेनेन्स राशि / प्रतिवर्गफुट /
@@ -368,8 +371,17 @@ export function colonyDeedFacts(content: string, title = ""): ColonyDeedFacts {
   const sold = soldPlotsOf(text, title);
   const bp = sold.plots[0] ?? null;
   const kind: ColonyProjectKind = shop && !/प्ला(?:ट|ॅट)\s*(?:क्रमांक|नं|नंबर|क्र)/.test(ascii) ? "SHOP" : "PLOT";
-  const dims = ascii.match(/([\d.]+)\s*(?:फुट|फीट|ft)\s*[xX×*]\s*([\d.]+)\s*(?:फुट|फीट|ft)/);
-  const area = ascii.match(/([\d.,]+)\s*(?:वर्गफुट|वर्ग फुट|वर्गफीट|वर्ग फीट|sq\.?\s*ft)/i);
+  // Sides and area in feet; else the metres written with the plot ("9.14 मीटर वाय 15.24 मीटर होकर 139.29 वर्गमीटर").
+  const feet = ascii.match(/([\d.]+)\s*(?:फुट|फीट|ft)\s*(?:[xX×*]|वाय|बाय)\s*([\d.]+)\s*(?:फुट|फीट|ft)/);
+  const plotAt = ascii.search(/प्ला(?:ट|ॅट)\s*(?:क्रमांक|नं|नंबर|क्र)/);
+  const nearPlot = plotAt < 0 ? "" : ascii.slice(plotAt, plotAt + 600);
+  const metres = feet ? null : nearPlot.match(/([\d.]+)\s*(?:मीटर|मी\.)\s*(?:[xX×*]|वाय|बाय)\s*([\d.]+)\s*(?:मीटर|मी\.)/);
+  const side = (k: 1 | 2) => {
+    const m = numOf(metres?.[k]);
+    return numOf(feet?.[k]) ?? (m ? metresToFeet(m) : null);
+  };
+  const sqft = numOf(ascii.match(/([\d.,]+)\s*(?:वर्गफुट|वर्ग फुट|वर्गफीट|वर्ग फीट|sq\.?\s*ft)/i)?.[1]);
+  const sqm = sqft ? null : numOf(nearPlot.match(/([\d.,]+)\s*(?:वर्गमीटर|वर्ग मीटर)/)?.[1]);
   const bound = (dir: string) => {
     const m = text.match(new RegExp(`^\\s*(?:${dir})\\s*(?:में|दिशा में|दिशा)?\\s*[-:]\\s*(.+)$`, "m"));
     return m ? m[1]!.replace(/[।]\s*$/, "").trim() : null;
@@ -386,9 +398,9 @@ export function colonyDeedFacts(content: string, title = ""): ColonyDeedFacts {
     plot = {
       block: kind === "SHOP" ? "" : (bp?.block ?? ""),
       plotNo: unitNo,
-      ewFt: multi ? null : numOf(dims?.[1]),
-      nsFt: multi ? null : numOf(dims?.[2]),
-      areaSqft: multi ? null : numOf(area?.[1]),
+      ewFt: multi ? null : side(1),
+      nsFt: multi ? null : side(2),
+      areaSqft: multi ? null : (sqft ?? (sqm ? sqmToSqft(sqm, side(1), side(2)) : null)),
       east: multi ? null : bound("पूर्व|पूरब"),
       west: multi ? null : bound("पश्चिम|पश्चिमी"),
       north: multi ? null : bound("उत्तर"),
@@ -638,6 +650,8 @@ export function buildSetupSuggestion(
   deeds: { id: string; title: string; content: string; date?: Date | null }[],
   names: string[],
   projectKind?: ColonyProjectKind,
+  /** false: the colony numbers its plots without a block, so a deed without one is complete. */
+  hasBlocks = true,
 ): ColonySetupSuggestion {
   const src = (d: { id: string; title: string }): ColonySource => ({ deedId: d.id, title: d.title });
   let facts = deeds.map((d) => ({ d, f: colonyDeedFacts(d.content, d.title) }));
@@ -719,7 +733,7 @@ export function buildSetupSuggestion(
   let template: ColonySetupSuggestion["template"] = null;
   for (const { d } of facts) {
     const t = markProjectTemplate(d.content, kindValue);
-    const missing = COLONY_MARKERS.filter((m) => !t.template.includes(m));
+    const missing = missingMarkers(t.template);
     if (!template || missing.length < template.missing.length) template = { value: t.template, from: [src(d)], found: t.found, missing };
     if (!missing.length) break;
   }
@@ -733,12 +747,19 @@ export function buildSetupSuggestion(
     const { d, f } = x;
     if (MASTER_DEED.test(norm(d.title))) continue;
     for (const pl of f.plots) {
-      const { blockMissing, blockFrom: _bf, written, ...plotData } = pl;
-      if (blockMissing) {
+      const { blockMissing, blockFrom, written, ...read } = pl;
+      const blockless = f.kind === "PLOT" && !hasBlocks;
+      if (blockMissing && !blockless) {
         unplaced.push({ plotNo: written ?? pl.plotNo, from: src(d), reason: f.kind === "SHOP" ? "यूनिट नंबर पढ़ा नहीं जा सका" : "ब्लॉक नहीं मिला" });
         continue;
       }
-      const k = `${pl.block}|${pl.plotNo}`;
+      // "ए-95" in a colony without blocks may be another plot than 95: for the owner to look at.
+      if (blockless && blockFrom === "plotNo") {
+        unplaced.push({ plotNo: `${pl.block}-${pl.plotNo}`, from: src(d), reason: "प्लाट नंबर ब्लॉक के साथ लिखा है" });
+        continue;
+      }
+      const plotData = blockless ? { ...read, block: "" } : read;
+      const k = `${plotData.block}|${pl.plotNo}`;
       const seen = byKey.get(k);
       const me = { title: d.title, date: dateOf(x) };
       if (seen) {
@@ -752,8 +773,8 @@ export function buildSetupSuggestion(
   }
   if (unplaced.length) {
     warnings.push(
-      kindValue === "SHOP"
-        ? `${unplaced.length} यूनिट का नंबर डीड से पढ़ा नहीं जा सका — "हाथ से भरें" सूची में देखें (ये आयात नहीं होंगे)।`
+      kindValue === "SHOP" || !hasBlocks
+        ? `${unplaced.length} ${kindValue === "SHOP" ? "यूनिट" : "प्लाट"} का नंबर डीड से पढ़ा नहीं जा सका — "हाथ से भरें" सूची में देखें (ये आयात नहीं होंगे)।`
         : `${unplaced.length} प्लाट का ब्लॉक डीड से पता नहीं चला — "ब्लॉक नहीं मिला" सूची में देखें और हाथ से भरें (ये आयात नहीं होंगे)।`,
     );
   }
@@ -809,13 +830,13 @@ const SQM_PER_SQFT_CALC = 0.092903;
  * The guideline value of a plot / unit from the office calculator: plot →
  * plotValue (residential, corner +10% the calculator way); SHOP unit →
  * flatValue (multi-storey commercial). Falls back to rate × area only when no
- * guideline row is chosen.
+ * guideline row is chosen. `raw` is the value before rounding (for the duty).
  */
 export function colonyGuideline(
   project: { kind: string; guidelineSno: number | null; guidelineRatePerSqm: number | null },
   plot: { areaSqft: number | null; ewFt: number | null; nsFt: number | null; corner: boolean },
   data: GuidelineEntry[] = GUIDELINE_DATA,
-): { value: number; rate: number; how: string } | null {
+): { value: number; raw: number; rate: number; how: string } | null {
   const sqft = plot.areaSqft ?? (plot.ewFt && plot.nsFt ? plot.ewFt * plot.nsFt : null);
   if (!sqft) return null;
   const sqm = plotAreaToSqm(sqft, "sqft");
@@ -823,14 +844,35 @@ export function colonyGuideline(
   if (entry) {
     if (project.kind === "SHOP") {
       const r = flatValue({ entry, areaSqm: sqm, commercial: true });
-      if (r.rate > 0) return { value: Math.round(r.value), rate: r.rate, how: `गाइडलाइन क्र. ${entry.sno} (बहुमंजिला व्यावसायिक) ₹${r.rate}/वर्गमीटर` };
+      if (r.rate > 0) return { value: Math.round(r.value), raw: r.value, rate: r.rate, how: `गाइडलाइन क्र. ${entry.sno} (बहुमंजिला व्यावसायिक) ₹${r.rate}/वर्गमीटर` };
     }
     const r = plotValue({ entry, areaSqm: sqm, use: "res", corner: plot.corner });
-    return { value: Math.round(r.value), rate: r.rate, how: `गाइडलाइन क्र. ${entry.sno} ₹${r.baseRate}/वर्गमीटर${plot.corner ? " + कॉर्नर 10%" : ""}` };
+    return { value: Math.round(r.value), raw: r.value, rate: r.rate, how: `गाइडलाइन क्र. ${entry.sno} ₹${r.baseRate}/वर्गमीटर${plot.corner ? " + कॉर्नर 10%" : ""}` };
   }
   if (project.guidelineRatePerSqm) {
     const rate = project.guidelineRatePerSqm * (plot.corner ? 1.1 : 1);
-    return { value: Math.round(sqft * SQM_PER_SQFT_CALC * rate), rate, how: `₹${project.guidelineRatePerSqm}/वर्गमीटर${plot.corner ? " + कॉर्नर 10%" : ""}` };
+    const raw = sqft * SQM_PER_SQFT_CALC * rate;
+    return { value: Math.round(raw), raw, rate, how: `₹${project.guidelineRatePerSqm}/वर्गमीटर${plot.corner ? " + कॉर्नर 10%" : ""}` };
   }
   return null;
+}
+
+/**
+ * Stamp duty and registration fee of a sale by the office calculator (fee 1%
+ * when every buyer is a woman). null without a guideline row: the row says
+ * whether the place is municipal.
+ */
+export function colonyDuty(
+  project: { kind: string; guidelineSno: number | null; guidelineRatePerSqm: number | null },
+  plot: { areaSqft: number | null; ewFt: number | null; nsFt: number | null; corner: boolean },
+  consideration: number,
+  buyers: { relation: string }[],
+  data: GuidelineEntry[] = GUIDELINE_DATA,
+): ColonyDeedPreview["duty"] {
+  const g = colonyGuideline(project, plot, data);
+  const entry = project.guidelineSno ? data.find((e) => e.sno === project.guidelineSno) : undefined;
+  if (!g || !entry) return null;
+  const allWomen = buyers.length > 0 && buyers.every((b) => b.relation === "पत्नी" || b.relation === "पुत्री");
+  const st = stampDuty(g.raw, entry, consideration)[allWomen ? "female" : "male"];
+  return { guideline: rupees(g.raw), how: g.how, stampDuty: st.stampDuty, registration: st.registration, total: st.total, allWomen };
 }
