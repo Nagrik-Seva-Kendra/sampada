@@ -117,6 +117,11 @@ describe("colony rules", () => {
       partner: "महेश",
     });
     expect(parseCompanySale("नमस्ते")).toBeNull();
+    // "श्री" is dropped only as a word of its own.
+    const who = (line: string) => parseCompanySale(`बिक्री E-47\nक्रेता: ${line}`)!.buyer;
+    expect(who("श्री श्रीकांत वर्मा पुत्र श्री श्रीराम वर्मा")).toEqual({ name: "श्रीकांत वर्मा", relation: "पुत्र", guardian: "श्रीराम वर्मा" });
+    expect(who("श्रीमती रानी पत्नी स्व. मोहन")).toEqual({ name: "रानी", relation: "पत्नी", guardian: "मोहन" });
+    expect(who("रानी पत्नी स्व. श्री मोहन")).toEqual({ name: "रानी", relation: "पत्नी", guardian: "मोहन" });
   });
 });
 

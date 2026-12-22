@@ -29,10 +29,20 @@ describe("office party text (docs/nsk-deed-drafting-pattern.md)", () => {
   it("strips honorifics and reads the relation menu", () => {
     expect(stripHonorific("श्रीमती सीता देवी")).toBe("सीता देवी");
     expect(stripHonorific("स्व. श्री रमेश")).toBe("रमेश");
+    for (const [typed, name] of [["श्री.रमेश", "रमेश"], ["श्री मती सीता", "सीता"], ["कु.रानी", "रानी"], ["डॉ. अनिल", "अनिल"], ["Mr. Ram", "Ram"], ["Mrs Sharma", "Sharma"], ["Smt.Sita", "Sita"]] as const) {
+      expect(stripHonorific(typed)).toBe(name);
+    }
     expect(parseRelation("1")).toBe("पुत्र");
     expect(parseRelation("३")).toBe("पत्नी");
     expect(parseRelation("बेटी")).toBe("पुत्री");
     expect(parseRelation("हाँ")).toBeNull();
+  });
+
+  it("names that begin like an honorific are never cut", () => {
+    for (const n of ["श्रीकांत वर्मा", "श्रीराम शर्मा", "श्रीकृष्ण", "श्रीनिवास राव", "सुश्रीता", "डॉली शर्मा", "स्वरूप सिंह", "Shrikant Verma", "Mridul Gupta", "Msafiri"]) expect(stripHonorific(n)).toBe(n);
+    expect(stripHonorific("श्री श्रीकांत वर्मा")).toBe("श्रीकांत वर्मा");
+    expect(splitNameRelation("श्रीकांत वर्मा पुत्र स्व. श्री श्रीराम वर्मा")).toEqual({ name: "श्रीकांत वर्मा", relation: "पुत्र", guardian: "श्रीराम वर्मा" });
+    expect(formatParty({ name: "श्रीकांत वर्मा", relation: "पुत्र", guardian: "श्रीराम वर्मा", aadhaar: "XXXX1234" })).toBe("श्री श्रीकांत वर्मा पुत्र श्री श्रीराम वर्मा (आधार नं. XXXX XXXX 1234)");
   });
 
   it("formats a party exactly like the office", () => {

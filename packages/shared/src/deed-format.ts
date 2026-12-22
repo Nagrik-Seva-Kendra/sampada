@@ -60,7 +60,11 @@ export interface PartyText {
 
 export const BLANK = "____";
 
-const HONORIFIC_RE = /^\s*(स्व\.?\s*)?(श्री\s*मती|श्रीमती|श्रीमति|श्री|सुश्री|कुमारी|कु\.|डॉ\.?|डाॅ\.?|shri|smt\.?|mr\.?|mrs\.?|ms\.?)\s*/i;
+/**
+ * A leading honorific, only as a word of its own ("श्री राम", "Mr. Ram"): names
+ * that merely begin like one stay whole ("श्रीकांत", "श्रीराम", "डॉली", "Mridul").
+ */
+const HONORIFIC_RE = /^\s*(स्व\.?\s*)?(?:श्री\s*मत[ीि]\s*|कु\.\s*|(?:श्री|सुश्री|कुमारी|डॉ|डाॅ|shri|smt|mrs|mr|ms)(?:\.\s*|\s+|$))/i;
 /** "X पुत्र श्री Y", "X पत्नी स्व. श्री Y", "X S/o Y", "X w/o Y" ... */
 const RELATION_RE =
   /^(.*?)\s+(पुत्र|पुत्री|पत्नी|s\/o|d\/o|w\/o|son of|daughter of|wife of)\s+(.+)$/i;

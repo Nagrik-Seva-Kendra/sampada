@@ -17,6 +17,7 @@ import {
   missingSampadaFields,
   numberToHindiRupees,
   numberToHindiWords,
+  stripHonorific,
 } from "@sampada/shared";
 
 /**
@@ -189,12 +190,9 @@ export function plotMeasures(p: { ewFt: number | null; nsFt: number | null; area
   };
 }
 
-/** A typed "श्री " / "श्रीमती " is dropped only as a word of its own ("श्रीकांत" stays whole). */
-const SHRI = /^\s*(?:श्रीमती|श्रीमति|सुश्री|श्री|कुमारी|कु\.|smt\.?|shri|mrs\.?|mr\.?|ms\.?)(?:\s+|(?<=\.))/i;
 const LATE = /^\s*(?:स्व\.\s*|स्व\s+|स्वर्गीय\s+|late\.?\s+)/i;
-const bare = (name: string) => name.replace(SHRI, "").trim();
 /** "मोहन लाल" → "श्री मोहन लाल"; "स्व. श्री मोहन लाल" keeps its "स्व."; empty stays empty. */
-const withShri = (name: string) => (name.trim() ? `${LATE.test(name) ? "स्व. " : ""}श्री ${bare(name.replace(LATE, ""))}` : "");
+const withShri = (name: string) => (name.trim() ? `${LATE.test(name) ? "स्व. " : ""}श्री ${stripHonorific(name.replace(LATE, ""))}` : "");
 
 export type DeedBuyer = Pick<ColonyBuyer, "name" | "relation" | "guardian" | "address"> & {
   /** Last four digits of the Aadhaar: all that the colony's own wording ever prints. */
@@ -242,7 +240,7 @@ export function ownWordingValues(i: {
       const who = many ? `क्रेता ${n + 1}` : "क्रेता";
       const text = line(i.wording?.buyer || OFFICE_BUYER, {
         TITLE: [honorificFor(b.relation), ""],
-        NAME: [bare(b.name), `${who} का नाम`],
+        NAME: [stripHonorific(b.name), `${who} का नाम`],
         RELATION: [b.relation, ""],
         GUARDIAN: [withShri(b.guardian), `${who} के पिता / पति का नाम`],
         AADHAAR: [b.aadhaarLast4 ? `XXXX XXXX ${b.aadhaarLast4}` : "", `${who} का आधार`],
@@ -559,13 +557,13 @@ export function parseCompanySale(text: string, hasBlocks = true): {
   if (!/^(बिक्री|बिक्रि|sale|bikri)(?=\s|$)/i.test(lines[0] ?? "")) return null;
   const field = (re: RegExp) => lines.find((l) => re.test(l))?.replace(re, "").replace(/^\s*[:：-]\s*/, "").trim() ?? "";
   const who = field(/^(क्रेता|खरीदार|buyer|kreta)/i);
-  const rel = who.match(/^(.*?)\s+(पुत्र|पुत्री|पत्नी)\s+(?:श्री|स्व\.?)?\s*(.+)$/);
+  const rel = who.match(/^(.*?)\s+(पुत्र|पुत्री|पत्नी)\s+(.+)$/);
   const amt = field(/^(राशि|प्रतिफल|amount|rashi)/i).replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
   const lakh = amt.match(/([\d.]+)\s*(लाख|lakh)/i);
   const amount = lakh ? Math.round(Number(lakh[1]) * 100_000) : Number(amt.replace(/[^\d]/g, "")) || null;
   return {
     plot: parsePlotRef(lines[0]!.replace(/^(बिक्री|बिक्रि|sale|bikri)\s*/i, ""), hasBlocks),
-    buyer: rel ? { name: rel[1]!.replace(/^(श्री|श्रीमती|सुश्री)\s*/, "").trim(), relation: rel[2] as "पुत्र", guardian: rel[3]!.trim() } : null,
+    buyer: rel ? { name: stripHonorific(rel[1]!), relation: rel[2] as "पुत्र", guardian: stripHonorific(rel[3]!.replace(/^स्व\.?\s+(?!श्री)/, "")) } : null,
     address: field(/^(पता|address|pata)/i),
     mobile: field(/^(मोबाइल|mobile|फोन)/i).replace(/\D/g, "").slice(-10),
     amount,
