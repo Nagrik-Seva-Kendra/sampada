@@ -8,6 +8,7 @@ import {
   type Instalment,
   missingSampadaFields,
   numberToHindiRupees,
+  stripHonorific,
 } from "@sampada/shared";
 
 /**
@@ -380,13 +381,13 @@ export function parseCompanySale(text: string): {
   if (!/^(बिक्री|बिक्रि|sale|bikri)(?=\s|$)/i.test(lines[0] ?? "")) return null;
   const field = (re: RegExp) => lines.find((l) => re.test(l))?.replace(re, "").replace(/^\s*[:：-]\s*/, "").trim() ?? "";
   const who = field(/^(क्रेता|खरीदार|buyer|kreta)/i);
-  const rel = who.match(/^(.*?)\s+(पुत्र|पुत्री|पत्नी)\s+(?:श्री|स्व\.?)?\s*(.+)$/);
+  const rel = who.match(/^(.*?)\s+(पुत्र|पुत्री|पत्नी)\s+(.+)$/);
   const amt = field(/^(राशि|प्रतिफल|amount|rashi)/i).replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
   const lakh = amt.match(/([\d.]+)\s*(लाख|lakh)/i);
   const amount = lakh ? Math.round(Number(lakh[1]) * 100_000) : Number(amt.replace(/[^\d]/g, "")) || null;
   return {
     plot: parsePlotRef(lines[0]!.replace(/^(बिक्री|बिक्रि|sale|bikri)\s*/i, "")),
-    buyer: rel ? { name: rel[1]!.replace(/^(श्री|श्रीमती|सुश्री)\s*/, "").trim(), relation: rel[2] as "पुत्र", guardian: rel[3]!.trim() } : null,
+    buyer: rel ? { name: stripHonorific(rel[1]!), relation: rel[2] as "पुत्र", guardian: stripHonorific(rel[3]!.replace(/^स्व\.?\s+(?!श्री)/, "")) } : null,
     address: field(/^(पता|address|pata)/i),
     mobile: field(/^(मोबाइल|mobile|फोन)/i).replace(/\D/g, "").slice(-10),
     amount,
