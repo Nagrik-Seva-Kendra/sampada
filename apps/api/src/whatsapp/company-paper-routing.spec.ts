@@ -49,6 +49,8 @@ function world() {
     isCompanyNumber: async (p: string) => p === COMPANY || (p === OWNER && mode),
     handleCompanyFile: vi.fn(async (_p: string, files: unknown[]) => ({ replies: [`✅ डीड बन गई (${files.length} पन्ने)`], ownerAlert: "📄 alert" })),
     handleCompany: vi.fn(async () => ["status"]),
+    companyNote: vi.fn(async () => null),
+    companyFinish: vi.fn(async () => null),
   };
   const owner: any = {
     isOwner: (p: string) => p === OWNER,
@@ -99,6 +101,39 @@ describe("colony sale papers on WhatsApp", () => {
     expect(w.colony.endOwnerCompanyMode).toHaveBeenCalled();
     await w.image(OWNER, 3);
     expect(w.owner.handleFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("words typed with the photos are read with them; words after them go to that sale, else to company mode", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("WA_PAPER_WAIT_MS", "15000");
+    const w = world();
+    await w.msg(COMPANY, { type: "image", image: { id: "img1", mime_type: "image/jpeg", caption: "Surya Enclave" } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const before = w.sent.length;
+    await w.text(COMPANY, "95, कुल 40 लाख");
+    expect(w.sent).toHaveLength(before);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(w.colony.handleCompanyFile).not.toHaveBeenCalled(); // the wait starts again with each message
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(w.colony.handleCompanyFile).toHaveBeenCalledWith(COMPANY, [expect.objectContaining({ mime: "image/jpeg" })], "Surya Enclave\n95, कुल 40 लाख");
+    expect(w.colony.handleCompany).not.toHaveBeenCalled();
+    w.colony.companyNote.mockResolvedValueOnce({ replies: ["📝 दर्ज"], ownerAlert: "📄 डीड बनी" });
+    await w.text(COMPANY, "खर्च क्रेता का");
+    expect(w.sent.at(-1)!.body).toBe("📝 दर्ज");
+    expect(w.outbox.alertOwners).toHaveBeenLastCalledWith("📄 डीड बनी");
+    await w.text(COMPANY, "स्थिति");
+    expect(w.sent.at(-1)!.body).toBe("status");
+  });
+
+  it("a sale that could not be saved is said, not swallowed; the photos are deleted all the same", async () => {
+    vi.stubEnv("WA_PAPER_WAIT_MS", "0");
+    const w = world();
+    w.colony.handleCompanyFile.mockRejectedValueOnce(new Error("db"));
+    await w.image(COMPANY, 1);
+    expect(w.sent.at(-1)!.body).toContain("बिक्री दर्ज नहीं हो सकी");
+    const { readdir } = await import("node:fs/promises");
+    const left = await readdir(process.env.WA_MEDIA_DIR!, { recursive: true, withFileTypes: true });
+    expect(left.filter((f) => f.isFile())).toHaveLength(0);
   });
 
   it("a company number's photo goes the same way; without company mode the owner's photo is a task", async () => {

@@ -190,13 +190,16 @@ export function plotMeasures(p: { ewFt: number | null; nsFt: number | null; area
   };
 }
 
-const LATE = /^\s*(?:स्व\.\s*|स्व\s+|स्वर्गीय\s+|late\.?\s+)/i;
+/** "स्व. …" before a name: the person is no more. */
+export const LATE = /^\s*(?:स्व\.\s*|स्व\s+|स्वर्गीय\s+|late\.?\s+)/i;
 /** "मोहन लाल" → "श्री मोहन लाल"; "स्व. श्री मोहन लाल" keeps its "स्व."; empty stays empty. */
 const withShri = (name: string) => (name.trim() ? `${LATE.test(name) ? "स्व. " : ""}श्री ${stripHonorific(name.replace(LATE, ""))}` : "");
 
 export type DeedBuyer = Pick<ColonyBuyer, "name" | "relation" | "guardian" | "address"> & {
   /** Last four digits of the Aadhaar: all that the colony's own wording ever prints. */
   aadhaarLast4: string | null;
+  /** Read from a card that says only C/O: the relation is still to be chosen. */
+  relationUnsure?: boolean;
 };
 /** Label of a blank deed date (the only blank a deed made by itself may have). */
 export const DEED_DATE_LABEL = "विलेख दिनांक";
@@ -241,7 +244,7 @@ export function ownWordingValues(i: {
       const text = line(i.wording?.buyer || OFFICE_BUYER, {
         TITLE: [honorificFor(b.relation), ""],
         NAME: [stripHonorific(b.name), `${who} का नाम`],
-        RELATION: [b.relation, ""],
+        RELATION: [b.relationUnsure ? "" : b.relation, `${who} का संबंध (पुत्र / पुत्री / पत्नी)`],
         GUARDIAN: [withShri(b.guardian), `${who} के पिता / पति का नाम`],
         AADHAAR: [b.aadhaarLast4 ? `XXXX XXXX ${b.aadhaarLast4}` : "", `${who} का आधार`],
         ADDRESS: [b.address.replace(/[।\s]+$/, "").trim(), `${who} का पता`],
@@ -280,11 +283,25 @@ export function ownWordingValues(i: {
   return { values, blanks: [...blanks] };
 }
 
+const MODE_SHORT: Record<string, string> = { cash: "नकद", cheque: "चैक", upi: "UPI", rtgs: "RTGS/NEFT", dd: "DD", loan: "बैंक ऋण" };
+/** What a sale now says, line by line, for the sender to compare with the papers (of an Aadhaar only the last four digits). */
+export function saleLines(buyers: DeedBuyer[], inst: Instalment[]): string[] {
+  const people = buyers.map((b, i) =>
+    [
+      `${buyers.length > 1 ? `क्रेता ${i + 1}` : "क्रेता"}: ${b.name ? `${honorificFor(b.relation)} ${stripHonorific(b.name)}` : BLANK}${b.guardian ? ` ${b.relationUnsure ? "C/O" : b.relation} ${withShri(b.guardian)}` : ""}`,
+      ...(b.aadhaarLast4 ? [`आधार XXXX ${b.aadhaarLast4}`] : []),
+      ...(b.address ? [`निवासी ${b.address}`] : []),
+    ].join(", "),
+  );
+  const paid = inst.map((x) => `भुगतान: ₹${inr(x.amount)} ${MODE_SHORT[x.mode] ?? x.mode}${x.ref ? ` ${x.ref}` : ""}${x.bank ? `, ${x.bank}` : ""}, ${dmy(x.date)}`);
+  return [...people, ...paid];
+}
+
 // ---------- checks ----------
 export function saleChecks(input: {
   consideration: number;
   instalments: Instalment[];
-  buyers: ColonyBuyer[];
+  buyers: (ColonyBuyer & { relationUnsure?: boolean })[];
   plot: { areaSqft: number | null; ewFt: number | null; nsFt: number | null };
   /** From the office guideline calculator (colonyGuideline). */
   guideline: { value: number; how: string } | null;
@@ -293,8 +310,14 @@ export function saleChecks(input: {
 }): ColonyCheck[] {
   const out: ColonyCheck[] = [];
   if (input.plotSold || input.otherSaleOfPlot) out.push({ level: "error", code: "doubleSale", message: "यह प्लाट पहले ही बिक चुका है / इसकी दूसरी बिक्री दर्ज है।" });
+  // A draft read from photos may still lack the very things a deed is about.
+  const lacks = [...(input.buyers.length && input.buyers.every((b) => b.name.trim().length >= 2) ? [] : ["क्रेता का नाम"]), ...(input.consideration ? [] : ["कुल राशि (प्रतिफल)"])];
+  if (lacks.length) out.push({ level: "error", code: "incomplete", message: `अभी भरना बाकी है: ${lacks.join(", ")}।` });
+  input.buyers.forEach((b, i) => {
+    if (b.relationUnsure) out.push({ level: "error", code: "relation", message: `क्रेता ${i + 1}: पुत्र / पुत्री / पत्नी चुनें (आधार पर नहीं लिखा)।` });
+  });
   const total = input.instalments.reduce((a, x) => a + x.amount, 0);
-  if (total !== input.consideration) {
+  if (input.consideration && total !== input.consideration) {
     out.push({ level: "error", code: "paymentTotal", message: `किश्तों का जोड़ ₹${inr(total)} प्रतिफल ₹${inr(input.consideration)} के बराबर नहीं है।` });
   }
   const cash = input.instalments.filter((x) => x.mode === "cash");
@@ -305,7 +328,7 @@ export function saleChecks(input: {
   if (areaSqft && ewFt && nsFt && Math.abs(ewFt * nsFt - areaSqft) / areaSqft > 0.01) {
     out.push({ level: "warning", code: "areaMismatch", message: `नाप (${ewFt} x ${nsFt} = ${r2(ewFt * nsFt)} वर्गफुट) और क्षेत्रफल (${areaSqft} वर्गफुट) मेल नहीं खाते।` });
   }
-  if (input.guideline && input.consideration < input.guideline.value) {
+  if (input.guideline && input.consideration && input.consideration < input.guideline.value) {
     out.push({
       level: "warning",
       code: "belowGuideline",

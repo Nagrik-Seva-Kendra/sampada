@@ -3,6 +3,7 @@ import {
   COLONY_BUYER_MARKERS,
   COLONY_PAYMENT_MARKERS,
   type ColonyBuyer,
+  type ColonyBuyerInput,
   type ColonyDeedPreview,
   type ColonyPlot,
   type ColonyProject,
@@ -21,6 +22,7 @@ import { useActiveOrganization } from "../../stores/authStore";
 import { useWaT } from "../whatsapp/waI18n";
 import { formatDate } from "../whatsapp/waLabels";
 import { DeedPreviewDialog } from "./DeedPreviewDialog";
+import { PhotoFill, type PhotoRead } from "./PhotoFill";
 import { useColonyActions, useColonyData, useColonyProjects } from "./useColony";
 import { SetupFromDeeds } from "./SetupFromDeeds";
 import "../whatsapp/waRequests.css";
@@ -29,7 +31,33 @@ type Tab = "dashboard" | "sales" | "plots" | "setup";
 const inr = (n: number) => n.toLocaleString("en-IN");
 const MODES: PaymentMode[] = ["rtgs", "cheque", "upi", "cash", "dd", "loan"];
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-const emptyBuyer = (): ColonyBuyer => ({ name: "", relation: "पुत्र", guardian: "", motherName: "", address: "", mobile: "", email: "", aadhaar: "", pan: "" });
+/** The sale form. A relation the card did not tell is empty until someone chooses it. */
+type FormBuyer = Omit<ColonyBuyerInput, "relation"> & { relation: ColonyBuyer["relation"] | "" };
+type SaleForm = Omit<ColonySaleInput, "buyers"> & { buyers: FormBuyer[] };
+const emptyBuyer = (): FormBuyer => ({ name: "", relation: "पुत्र", guardian: "", motherName: "", address: "", mobile: "", email: "", aadhaar: "", pan: "" });
+const emptyPayment = (): Instalment => ({ date: today(), amount: 0, mode: "rtgs", ref: "" });
+const saleForm = (project: ColonyProject, s: ColonySale | null): SaleForm => ({
+  plotId: s?.plotId ?? "",
+  partnerKey: s?.partnerKey || project.partners[0]?.key || "",
+  consideration: s?.consideration ?? 0,
+  instalments: s?.instalments?.length ? s.instalments : [emptyPayment()],
+  buyers: s?.buyers.length
+    ? s.buyers.map((b, i) => ({
+        name: b.name,
+        relation: b.relationUnsure ? "" : b.relation,
+        guardian: b.guardian,
+        motherName: b.motherName,
+        address: b.address,
+        mobile: b.mobile,
+        email: b.email,
+        aadhaar: "",
+        pan: "",
+        storedAs: i,
+      }))
+    : [emptyBuyer()],
+  expenseBy: s?.expenseBy ?? null,
+  deedDate: s?.deedDate ?? null,
+});
 
 /** Colony auto-draft: project setup (OWNER/ADMIN), plot master, sales and deeds, dashboard. */
 export function ColonyPage() {
@@ -440,47 +468,82 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
   const { t } = useWaT();
   const { plots } = useColonyData(project.id);
   const a = useColonyActions(project.id);
-  const [f, setF] = useState<ColonySaleInput>(() => ({
-    plotId: sale?.plotId ?? "",
-    partnerKey: sale?.partnerKey || project.partners[0]?.key || "",
-    consideration: sale?.consideration ?? 0,
-    instalments: sale?.instalments?.length ? sale.instalments : [{ date: today(), amount: 0, mode: "rtgs", ref: "" }],
-    buyers: sale ? sale.buyers.map((b) => ({ ...emptyBuyer(), ...b, aadhaar: "", pan: "" })) : [emptyBuyer()],
-    expenseBy: sale?.expenseBy ?? null,
-    deedDate: sale?.deedDate ?? null,
-  }));
+  // Photos read for a new sale save its draft: from then on the form changes that one.
+  const [saved, setSaved] = useState(sale);
+  const [f, setF] = useState<SaleForm>(() => saleForm(project, sale));
   const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState(0);
+  const [read, setRead] = useState<PhotoRead | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   // Asked only where this colony's deed prints them.
   const bankModes = modesWithBank(project.wording);
   const asks = (marker: string) => project.template.includes(marker);
   const plotName = (p: ColonyPlot) => (p.block ? `${t("coBlock")} ${p.block} - ${t("coPlot")} ${p.plotNo}` : `${t(project.kind === "SHOP" ? "coUnit" : "coPlot")} ${p.plotNo}`);
-  const total = f.instalments.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  const setBuyer = (i: number, patch: Partial<ColonyBuyer>) => setF({ ...f, buyers: f.buyers.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
+  const paid = (inst: Instalment[]) => inst.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  const total = paid(f.instalments);
+  const setBuyer = (i: number, patch: Partial<FormBuyer>) => setF({ ...f, buyers: f.buyers.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
   const setInst = (i: number, patch: Partial<Instalment>) => setF({ ...f, instalments: f.instalments.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const input = { ...f, instalments: f.instalments.map(({ bank, ...x }) => (bank && bankModes.includes(x.mode) ? { ...x, bank } : x)) };
+    const input: ColonySaleInput = {
+      ...f,
+      buyers: f.buyers.map((b) => ({ ...b, relation: b.relation || "पुत्र" })),
+      instalments: f.instalments.map(({ bank, ...x }) => (bank && bankModes.includes(x.mode) ? { ...x, bank } : x)),
+    };
     try {
-      if (sale) await a.updateSale.mutateAsync({ id: sale.id, input });
+      if (saved) await a.updateSale.mutateAsync({ id: saved.id, input });
       else await a.createSale.mutateAsync(input);
       onClose();
     } catch (err) {
       setError(await apiErrorMessage(err, t("coSaveError")));
     }
   }
-  const available = (plots.data ?? []).filter((p) => p.status === "AVAILABLE" || p.id === sale?.plotId);
+  /** Photos go up with the form as it stands; it comes back filled, and saved as a draft. */
+  async function fill(files: File[]) {
+    setPhotoError(null);
+    setReading(files.length);
+    try {
+      const r = await a.photos.mutateAsync({
+        plotId: f.plotId,
+        saleId: saved?.id,
+        files,
+        form: {
+          partnerKey: f.partnerKey,
+          buyers: f.buyers.map((b) => (b.relation ? { ...b, relation: b.relation } : { ...b, relation: "पुत्र" as const, relationUnsure: true })),
+          // A price that only stood in for the payments' total grows with the payments still to come.
+          consideration: f.consideration === read?.sum ? 0 : f.consideration,
+          instalments: f.instalments,
+          expenseBy: f.expenseBy ?? null,
+          deedDate: f.deedDate ?? null,
+        },
+      });
+      // Nobody told the price: the payments' total stands in for it here, and is saved only when the person saves.
+      const sum = r.sale.consideration ? 0 : paid(r.sale.instalments);
+      const next = saleForm(project, r.sale);
+      setSaved(r.sale);
+      setF(sum ? { ...next, consideration: sum } : next);
+      setRead({ notes: r.notes, missing: sum ? r.missing.filter((m) => !m.startsWith("कुल राशि")) : r.missing, sum: sum || null });
+    } catch (err) {
+      setPhotoError(await apiErrorMessage(err, t("coPhotoFailed")));
+    } finally {
+      setReading(0);
+    }
+  }
+  const available = (plots.data ?? []).filter((p) => p.status === "AVAILABLE" || p.id === saved?.plotId);
+  /** The saved person behind a row of the form: their number is shown masked, and kept when left empty. */
+  const stored = (b: FormBuyer) => (typeof b.storedAs === "number" ? saved?.buyers[b.storedAs] : undefined);
   const text = (i: number, k: keyof ColonyBuyer, label: StringKey, extra: Record<string, unknown> = {}) => (
     <label className="modal-field">
       {t(label)}
-      <input value={String(f.buyers[i]![k] ?? "")} onChange={(e) => setBuyer(i, { [k]: e.target.value } as Partial<ColonyBuyer>)} {...extra} />
+      <input value={String(f.buyers[i]![k] ?? "")} onChange={(e) => setBuyer(i, { [k]: e.target.value } as Partial<FormBuyer>)} {...extra} />
     </label>
   );
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={() => reading || onClose()}>
       <div className="modal-card modal-card--form" style={{ maxWidth: 760 }} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>{sale ? t("coEditSale", { n: sale.number }) : t("coNewSale")}</h3>
+          <h3>{saved ? t("coEditSale", { n: saved.number }) : t("coNewSale")}</h3>
           <button className="modal-close" onClick={onClose} aria-label={t("coCancel")}>
             ✕
           </button>
@@ -489,7 +552,7 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <label className="modal-field" style={{ flex: "1 1 200px" }}>
               {t("coPlot")}
-              <select required value={f.plotId} disabled={!!sale} onChange={(e) => setF({ ...f, plotId: e.target.value })}>
+              <select required value={f.plotId} disabled={!!saved || reading > 0} onChange={(e) => setF({ ...f, plotId: e.target.value })}>
                 <option value="">—</option>
                 {available.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -509,108 +572,123 @@ function SaleDialog({ project, sale, onClose }: { project: ColonyProject; sale: 
               </select>
             </label>
           </div>
-          {f.buyers.map((b, i) => (
-            <fieldset key={i} style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-              <legend style={{ fontWeight: 700 }}>{t("coBuyer", { n: i + 1 })}</legend>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
-                {text(i, "name", "coName", { required: true, minLength: 2 })}
+          <PhotoFill ready={!!f.plotId} reading={reading} read={read} error={photoError} onFiles={fill} />
+          {/* What is typed while the photos are being read would be lost: the fields wait. */}
+          <fieldset disabled={reading > 0} style={{ display: "contents" }}>
+            {f.buyers.map((b, i) => (
+              <fieldset key={i} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
+                <legend style={{ fontWeight: 700 }}>
+                  {t("coBuyer", { n: i + 1 })}{" "}
+                  {f.buyers.length > 1 && (
+                    <button type="button" className="doc-btn" aria-label={t("coRemoveBuyer", { n: i + 1 })} title={t("coRemoveBuyer", { n: i + 1 })} onClick={() => setF({ ...f, buyers: f.buyers.filter((_, j) => j !== i) })}>
+                      ✕
+                    </button>
+                  )}
+                </legend>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
+                  {text(i, "name", "coName", { required: true, minLength: 2 })}
+                  <label className="modal-field">
+                    {t("coRelation")}
+                    <select required value={b.relation} onChange={(e) => setBuyer(i, { relation: e.target.value as FormBuyer["relation"] })}>
+                      {!b.relation && <option value="">{t("coChoose")}</option>}
+                      {(["पुत्र", "पुत्री", "पत्नी"] as const).map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {text(i, "guardian", "coGuardian")}
+                  {text(i, "motherName", "coMother")}
+                  {text(i, "address", "coAddress")}
+                  {text(i, "mobile", "coMobile", { inputMode: "tel" })}
+                  {text(i, "email", "coEmail", { type: "email" })}
+                  {text(i, "aadhaar", "coAadhaar", { inputMode: "numeric", autoComplete: "off", placeholder: stored(b)?.aadhaarMasked ? t("coAadhaarKeep", { m: stored(b)!.aadhaarMasked! }) : "" })}
+                  {text(i, "pan", "coPan", { autoComplete: "off", placeholder: stored(b)?.panMasked ?? "" })}
+                </div>
+              </fieldset>
+            ))}
+            {f.buyers.length < 4 && (
+              <button type="button" className="doc-btn" onClick={() => setF({ ...f, buyers: [...f.buyers, { ...emptyBuyer(), storedAs: null }] })}>
+                {t("coAddBuyer")}
+              </button>
+            )}
+            <label className="modal-field">
+              {t("coConsideration")}
+              <input type="number" min={1} required value={f.consideration || ""} onChange={(e) => setF({ ...f, consideration: Math.round(Number(e.target.value) || 0) })} />
+            </label>
+            <div style={{ fontWeight: 700 }}>{t("coInstalments")}</div>
+            {f.instalments.map((x, i) => (
+              <div key={i} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "end" }}>
                 <label className="modal-field">
-                  {t("coRelation")}
-                  <select value={b.relation} onChange={(e) => setBuyer(i, { relation: e.target.value as ColonyBuyer["relation"] })}>
-                    {(["पुत्र", "पुत्री", "पत्नी"] as const).map((r) => (
-                      <option key={r}>{r}</option>
+                  {t("coDate")}
+                  <input type="date" required value={x.date} onChange={(e) => setInst(i, { date: e.target.value })} />
+                </label>
+                <label className="modal-field">
+                  {t("coAmount")}
+                  <input type="number" min={1} required value={x.amount || ""} onChange={(e) => setInst(i, { amount: Math.round(Number(e.target.value) || 0) })} />
+                </label>
+                <label className="modal-field">
+                  {t("coMode")}
+                  <select value={x.mode} onChange={(e) => setInst(i, { mode: e.target.value as PaymentMode })}>
+                    {MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {t(`coMode_${m}` as StringKey)}
+                      </option>
                     ))}
                   </select>
                 </label>
-                {text(i, "guardian", "coGuardian")}
-                {text(i, "motherName", "coMother")}
-                {text(i, "address", "coAddress")}
-                {text(i, "mobile", "coMobile", { inputMode: "tel" })}
-                {text(i, "email", "coEmail", { type: "email" })}
-                {text(i, "aadhaar", "coAadhaar", { inputMode: "numeric", autoComplete: "off", placeholder: sale?.buyers[i]?.aadhaarMasked ? t("coAadhaarKeep", { m: sale.buyers[i]!.aadhaarMasked! }) : "" })}
-                {text(i, "pan", "coPan", { autoComplete: "off", placeholder: sale?.buyers[i]?.panMasked ?? "" })}
-              </div>
-            </fieldset>
-          ))}
-          {f.buyers.length < 4 && (
-            <button type="button" className="doc-btn" onClick={() => setF({ ...f, buyers: [...f.buyers, emptyBuyer()] })}>
-              {t("coAddBuyer")}
-            </button>
-          )}
-          <label className="modal-field">
-            {t("coConsideration")}
-            <input type="number" min={1} required value={f.consideration || ""} onChange={(e) => setF({ ...f, consideration: Math.round(Number(e.target.value) || 0) })} />
-          </label>
-          <div style={{ fontWeight: 700 }}>{t("coInstalments")}</div>
-          {f.instalments.map((x, i) => (
-            <div key={i} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "end" }}>
-              <label className="modal-field">
-                {t("coDate")}
-                <input type="date" required value={x.date} onChange={(e) => setInst(i, { date: e.target.value })} />
-              </label>
-              <label className="modal-field">
-                {t("coAmount")}
-                <input type="number" min={1} required value={x.amount || ""} onChange={(e) => setInst(i, { amount: Math.round(Number(e.target.value) || 0) })} />
-              </label>
-              <label className="modal-field">
-                {t("coMode")}
-                <select value={x.mode} onChange={(e) => setInst(i, { mode: e.target.value as PaymentMode })}>
-                  {MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {t(`coMode_${m}` as StringKey)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {bankModes.includes(x.mode) && (
+                {bankModes.includes(x.mode) && (
+                  <label className="modal-field">
+                    {t("coBank")}
+                    <input value={x.bank ?? ""} maxLength={80} onChange={(e) => setInst(i, { bank: e.target.value })} />
+                  </label>
+                )}
                 <label className="modal-field">
-                  {t("coBank")}
-                  <input value={x.bank ?? ""} maxLength={80} onChange={(e) => setInst(i, { bank: e.target.value })} />
+                  {t("coRef")}
+                  <input value={x.ref} maxLength={120} onChange={(e) => setInst(i, { ref: e.target.value })} />
                 </label>
-              )}
-              <label className="modal-field">
-                {t("coRef")}
-                <input value={x.ref} maxLength={120} onChange={(e) => setInst(i, { ref: e.target.value })} />
-              </label>
-              {f.instalments.length > 1 && (
-                <button type="button" className="doc-btn" onClick={() => setF({ ...f, instalments: f.instalments.filter((_, j) => j !== i) })}>
-                  ✕
-                </button>
-              )}
+                {f.instalments.length > 1 && (
+                  <button type="button" className="doc-btn" onClick={() => setF({ ...f, instalments: f.instalments.filter((_, j) => j !== i) })}>
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <button type="button" className="doc-btn" onClick={() => setF({ ...f, instalments: [...f.instalments, emptyPayment()] })}>
+                {t("coAddInstalment")}
+              </button>
+              <span className={total === f.consideration ? "doc-sub" : "modal-error"} style={{ marginTop: 0 }}>
+                {t("coInstTotal", { t: inr(total) })}
+              </span>
             </div>
-          ))}
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <button type="button" className="doc-btn" onClick={() => setF({ ...f, instalments: [...f.instalments, { date: today(), amount: 0, mode: "rtgs", ref: "" }] })}>
-              {t("coAddInstalment")}
-            </button>
-            <span className={total === f.consideration ? "doc-sub" : "modal-error"} style={{ marginTop: 0 }}>
-              {t("coInstTotal", { t: inr(total) })}
-            </span>
-          </div>
-          {(asks("{{EXPENSE_BY}}") || asks("{{DEED_DATE}}")) && (
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              {asks("{{EXPENSE_BY}}") && (
-                <label className="modal-field" style={{ flex: "1 1 200px" }}>
-                  {t("coExpenseBy")}
-                  <select value={f.expenseBy ?? ""} onChange={(e) => setF({ ...f, expenseBy: (e.target.value || null) as ColonySaleInput["expenseBy"] })}>
-                    <option value="">{t("coChoose")}</option>
-                    <option value="BUYER">{t("coExpense_BUYER")}</option>
-                    <option value="SELLER">{t("coExpense_SELLER")}</option>
-                  </select>
-                </label>
-              )}
-              {asks("{{DEED_DATE}}") && (
-                <label className="modal-field" style={{ flex: "1 1 200px" }}>
-                  {t("coDeedDate")}
-                  <input type="date" value={f.deedDate ?? ""} onChange={(e) => setF({ ...f, deedDate: e.target.value || null })} />
-                </label>
-              )}
+            {(asks("{{EXPENSE_BY}}") || asks("{{DEED_DATE}}")) && (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {asks("{{EXPENSE_BY}}") && (
+                  <label className="modal-field" style={{ flex: "1 1 200px" }}>
+                    {t("coExpenseBy")}
+                    <select value={f.expenseBy ?? ""} onChange={(e) => setF({ ...f, expenseBy: (e.target.value || null) as ColonySaleInput["expenseBy"] })}>
+                      <option value="">{t("coChoose")}</option>
+                      <option value="BUYER">{t("coExpense_BUYER")}</option>
+                      <option value="SELLER">{t("coExpense_SELLER")}</option>
+                    </select>
+                  </label>
+                )}
+                {asks("{{DEED_DATE}}") && (
+                  <label className="modal-field" style={{ flex: "1 1 200px" }}>
+                    {t("coDeedDate")}
+                    <input type="date" value={f.deedDate ?? ""} onChange={(e) => setF({ ...f, deedDate: e.target.value || null })} />
+                  </label>
+                )}
+              </div>
+            )}
+            {error && <p className="modal-error">{error}</p>}
+            {/* In reach however long the form is: after the photos there is little left to type. */}
+            <div style={{ position: "sticky", bottom: -22, margin: "0 0 -22px", background: "var(--surface)", padding: "10px 0 16px", zIndex: 1 }}>
+              <button type="submit" className="btn-calc modal-submit" disabled={a.createSale.isPending || a.updateSale.isPending}>
+                {t("coSave")}
+              </button>
             </div>
-          )}
-          {error && <p className="modal-error">{error}</p>}
-          <button type="submit" className="btn-calc modal-submit" disabled={a.createSale.isPending || a.updateSale.isPending}>
-            {t("coSave")}
-          </button>
+          </fieldset>
         </form>
       </div>
     </div>

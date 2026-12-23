@@ -97,7 +97,7 @@ describe("Setup from old deeds", () => {
     expect(plain.value).toBe(Math.round(42000 * 1500 * 0.092903));
     expect(corner.value).toBe(Math.round(42000 * 1.1 * 1500 * 0.092903));
     expect(corner.how).toContain("कॉर्नर 10%");
-    const checks = saleChecks({ consideration: 5_000_000, instalments: [{ date: "2026-10-01", amount: 5_000_000, mode: "rtgs", ref: "" }], buyers: [], plot: { areaSqft: 1500, ewFt: 30, nsFt: 50 }, guideline: corner, otherSaleOfPlot: false, plotSold: false });
+    const checks = saleChecks({ consideration: 5_000_000, instalments: [{ date: "2026-10-01", amount: 5_000_000, mode: "rtgs", ref: "" }], buyers: [{ name: "श्याम", relation: "पुत्र", guardian: "मोहन", motherName: "सीता", address: "लश्कर", mobile: "9876543210", email: "a@b.in", aadhaar: "x", pan: "" }], plot: { areaSqft: 1500, ewFt: 30, nsFt: 50 }, guideline: corner, otherSaleOfPlot: false, plotSold: false });
     expect(checks.map((c) => c.code)).toEqual(["belowGuideline"]);
     expect(guidelineCandidates(["Woods Business Courtyard"], GUIDELINE_DATA)[0]!.en).toContain("WOODS");
   });

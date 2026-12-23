@@ -199,6 +199,13 @@ export const ColonyBuyer = z.object({
 });
 export type ColonyBuyer = z.infer<typeof ColonyBuyer>;
 
+/** A buyer as the sale form sends it. */
+export const ColonyBuyerInput = ColonyBuyer.extend({
+  /** Position of this person in the saved sale, whose Aadhaar / PAN stays when left empty; null: a new person. Left out: the same position. */
+  storedAs: z.number().int().min(0).max(3).nullable().optional(),
+});
+export type ColonyBuyerInput = z.infer<typeof ColonyBuyerInput>;
+
 /** Who pays the registration expenses ({{EXPENSE_BY}}). */
 export const ColonyExpenseBy = z.enum(["BUYER", "SELLER"]);
 export type ColonyExpenseBy = z.infer<typeof ColonyExpenseBy>;
@@ -207,7 +214,7 @@ export const ColonySaleInput = z
   .object({
     plotId: z.string().min(1).max(64),
     partnerKey: z.string().max(30),
-    buyers: z.array(ColonyBuyer).min(1).max(4),
+    buyers: z.array(ColonyBuyerInput).min(1).max(4),
     consideration: z.number().int().min(1).max(1_000_000_000),
     instalments: z.array(Instalment).min(1).max(20),
     // Both: left out = unchanged; null = not said yet, a blank ("____") in the deed.
@@ -232,6 +239,8 @@ export interface ColonyCheck {
     | "areaMismatch"
     | "sampadaFields"
     | "paymentTotal"
+    | "incomplete"
+    | "relation"
     | "cashLimit"
     | "notLive"
     | "partner"
@@ -247,7 +256,12 @@ export interface ColonySale {
   plotId: string;
   plotLabel: string;
   partnerKey: string;
-  buyers: (Omit<ColonyBuyer, "aadhaar" | "pan"> & { aadhaarMasked: string | null; panMasked: string | null })[];
+  buyers: (Omit<ColonyBuyer, "aadhaar" | "pan"> & {
+    aadhaarMasked: string | null;
+    panMasked: string | null;
+    /** Read from a card that says only C/O: पुत्र / पुत्री / पत्नी is still to be chosen. */
+    relationUnsure?: boolean;
+  })[];
   consideration: number;
   instalments: Instalment[];
   expenseBy: ColonyExpenseBy | null;
@@ -260,6 +274,38 @@ export interface ColonySale {
   title: string;
   checks: ColonyCheck[];
   createdAt: string;
+}
+
+// ---------- a sale filled from photos ----------
+/** Photos / PDFs taken at once (both sides of up to four cards, payment proofs). */
+export const COLONY_MAX_PHOTOS = 12;
+/** The sale form as it stands when the photos are sent: nothing in it is required yet. */
+export const ColonyPhotoForm = z.object({
+  partnerKey: z.string().max(30).default(""),
+  buyers: z
+    .array(ColonyBuyerInput.extend({ name: z.string().trim().max(120).default(""), relationUnsure: z.boolean().optional() }))
+    .max(4)
+    .default([]),
+  consideration: z.number().int().min(0).max(1_000_000_000).default(0),
+  instalments: z
+    .array(Instalment.extend({ date: z.string().max(10), amount: z.number().int().min(0).max(1_000_000_000) }))
+    .max(20)
+    .default([]),
+  expenseBy: ColonyExpenseBy.nullable().default(null),
+  deedDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .default(null),
+});
+export type ColonyPhotoForm = z.infer<typeof ColonyPhotoForm>;
+/** The draft the photos were read into, and what a person has to look at. */
+export interface ColonyPhotoResult {
+  sale: ColonySale;
+  /** Read, but to be compared with the photo (Hindi). */
+  notes: string[];
+  /** What the deed still needs (Hindi). */
+  missing: string[];
 }
 
 /** The deed text of a sale without saving a deed (to test a project before it goes live). Aadhaar / PAN masked. */

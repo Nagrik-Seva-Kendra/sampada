@@ -4,12 +4,15 @@ import { ClsService } from "nestjs-cls";
 import type { Prisma } from "@prisma/client";
 import {
   BLANK,
+  COLONY_MAX_PHOTOS,
   type ColonyBuyer,
   type ColonyCheck,
   type ColonyDashboard,
   type ColonyDeedPreview,
   type ColonyImportResult,
   type ColonyPartner,
+  type ColonyPhotoForm,
+  type ColonyPhotoResult,
   type ColonyPlot,
   type ColonyProject,
   type ColonyProjectInput,
@@ -30,7 +33,22 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { tenantCreateData } from "../prisma/tenant-scope.extension.js";
 import { requireTenantContext } from "../tenant/current-tenant.js";
 import { TENANT_KEY } from "../tenant/tenant-context.js";
-import { ColonyPaperExtractor, mapPaper, matchPartner, saleGaps } from "./colony-paper.js";
+import {
+  ColonyPaperExtractor,
+  isLockedPdf,
+  isMaskedAadhaar,
+  isTooHeavy,
+  joinReads,
+  LOCKED_PDF,
+  mapPaper,
+  matchPartner,
+  mergeSale,
+  type PaperFile,
+  type PaperSale,
+  type SaleBuyer,
+  saleGaps,
+  saysSomething,
+} from "./colony-paper.js";
 import type { TenantContext } from "../tenant/tenant-context.js";
 import { normalizePhone } from "../tasks/tasks.service.js";
 import { decrypt, encrypt, mask } from "../whatsapp/pii-crypto.js";
@@ -52,6 +70,7 @@ import {
   plotLabel,
   readTable,
   saleChecks,
+  saleLines,
   suggestTemplate,
   unknownMarkers,
 } from "./colony-rules.js";
@@ -61,7 +80,20 @@ const isManager = (role: string) => role === "OWNER" || role === "ADMIN";
 const maySee = (p: { ownerOnly?: boolean | null }, role: string) => !p.ownerOnly || role === "OWNER";
 /** A plotted colony that numbers its plots without a block ("प्लाट 95"). */
 const blockless = (p: { kind: string; hasBlocks?: boolean | null }) => p.kind !== "SHOP" && p.hasBlocks === false;
-type BuyerStored = Omit<ColonyBuyer, "aadhaar" | "pan"> & { aadhaar: string | null; pan: string | null };
+type BuyerStored = Omit<SaleBuyer, "aadhaar" | "pan"> & { aadhaar: string | null; pan: string | null };
+interface PlotRef {
+  block: string;
+  plotNo: string;
+}
+type CompanyReply = { replies: string[]; ownerAlert: string | null };
+const say = (...replies: string[]): CompanyReply => ({ replies, ownerAlert: null });
+/** Company mode remembers what it was talking about this long. */
+const HALF_HOUR = 30 * 60_000;
+const YES = /^\s*(हाँ|हां|हा|जी हाँ|जी हां|haan|han|haa|ha|yes|yep|सही|sahi|यही|yahi)(\s+(जी|ji|है|hai|सही|sahi|यही|yahi))*\s*[.।!]*\s*$/i;
+/** A text that says something of a sale (not "ok" / "धन्यवाद"). */
+const SALE_WORDS = /[\d०-९]|खर्च|kharch|expense|क्रेता|kreta|विक्रेता|vikreta|भागीदार|partner|नाम|naam|name|पता|pata|address|पुत्र|putr|पत्नी|patni|नकद|cash|चै?क|cheque/i;
+/** Blanks of the colony's own wording that saleGaps already names in its own words. */
+const TOLD_BY_GAPS = /^(प्रतिफल राशि|भुगतान का विवरण|क्रेता( \d)?( का नाम| का आधार| के पिता \/ पति का नाम| का संबंध.*)?)$/;
 /** What a sale says, as stored. */
 interface SaleFacts {
   partnerKey: string;
@@ -305,13 +337,44 @@ export class ColonyService {
     return (last?.number ?? 0) + 1;
   }
 
-  private storeBuyers(buyers: ColonyBuyer[], old: BuyerStored[] = []): BuyerStored[] {
-    return buyers.map((b, i) => ({
-      ...b,
-      // An empty Aadhaar / PAN on edit keeps the stored one.
-      aadhaar: b.aadhaar.replace(/\s+/g, "") ? encrypt(b.aadhaar.replace(/\s+/g, "")) : (old[i]?.aadhaar ?? null),
-      pan: b.pan.trim() ? encrypt(b.pan.trim().toUpperCase()) : (old[i]?.pan ?? null),
-    }));
+  private storeBuyers(buyers: (SaleBuyer & { storedAs?: number | null })[], old: BuyerStored[] = []): BuyerStored[] {
+    return buyers.map(({ storedAs, ...b }, i) => {
+      // An empty Aadhaar / PAN on edit keeps the stored one -- of the same person, wherever the page now has them.
+      const was = storedAs === null ? undefined : old[storedAs ?? i];
+      return {
+        ...b,
+        aadhaar: b.aadhaar.replace(/\s+/g, "") ? encrypt(b.aadhaar.replace(/\s+/g, "")) : (was?.aadhaar ?? null),
+        pan: b.pan.trim() ? encrypt(b.pan.trim().toUpperCase()) : (was?.pan ?? null),
+      };
+    });
+  }
+
+  /** Stored buyers with their numbers readable, in memory only: to put photos into the sale. */
+  private readableBuyers(stored: BuyerStored[]): SaleBuyer[] {
+    return stored.map((b) => ({ ...b, aadhaar: (b.aadhaar && safeDecrypt(b.aadhaar)) || "", pan: (b.pan && safeDecrypt(b.pan)) || "" }));
+  }
+
+  /** What the sale still lacks for its deed (Hindi), the deed's date apart. */
+  private gapsOf(p: any, s: SaleFacts, plot: any, unclear: string[] = []): string[] {
+    const own = usesOwnWording(p.template ?? "");
+    const gaps = saleGaps({
+      buyers: s.buyers.map((b) => ({
+        name: b.name,
+        guardian: b.guardian,
+        hasAadhaar: !!b.aadhaar,
+        // The colony's own wording prints only the last four digits; the office's line the whole number.
+        maskedOnly: !own && !!b.aadhaar && isMaskedAadhaar(safeDecrypt(b.aadhaar) ?? ""),
+        relationUnsure: b.relationUnsure,
+      })),
+      consideration: s.consideration || null,
+      instalments: s.instalments,
+    });
+    const partner = ((p.partners as ColonyPartner[]) ?? []).some((x) => x.key === s.partnerKey);
+    // A colony with its own wording also prints the bank, the address …: no deed by itself with a blank in it (but its date).
+    const blanks = this.ownWording(p, s, plot).blanks.filter((x) => x !== DEED_DATE_LABEL && !TOLD_BY_GAPS.test(x));
+    // A number misread now matters only to a buyer who still has none.
+    const open = unclear.filter((u) => (/आधार/.test(u) ? s.buyers.some((b) => !b.aadhaar) : /PAN/.test(u) ? s.buyers.some((b) => !b.pan) : true));
+    return [...new Set([...open, ...gaps.filter((g) => !open.some((u) => u.startsWith(`${g} (`))), ...(partner ? [] : ["भागीदार (कंपनी की ओर से कौन हस्ताक्षर करेगा)"]), ...blanks])];
   }
 
   /** The colony's own wording filled for a sale (and what stays blank); nothing for a colony on the office's 4 blocks. */
@@ -321,12 +384,16 @@ export class ColonyService {
       template: p.template,
       wording: p.wording as ColonyWording,
       plot,
-      buyers: s.buyers.map((b) => ({ ...b, aadhaarLast4: (b.aadhaar && safeMask(b.aadhaar)?.match(/\d{4}$/)?.[0]) || null })),
+      buyers: s.buyers.map((b) => ({ ...b, aadhaarLast4: this.last4(b) })),
       consideration: s.consideration,
       instalments: s.instalments,
       expenseBy: s.expenseBy,
       deedDate: s.deedDate,
     });
+  }
+
+  private last4(b: BuyerStored): string | null {
+    return (b.aadhaar && safeMask(b.aadhaar)?.match(/\d{4}$/)?.[0]) || null;
   }
 
   private async checksFor(sale: SaleFacts & { id?: string; plotId: string }, project: any): Promise<ColonyCheck[]> {
@@ -436,6 +503,69 @@ export class ColonyService {
       },
     });
     return this.saleItem(row, p);
+  }
+
+  /**
+   * Aadhaar cards, payment proofs or the company's paper (photos / PDF) → the
+   * sale's draft, filled in: a new one for a free plot, or the open one with
+   * what the form says now. The files are read in memory and not kept; an
+   * Aadhaar number goes from the photo to the encrypted store, never to the page.
+   */
+  async fillFromPhotos(projectId: string, input: { plotId?: string; saleId?: string; form: ColonyPhotoForm }, files: PaperFile[]): Promise<ColonyPhotoResult> {
+    const t = requireTenantContext(this.cls);
+    const p = await this.project(projectId, t);
+    const old = input.saleId ? await this.prisma.colonySale.findFirst({ where: { id: input.saleId, projectId } }) : null;
+    if (input.saleId && !old) throw new NotFoundException("बिक्री नहीं मिली।");
+    if (old && old.status !== "DRAFT") throw new BadRequestException("डीड बन चुकी है — बदलाव डीड में करें।");
+    const plot = await this.prisma.colonyPlot.findFirst({ where: { id: old?.plotId ?? input.plotId ?? "", projectId } });
+    if (!plot) throw new BadRequestException("पहले प्लाट चुनें, फिर फ़ोटो डालें।");
+    const label = plotLabel(plot.block, plot.plotNo, p.kind);
+    if (!old) {
+      const other = await this.prisma.colonySale.findFirst({ where: { plotId: plot.id, status: { not: "CANCELLED" } } });
+      if (other) throw new BadRequestException(`${label} की बिक्री #${other.number} पहले से दर्ज है — सूची में उसी को "बदलें" से खोलें।`);
+      if (plot.status === "SOLD") throw new BadRequestException(`${label} पहले ही बिक चुका है।`);
+    }
+    if (!this.paper || !process.env.ANTHROPIC_API_KEY) throw new BadRequestException("फ़ोटो पढ़ने की सुविधा अभी बंद है — जानकारी हाथ से भरें।");
+    const open = files.filter((f) => !isLockedPdf(f));
+    if (!open.length) throw new BadRequestException(files.length ? LOCKED_PDF : "फ़ोटो नहीं मिली।");
+    const raw = await this.paper.extract(open);
+    if (!raw) throw new BadRequestException("फ़ोटो पढ़ी नहीं जा सकी। साफ़ फ़ोटो (पूरा कार्ड, सीधा) दोबारा डालें।");
+    const read = mapPaper(raw);
+    if (!saysSomething(read)) throw new BadRequestException("इन फ़ोटो में आधार, भुगतान या बिक्री की जानकारी नहीं मिली।");
+
+    // The form as it stands (typed, not saved yet) with the numbers the page does not have, then the photos.
+    const { form } = input;
+    const typed = this.readableBuyers(this.storeBuyers(form.buyers, (old?.buyers as BuyerStored[] | undefined) ?? [])).filter((b) => b.name || b.guardian || b.address || b.aadhaar || b.pan);
+    const now = mergeSale({ buyers: typed, consideration: form.consideration || null, instalments: form.instalments.filter((x) => x.amount && x.date) }, read);
+    const partners = (p.partners as ColonyPartner[]) ?? [];
+    const data = {
+      partnerKey: (matchPartner(partners, read.partner) ?? partners.find((x) => x.key === form.partnerKey))?.key ?? "",
+      buyers: this.storeBuyers(now.buyers) as any,
+      consideration: now.consideration ?? 0,
+      instalments: now.instalments as any,
+      expenseBy: read.expenseBy ?? form.expenseBy,
+      deedDate: form.deedDate,
+    };
+    const row = old
+      ? await this.prisma.colonySale.update({ where: { id: old.id }, data })
+      : await this.prisma.colonySale.create({
+          data: { organizationId: t.organizationId, projectId, number: await this.nextNumber(projectId), plotId: plot.id, source: "web", createdById: t.userId, ...data },
+        });
+    if (!old) await this.prisma.colonyPlot.update({ where: { id: plot.id }, data: { status: "DRAFTED" } });
+    const missing = this.gapsOf(p, this.facts(row), plot, read.unclear);
+    this.log.log(`sale #${row.number} filled from ${open.length} photo(s) on the web, missing=${missing.length}`);
+    const paperPlot = read.plot && plotLabel(blockless(p) ? "" : read.plot.block, read.plot.plotNo, p.kind);
+    const notes = [
+      ...(paperPlot && paperPlot !== label ? [`कागज़ पर ${paperPlot} लिखा है, यहाँ ${label} चुना है — जाँचें।`] : []),
+      ...(open.length < files.length ? [LOCKED_PDF] : []),
+      ...read.notes,
+      ...now.notes,
+    ];
+    return { sale: await this.saleItem(row, p), notes, missing };
+  }
+
+  private facts(row: any): SaleFacts {
+    return { ...row, buyers: (row.buyers as BuyerStored[]) ?? [], instalments: (row.instalments as Instalment[]) ?? [] };
   }
 
   async cancelSale(projectId: string, saleId: string): Promise<ColonySale> {
@@ -757,8 +887,9 @@ export class ColonyService {
   startOwnerCompanyMode(phone: string, now = Date.now()): string[] {
     this.ownerCompanyMode.set(phone, now + 30 * 60_000);
     return [
-      "🏢 कंपनी मोड 30 मिनट के लिए चालू। अब आपकी भेजी बिक्री की फ़ोटो / PDF कंपनी के कागज़ की तरह पढ़ी जाएगी और डीड अपने आप बनेगी।\n" +
-        "• सारे पन्ने (डिटेल, भुगतान, नक्शा) एक साथ भेजें\n• प्लाट देखें: \"E-47\" • कुल स्थिति: \"स्थिति\"\n" +
+      "🏢 कंपनी मोड 30 मिनट के लिए चालू। प्रोजेक्ट का नाम और प्लाट नंबर लिखें, साथ में फ़ोटो / PDF भेजें — बिक्री अपने आप भर जाएगी:\n" +
+        "• हर क्रेता का आधार (आगे और पीछे)\n• भुगतान की फ़ोटो (UPI / DD / चैक)\n• या कंपनी का पूरा कागज़ (सारे पन्ने एक साथ)\n" +
+        "प्लाट देखें: \"E-47\" • कुल स्थिति: \"स्थिति\"\n" +
         'वापस आने के लिए "ओनर मोड" लिखें।',
     ];
   }
@@ -777,71 +908,183 @@ export class ColonyService {
   }
 
   /**
-   * A sale paper from a company number: read it, enter the sale and -- when
-   * nothing is missing and the project is live -- make the deed at once. A
-   * paper sent again for the same plot replaces its draft. null for anyone
-   * else. Logs carry sale numbers and masked numbers only.
+   * What the photos of a sender said while its project / plot is still to be
+   * told. In memory only and for half an hour: it carries Aadhaar numbers.
    */
-  async handleCompanyFile(
-    phone: string,
-    files: { buf: Buffer; mime: string }[],
-    caption: string,
-  ): Promise<{ replies: string[]; ownerAlert: string | null } | null> {
+  private readonly waitingSale = new Map<string, { sale: PaperSale; projectId: string | null; guess: PlotRef | null; timer: NodeJS.Timeout }>();
+  private keepWaiting(phone: string, w: { sale: PaperSale; projectId: string | null; guess: PlotRef | null }): void {
+    this.dropWaiting(phone);
+    const timer = setTimeout(() => this.waitingSale.delete(phone), HALF_HOUR);
+    timer.unref?.();
+    this.waitingSale.set(phone, { ...w, timer });
+  }
+  private dropWaiting(phone: string): void {
+    clearTimeout(this.waitingSale.get(phone)?.timer);
+    this.waitingSale.delete(phone);
+  }
+  /** The plot a number last asked about ("95" → its status): the photos that follow are most likely of it. */
+  private readonly lastPlot = new Map<string, { projectId: string; ref: PlotRef; until: number }>();
+
+  /**
+   * Photos of a sale from a company number (its own sale paper, the buyers'
+   * Aadhaar cards, payment proofs): read them, enter the sale and -- when
+   * nothing is missing and the project is live -- make the deed at once. More
+   * photos of the same plot fill its draft; a sale paper sent again replaces
+   * it. null for anyone else. Logs carry sale numbers and masked numbers only.
+   */
+  async handleCompanyFile(phone: string, files: PaperFile[], caption: string): Promise<CompanyReply | null> {
     const projects = await this.companyProjects(phone);
     if (!projects.length) return null;
-    if (!this.paper || !process.env.ANTHROPIC_API_KEY) return { replies: ["कागज़ पढ़ने की सुविधा अभी बंद है — बिक्री ऑफिस वेब पर दर्ज होगी।"], ownerAlert: null };
-    const raw = await this.paper.extract(files);
-    if (!raw) return { replies: ["कागज़ पढ़ा नहीं जा सका। साफ़ फ़ोटो (पूरा पन्ना, सीधा) या PDF दोबारा भेजें।"], ownerAlert: null };
-    const sale = mapPaper(raw);
+    if (!this.paper || !process.env.ANTHROPIC_API_KEY) return say("कागज़ पढ़ने की सुविधा अभी बंद है — बिक्री ऑफिस वेब पर दर्ज होगी।");
+    const open = files.filter((f) => !isLockedPdf(f));
+    if (!open.length && files.length) return say(LOCKED_PDF);
+    const raw = await this.paper.extract(open, caption);
+    if (!raw) return say(`कागज़ पढ़ा नहीं जा सका। साफ़ फ़ोटो (पूरा पन्ना, सीधा) या PDF दोबारा भेजें।${open.some(isTooHeavy) ? " फ़ोटो को दस्तावेज़ (document) की तरह नहीं, सीधे फ़ोटो की तरह भेजें।" : ""}`);
+    let sale = mapPaper(raw, caption);
+    if (!saysSomething(sale)) return say("इन फ़ोटो में आधार, भुगतान या बिक्री की जानकारी नहीं मिली। साफ़ फ़ोटो दोबारा भेजें।");
+    if (open.length < files.length) sale.notes.push(LOCKED_PDF);
+    if (open.length > COLONY_MAX_PHOTOS) sale.notes.push(`एक बार में ${COLONY_MAX_PHOTOS} फ़ोटो पढ़ी जाती हैं — आख़िरी ${open.length - COLONY_MAX_PHOTOS} दोबारा भेजें।`);
+    const waiting = this.waitingSale.get(phone);
+    if (waiting) sale = joinReads(waiting.sale, sale);
+    return this.takeCompanySale(phone, projects, sale, caption, waiting?.projectId ?? null);
+  }
+
+  /**
+   * A text of a company number that belongs to a sale it is sending: the
+   * project / plot of photos already read, or what its draft still lacks
+   * ("कुल राशि 25.5 लाख, खर्च क्रेता का"). null: some other message.
+   */
+  async companyNote(phone: string, text: string): Promise<CompanyReply | null> {
+    const projects = await this.companyProjects(phone);
+    if (!projects.length) return null;
+    const waiting = this.waitingSale.get(phone);
+    if (waiting) {
+      if (/^\s*(रद्द|cancel|raddh?)\s*[.।!]*\s*$/i.test(text)) {
+        this.dropWaiting(phone);
+        return say("ठीक है, भेजी हुई फ़ोटो की जानकारी हटा दी।");
+      }
+      const named = pickProject(projects, text);
+      const p = named ?? projects.find((x) => x.id === waiting.projectId) ?? (projects.length === 1 ? projects[0]! : null);
+      const plot = plotIn(text, p) ?? (waiting.guess && YES.test(text) ? waiting.guess : null);
+      if (named || plot) return this.takeCompanySale(phone, projects, { ...waiting.sale, plot: plot ?? waiting.sale.plot }, text, p?.id ?? null);
+      const more = await this.readNote(text);
+      return more ? this.takeCompanySale(phone, projects, joinReads(waiting.sale, more), text, p?.id ?? null) : null;
+    }
+
+    const last = this.lastSale.get(phone);
+    if (!last || last.until < Date.now()) return null;
+    const row = await this.prisma.colonySale.findFirst({ where: { id: last.id, status: "DRAFT" } });
+    const p = row && projects.find((x) => x.id === row.projectId);
+    const plot = p && (await this.prisma.colonyPlot.findFirst({ where: { id: row.plotId } }));
+    if (!row || !p || !plot) return null;
+    const label = plotLabel(plot.block, plot.plotNo, p.kind);
+    const facts = this.facts(row);
+    const paid = facts.instalments.reduce((a, x) => a + x.amount, 0);
+    if (YES.test(text)) {
+      // "कुल राशि — भुगतानों का जोड़ ₹… है": yes, that is the price.
+      if (row.consideration || !paid) return null;
+      const priced = await this.prisma.colonySale.update({ where: { id: row.id }, data: { consideration: paid } });
+      return this.finishSale(p, priced, label);
+    }
+    // Another plot, project or command is not about this sale.
+    const other = pickProject(projects, text);
+    if ((other && other.id !== p.id) || plotIn(text, p) || parseCompanySale(text, !blockless(p))) return null;
+    const more = await this.readNote(text);
+    return more ? this.putIntoSale(phone, p, plot, row, more) : null;
+  }
+
+  /** What a typed text says of a sale; null when nothing. */
+  private async readNote(text: string): Promise<PaperSale | null> {
+    if (!SALE_WORDS.test(text) || !this.paper || !process.env.ANTHROPIC_API_KEY) return null;
+    const raw = await this.paper.extract([], text);
+    if (!raw) return null;
+    // A note adds to the sale; it is not the company's whole paper.
+    const sale = { ...mapPaper(raw, text), whole: false };
+    return saysSomething(sale) ? sale : null;
+  }
+
+  /** The project and plot of what was read (asked for when not said), then its draft. */
+  private async takeCompanySale(phone: string, projects: any[], sale: PaperSale, text: string, projectId: string | null): Promise<CompanyReply> {
     const remembered = this.lastProject.get(phone);
     const p =
-      pickProject(projects, `${caption} ${sale.project ?? ""}`) ??
+      pickProject(projects, `${text} ${sale.project ?? ""}`) ??
+      projects.find((x) => x.id === projectId) ??
       (projects.length === 1 ? projects[0]! : remembered && remembered.until > Date.now() ? projects.find((x) => x.id === remembered.id) : undefined);
-    if (!p) return { replies: [`कागज़ किस प्रोजेक्ट का है? फ़ोटो के साथ नाम लिखकर दोबारा भेजें:\n${projects.map((x) => `• ${x.name}`).join("\n")}`], ownerAlert: null };
-    this.lastProject.set(phone, { id: p.id, until: Date.now() + 30 * 60_000 });
-    if (!sale.plot) return { replies: [`${p.name}: कागज़ में प्लाट नंबर नहीं मिला। प्लाट नंबर साफ़ लिखकर दोबारा भेजें।`], ownerAlert: null };
+    const look = [...new Set([...sale.unclear, ...sale.notes])].map((x) => `⚠️ ${x}`);
+    if (!p) {
+      this.keepWaiting(phone, { sale, projectId: null, guess: null });
+      return say(["फ़ोटो पढ़ ली ✅", ...look, `यह किस प्रोजेक्ट की बिक्री है? नाम${sale.plot ? "" : " और प्लाट नंबर"} लिखें:`, ...projects.map((x) => `• ${x.name}`)].join("\n"));
+    }
+    this.lastProject.set(phone, { id: p.id, until: Date.now() + HALF_HOUR });
+    if (this.inOwnerCompanyMode(phone)) this.ownerCompanyMode.set(phone, Date.now() + HALF_HOUR);
+    const ref = sale.plot ?? plotIn(text, p);
+    if (!ref) {
+      const seen = this.lastPlot.get(phone);
+      const asked = seen && seen.until > Date.now() && seen.projectId === p.id ? seen : null;
+      const last = this.lastSale.get(phone);
+      const draft = last && last.until > Math.max(Date.now(), asked?.until ?? 0) ? await this.prisma.colonySale.findFirst({ where: { id: last.id, projectId: p.id, status: "DRAFT" } }) : null;
+      const its = draft && (await this.prisma.colonyPlot.findFirst({ where: { id: draft.plotId } }));
+      if (its) {
+        // Payments, or the other side of a card: more of the sale just sent. A new person may be another sale.
+        const buyers = this.readableBuyers(this.facts(draft).buyers);
+        const more = mergeSale({ buyers, consideration: null, instalments: [] }, { ...sale, whole: false });
+        if (more.buyers.length === buyers.length) {
+          this.dropWaiting(phone);
+          return this.putIntoSale(phone, p, its, draft, sale);
+        }
+      }
+      const guess = its ? { block: its.block, plotNo: its.plotNo } : (asked?.ref ?? null);
+      this.keepWaiting(phone, { sale, projectId: p.id, guess });
+      return say(
+        [
+          `${p.name}: फ़ोटो पढ़ ली ✅`,
+          ...look,
+          guess
+            ? `क्या यह ${plotLabel(guess.block, guess.plotNo, p.kind)} की बिक्री है? "हाँ" लिखें, या सही प्लाट नंबर।`
+            : `यह किस प्लाट की बिक्री है? सिर्फ़ प्लाट नंबर लिखें, जैसे "${p.kind === "SHOP" ? "TF-16" : blockless(p) ? "95" : "E-47"}"।`,
+        ].join("\n"),
+      );
+    }
 
-    const block = blockless(p) ? "" : sale.plot.block;
+    const block = blockless(p) ? "" : ref.block;
     const plot =
       p.kind === "SHOP"
-        ? await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, plotNo: block ? `${block}-${sale.plot.plotNo}` : sale.plot.plotNo } })
-        : await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block, plotNo: sale.plot.plotNo } });
-    const label = plotLabel(block, sale.plot.plotNo, p.kind);
-    if (!plot) return { replies: [`${p.name}: ${label} प्लाट मास्टर में नहीं है। सही प्लाट नंबर लिखकर दोबारा भेजें।`], ownerAlert: null };
+        ? await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, plotNo: block ? `${block}-${ref.plotNo}` : ref.plotNo } })
+        : await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block, plotNo: ref.plotNo } });
+    const label = plotLabel(block, ref.plotNo, p.kind);
+    if (!plot) {
+      this.keepWaiting(phone, { sale: { ...sale, plot: null }, projectId: p.id, guess: null });
+      return say(`${p.name}: ${label} प्लाट मास्टर में नहीं है। सही प्लाट नंबर लिखें (फ़ोटो दोबारा भेजने की ज़रूरत नहीं)।`);
+    }
     // A draft of this plot (from a paper, the web or Excel) is filled in; a made deed or an old sold record blocks.
     const existing = await this.prisma.colonySale.findFirst({ where: { plotId: plot.id, status: { not: "CANCELLED" } }, orderBy: { number: "desc" } });
     if (existing?.status === "DEED_CREATED") {
-      return {
-        replies: [
-          `${p.name} ${label}: बिक्री #${existing.number} की डीड पहले ही बन चुकी है (ऐप में "कॉलोनी डीड" → बिक्री #${existing.number})।\n` +
-            `वह गलत / टेस्ट थी तो ऑफिस वेब पर बिक्री #${existing.number} "रद्द" करें (मालिक / एडमिन), फिर यह कागज़ दोबारा भेजें।`,
-        ],
-        ownerAlert: null,
-      };
+      this.dropWaiting(phone);
+      return say(
+        `${p.name} ${label}: बिक्री #${existing.number} की डीड पहले ही बन चुकी है (ऐप में "कॉलोनी डीड" → बिक्री #${existing.number})।\n` +
+          `वह गलत / टेस्ट थी तो ऑफिस वेब पर बिक्री #${existing.number} "रद्द" करें (मालिक / एडमिन), फिर यह कागज़ दोबारा भेजें।`,
+      );
     }
     if (!existing && plot.status === "SOLD") {
-      return { replies: [`${p.name} ${label} पुरानी डीड से "बिका" दर्ज है — दोबारा बिक्री नहीं हो सकती। गलत दर्ज हो तो ऑफिस वेब पर प्लाट की स्थिति ठीक करें।`], ownerAlert: null };
+      this.dropWaiting(phone);
+      return say(`${p.name} ${label} पुरानी डीड से "बिका" दर्ज है — दोबारा बिक्री नहीं हो सकती। गलत दर्ज हो तो ऑफिस वेब पर प्लाट की स्थिति ठीक करें।`);
     }
+    this.dropWaiting(phone);
+    return this.putIntoSale(phone, p, plot, existing, sale);
+  }
 
-    // A later paper of the same plot (say only the payment page) fills in; it never wipes what came before.
+  /** What was read → the plot's draft (a new one, or the one it has): later photos fill in, they never wipe what came before. */
+  private async putIntoSale(phone: string, p: any, plot: any, existing: any, sale: PaperSale): Promise<CompanyReply> {
     const partners = (p.partners as ColonyPartner[]) ?? [];
     const partner = matchPartner(partners, sale.partner) ?? partners.find((x) => x.key === existing?.partnerKey) ?? null;
-    const named = sale.buyers.filter((b) => b.name.length >= 2);
-    const buyers: BuyerStored[] = named.length ? this.storeBuyers(named) : ((existing?.buyers as BuyerStored[] | undefined) ?? []);
-    const consideration = sale.consideration ?? (existing?.consideration || null);
-    const instalments = sale.instalments.length ? sale.instalments : ((existing?.instalments as Instalment[] | undefined) ?? []);
-    // Unreadable Aadhaar / PAN / payment lines on this paper, then what the merged sale still lacks.
-    const unclear = sale.missing.filter((m) => /साफ़ नहीं|भुगतान की एक किश्त/.test(m));
-    const missing = [
-      ...unclear,
-      ...saleGaps({ buyers: buyers.map((b) => ({ name: b.name, guardian: b.guardian, hasAadhaar: !!b.aadhaar })), consideration, instalments }),
-      ...(partner ? [] : ["भागीदार (कंपनी की ओर से कौन हस्ताक्षर करेगा)"]),
-    ].filter((m, i, a) => a.indexOf(m) === i);
+    const old = existing ? this.facts(existing) : null;
+    const now = mergeSale({ buyers: this.readableBuyers(old?.buyers ?? []), consideration: old?.consideration || null, instalments: old?.instalments ?? [] }, sale);
     const data = {
       partnerKey: partner?.key ?? "",
-      buyers: buyers as any,
-      consideration: consideration ?? 0,
-      instalments: instalments as any,
+      buyers: this.storeBuyers(now.buyers) as any,
+      consideration: now.consideration ?? 0,
+      instalments: now.instalments as any,
+      ...(sale.expenseBy ? { expenseBy: sale.expenseBy } : {}),
     };
     const row = existing
       ? await this.prisma.colonySale.update({ where: { id: existing.id }, data })
@@ -849,73 +1092,76 @@ export class ColonyService {
           data: { organizationId: p.organizationId, projectId: p.id, number: await this.nextNumber(p.id), plotId: plot.id, source: "whatsapp", ...data },
         });
     await this.prisma.colonyPlot.update({ where: { id: plot.id }, data: { status: "DRAFTED" } });
-    this.lastSale.set(phone, row.id);
-    this.log.log(`sale #${row.number} from a company paper (${maskPhone(phone)}) missing=${missing.length}`);
-    return this.finishSale(p, row, label, unclear);
+    this.lastSale.set(phone, { id: row.id, until: Date.now() + HALF_HOUR });
+    this.log.log(`sale #${row.number} from company photos (${maskPhone(phone)})`);
+    return this.finishSale(p, row, plotLabel(plot.block, plot.plotNo, p.kind), sale.unclear, [...sale.notes, ...now.notes]);
   }
 
-  /** The last sale this number sent a paper for (for "डीड बना दो" / "सब भेज दिया"). */
-  private readonly lastSale = new Map<string, string>();
+  /** The last sale this number sent photos for (for "डीड बना दो" / "सब भेज दिया", and half an hour for what it still lacks). */
+  private readonly lastSale = new Map<string, { id: string; until: number }>();
 
   /**
    * "डीड बना दो" from a company number / the owner in कंपनी मोड: the last
    * paper's sale is checked again and its deed made when nothing is missing.
    * null when there is no such sale (the caller answers with the help).
    */
-  async companyFinish(phone: string): Promise<{ replies: string[]; ownerAlert: string | null } | null> {
-    const id = this.lastSale.get(phone);
-    if (!id || !(await this.isCompanyNumber(phone))) return null;
+  async companyFinish(phone: string): Promise<CompanyReply | null> {
+    const projects = await this.companyProjects(phone);
+    if (!projects.length) return null;
+    // Photos are read, but nobody said of which plot yet: ask again.
+    const waiting = this.waitingSale.get(phone);
+    if (waiting) return this.takeCompanySale(phone, projects, waiting.sale, "", waiting.projectId);
+    const id = this.lastSale.get(phone)?.id;
+    if (!id) return null;
     const row = await this.prisma.colonySale.findFirst({ where: { id } });
     if (!row) return null;
     const p = await this.prisma.colonyProject.findFirst({ where: { id: row.projectId } });
     const plot = await this.prisma.colonyPlot.findFirst({ where: { id: row.plotId } });
     if (!p || !plot || (p.ownerOnly && !this.inOwnerCompanyMode(phone))) return null;
     const label = plotLabel(plot.block, plot.plotNo, p.kind);
-    if (row.status === "DEED_CREATED") return { replies: [`${p.name} ${label}: बिक्री #${row.number} की डीड बन चुकी है ✅`], ownerAlert: null };
+    if (row.status === "DEED_CREATED") return say(`${p.name} ${label}: बिक्री #${row.number} की डीड बन चुकी है ✅`);
     if (row.status !== "DRAFT") return null;
-    return this.finishSale(p, row, label, []);
+    return this.finishSale(p, row, label);
   }
 
-  /** What the saved sale still lacks, or its deed (live project, checks pass). */
-  private async finishSale(p: any, row: any, label: string, unclear: string[]): Promise<{ replies: string[]; ownerAlert: string | null }> {
-    const buyers = (row.buyers as BuyerStored[]) ?? [];
-    const instalments = (row.instalments as Instalment[]) ?? [];
-    const consideration = row.consideration || null;
-    const partner = ((p.partners as ColonyPartner[]) ?? []).find((x) => x.key === row.partnerKey) ?? null;
+  /** What the saved sale now says and still lacks, or its deed (live project, checks pass). */
+  private async finishSale(p: any, row: any, label: string, unclear: string[] = [], notes: string[] = []): Promise<CompanyReply> {
+    const facts = this.facts(row);
     const plot = await this.prisma.colonyPlot.findFirst({ where: { id: row.plotId } });
-    // A colony with its own wording also prints the bank, the address …: no deed by itself with a blank in it (but its date).
-    const blanks = this.ownWording(p, { ...row, buyers, instalments }, plot).blanks.filter((x) => x !== DEED_DATE_LABEL);
-    const missing = [
-      ...unclear,
-      ...saleGaps({ buyers: buyers.map((b) => ({ name: b.name, guardian: b.guardian, hasAadhaar: !!b.aadhaar })), consideration, instalments }),
-      ...(partner ? [] : ["भागीदार (कंपनी की ओर से कौन हस्ताक्षर करेगा)"]),
-      ...blanks,
-    ].filter((m, i, a) => a.indexOf(m) === i);
-    const who = buyers.map((b) => b.name).filter(Boolean).join(", ") || "—";
-    const head = `${p.name} — बिक्री #${row.number}: ${label}, क्रेता ${who}, राशि ₹${(consideration ?? 0).toLocaleString("en-IN")}`;
+    const missing = this.gapsOf(p, facts, plot, unclear);
+    const who = facts.buyers.map((b) => b.name).filter(Boolean).join(", ") || "—";
+    const head = `${p.name} — बिक्री #${row.number}: ${label}, क्रेता ${who}, राशि ₹${(row.consideration ?? 0).toLocaleString("en-IN")}`;
+    // For the sender to compare with the papers: an Aadhaar's last four digits only.
+    const read = [...saleLines(facts.buyers.map((b) => ({ ...b, aadhaarLast4: this.last4(b) })), facts.instalments).map((x) => `• ${x}`), ...[...new Set(notes)].map((x) => `⚠️ ${x}`)].join("\n");
+    const shown = read ? `\n${read}\n` : "";
     if (missing.length) {
-      return {
-        replies: [`📝 ${head} — ड्राफ्ट दर्ज।\nडीड के लिए यह बाकी है:\n${missing.map((m) => `• ${m}`).join("\n")}\n\nबाकी वाला पन्ना / पूरा कागज़ भेजें (यही बिक्री अपडेट होगी), या ऑफिस वेब पर भरेगा।`],
-        ownerAlert: null,
-      };
+      const paid = facts.instalments.reduce((a, x) => a + x.amount, 0);
+      return say(
+        `📝 ${head} — ड्राफ्ट दर्ज।${shown}\nडीड के लिए यह बाकी है:\n${missing.map((m) => `• ${m}`).join("\n")}\n\n` +
+          (!row.consideration && paid ? 'भुगतानों का जोड़ ही कुल राशि हो तो "हाँ" लिखें। ' : "") +
+          `बाकी बातें यहीं लिख दें (जैसे "कुल राशि 15 लाख, खर्च क्रेता का") या उनकी फ़ोटो भेजें — यही बिक्री अपडेट होगी। ऑफिस वेब पर भी भर सकता है।`,
+      );
     }
-    const checks = await this.checksFor({ ...row, buyers, instalments, partnerKey: partner!.key }, p);
+    const checks = await this.checksFor({ ...facts, id: row.id, plotId: row.plotId }, p);
     const errors = checks.filter((c) => c.level === "error");
     if (errors.length || !p.live) {
       const why = !p.live ? ["प्रोजेक्ट अभी लाइव नहीं है (मालिक लाइव करेंगे)"] : errors.map((e) => e.message);
-      return { replies: [`📝 ${head} — ड्राफ्ट दर्ज, डीड अभी नहीं बनी:\n${why.map((m) => `• ${m}`).join("\n")}`], ownerAlert: null };
+      return say(
+        `📝 ${head} — ड्राफ्ट दर्ज।${shown}\nसब भर गया, पर डीड अभी नहीं बनी:\n${why.map((m) => `• ${m}`).join("\n")}` +
+          (p.live ? "" : `\nमालिक ऐप में "कॉलोनी डीड" → बिक्री #${row.number} → "डीड देखें" से पूरी डीड पढ़ सकते हैं।`),
+      );
     }
     const creator = await this.deedCreator(p.organizationId);
-    if (!creator) return { replies: [`📝 ${head} — ड्राफ्ट दर्ज। डीड ऑफिस वेब से बनेगी।`], ownerAlert: null };
+    if (!creator) return say(`📝 ${head} — ड्राफ्ट दर्ज। डीड ऑफिस वेब से बनेगी।`);
     const made = await this.cls.run(async () => {
       this.cls.set(TENANT_KEY, creator.tenant);
-      return this.makeDeed(p, { ...row, buyers, instalments, partnerKey: partner!.key }, creator.user);
+      return this.makeDeed(p, row, creator.user);
     });
     const warnings = checks.filter((c) => c.level === "warning" && c.code !== "notLive").map((c) => `⚠️ ${c.message}`);
     this.log.log(`sale #${made.number}: deed from a company paper`);
     return {
-      replies: [`✅ ${head}\nडीड बन गई — ऑफिस जाँचकर रजिस्ट्री की तैयारी करेगा।${warnings.length ? `\n\n${warnings.join("\n")}` : ""}`],
-      ownerAlert: `📄 ${p.name}: कंपनी के कागज़ से डीड बनी — बिक्री #${made.number}, ${label}। ऐप में "कॉलोनी डीड" में देखें।${warnings.length ? ` (${warnings.length} चेतावनी)` : ""}`,
+      replies: [`✅ ${head}\nडीड बन गई — ऑफिस जाँचकर रजिस्ट्री की तैयारी करेगा।${shown}${warnings.length ? `\n${warnings.join("\n")}` : ""}`],
+      ownerAlert: `📄 ${p.name}: कंपनी के कागज़ से डीड बनी — बिक्री #${made.number}, ${label}। ऐप में "कॉलोनी डीड" में देखें।${warnings.length + notes.length ? ` (${warnings.length + notes.length} चेतावनी)` : ""}`,
     };
   }
 
@@ -980,10 +1226,11 @@ export class ColonyService {
         },
       });
       await this.prisma.colonyPlot.update({ where: { id: plot.id }, data: { status: "DRAFTED" } });
+      this.lastSale.set(phone, { id: row.id, until: Date.now() + HALF_HOUR });
       this.log.log(`sale #${row.number} (whatsapp) from ${maskPhone(phone)}`);
       return [
         `✅ बिक्री #${row.number} दर्ज (ड्राफ्ट): ${plotLabel(plot.block, plot.plotNo, p.kind)}, राशि ₹${sale.amount.toLocaleString("en-IN")}।` +
-          `\nआधार, भुगतान की किश्तें${partner ? "" : " और भागीदार"} ऑफिस वेब पर भरेगा, फिर डीड बनेगी।`,
+          `\nअब क्रेता का आधार और भुगतान की फ़ोटो भेजें — इसी बिक्री में भर जाएँगी${partner ? "" : "। भागीदार का नाम भी लिख दें"}। ऑफिस वेब पर भी भर सकता है।`,
       ];
     }
     if (/^(स्थिति|status|डैशबोर्ड|dashboard|हिसाब)$/i.test(s)) {
@@ -991,15 +1238,19 @@ export class ColonyService {
       const n = (st: string) => plots.filter((x) => x.status === st).length;
       return [`${p.name}: कुल ${plots.length} प्लाट — उपलब्ध ${n("AVAILABLE")}, ड्राफ्ट ${n("DRAFTED")}, बिके ${n("SOLD")}।`];
     }
-    const ref = parsePlotRef(s, !noBlock);
+    const ref = noBlock ? plotIn(text, p) : parsePlotRef(s);
     if (ref && s.length <= 30) {
       const plot = await this.prisma.colonyPlot.findFirst({ where: { projectId: p.id, block: ref.block, plotNo: ref.plotNo } });
       if (!plot) return [`${plotLabel(ref.block, ref.plotNo, p.kind)} प्लाट मास्टर में नहीं है।`];
       const st = plot.status === "AVAILABLE" ? "उपलब्ध" : plot.status === "DRAFTED" ? "बिक्री दर्ज (डीड बाकी)" : "बिक चुका";
-      return [`${p.name} ${plotLabel(plot.block, plot.plotNo, p.kind)}: ${st}\n${plotBlock(plot)}\n${boundaryBlock(plot)}`];
+      if (plot.status !== "SOLD") this.lastPlot.set(phone, { projectId: p.id, ref: { block: plot.block, plotNo: plot.plotNo }, until: Date.now() + HALF_HOUR });
+      return [
+        `${p.name} ${plotLabel(plot.block, plot.plotNo, p.kind)}: ${st}\n${plotBlock(plot)}\n${boundaryBlock(plot)}` +
+          (plot.status === "SOLD" ? "" : "\n\nइसकी बिक्री भरने के लिए क्रेता का आधार और भुगतान की फ़ोटो भेजें।"),
+      ];
     }
     return [
-      `${p.name} — कंपनी मोड:\n• पूरी बिक्री: क्रेता, आधार, प्लाट, राशि, किश्तें और भागीदार वाला कागज़ (फ़ोटो / PDF) भेजें — डीड अपने आप बनेगी\n• प्लाट देखें: "${eg}"\n• कुल स्थिति: "स्थिति"\n• बिक्री दर्ज (लिखकर): पहली पंक्ति "बिक्री ${eg}", फिर क्रेता:, पता:, मोबाइल:, राशि:, भागीदार:`,
+      `${p.name} — कंपनी मोड:\n• बिक्री फ़ोटो से: प्लाट नंबर लिखें और क्रेता का आधार (आगे-पीछे), भुगतान की फ़ोटो या कंपनी का पूरा कागज़ (फ़ोटो / PDF) भेजें — बिक्री अपने आप भरेगी\n• प्लाट देखें: "${eg}"\n• कुल स्थिति: "स्थिति"\n• बिक्री दर्ज (लिखकर): पहली पंक्ति "बिक्री ${eg}", फिर क्रेता:, पता:, मोबाइल:, राशि:, भागीदार:`,
     ];
   }
 }
@@ -1009,6 +1260,25 @@ function withoutNames(text: string, p: { name: string; aliases?: string | null }
   const [first = "", ...rest] = text.split("\n");
   const bare = ColonyService.names(p).reduce((x, n) => x.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " "), first);
   return [bare.replace(/\s+/g, " ").trim(), ...rest].join("\n");
+}
+
+/** A plot / unit named on a line of its own ("95", "प्लाट 95", "Surya 95"), read the project's way; before the project is known, either way. */
+function plotIn(text: string, p: any): PlotRef | null {
+  const words = p ? ColonyService.names(p).flatMap((n) => n.toLowerCase().split(/\s+/)).filter((w) => w.length >= 4) : [];
+  const lines = (p ? withoutNames(text.trim(), p) : text).split("\n").map((l) => l.split(/\s+/).filter((w) => w && !words.includes(w.toLowerCase())).join(" "));
+  for (const l of lines) {
+    if (!l || l.length > 20) continue;
+    if (p?.kind === "SHOP") {
+      const unit = /^\D{0,12}[A-Za-z]{1,3}\s*-?\s*[\d०-९]{1,4}[A-Za-z]?$/.test(l) ? parseUnitRef(l) : null;
+      if (unit) return { block: "", plotNo: unit };
+      continue;
+    }
+    // "E-47" and nothing else; the block pattern alone would also find one in "total 40".
+    const withBlock = !p || !blockless(p) ? (/^(?:ब्लॉक|ब्लाक|block)?\s*[A-Za-z]\s*[-/ ]?\s*(?:प्लाट|प्लॉट|plot)?\s*[\d०-९]{1,4}[A-Za-z]?$/i.test(l) ? parsePlotRef(l.replace(/^((?:ब्लॉक|ब्लाक|block)?\s*[A-Za-z])\s*(?=[\d०-९])/i, "$1-")) : null) : null;
+    const ref = withBlock ?? (!p || blockless(p) ? parsePlotRef(l, false) : null);
+    if (ref) return ref;
+  }
+  return null;
 }
 
 /** The project a company message names (name or an alias, spaces / case ignored). */

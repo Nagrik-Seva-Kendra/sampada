@@ -4,7 +4,7 @@ import { isoDate, mapPaper, matchPartner } from "./colony-paper.js";
 const FULL = {
   project: "Flora City",
   plot: { block: "e", plotNo: "47" },
-  buyers: [{ name: "श्री श्याम सुंदर", relation: "S/O", guardian: "श्री मोहन लाल", motherName: "सीता", address: "लश्कर", mobile: "+91 98765 43210", email: "s@x.in", aadhaar: "2345 6789 0123", pan: "abcde1234f" }],
+  buyers: [{ name: "श्री श्याम सुंदर", relation: "S/O", guardian: "श्री मोहन लाल", motherName: "सीता", address: "लश्कर", mobile: "+91 98765 43210", email: "s@x.in", aadhaar: "2345 6789 0124", pan: "abcde1234f" }],
   consideration: "15,00,000",
   instalments: [
     { date: "01/10/2026", amount: 500000, mode: "cheque", ref: "चेक 123456" },
@@ -19,9 +19,9 @@ describe("company sale paper → sale", () => {
     expect(s.missing).toEqual([]);
     expect(s.plot).toEqual({ block: "E", plotNo: "47" });
     expect(s.consideration).toBe(1_500_000);
-    expect(s.buyers[0]).toMatchObject({ name: "श्याम सुंदर", relation: "पुत्र", guardian: "मोहन लाल", mobile: "9876543210", aadhaar: "234567890123", pan: "ABCDE1234F" });
+    expect(s.buyers[0]).toMatchObject({ name: "श्याम सुंदर", relation: "पुत्र", guardian: "मोहन लाल", mobile: "9876543210", aadhaar: "234567890124", pan: "ABCDE1234F" });
     expect(s.instalments).toEqual([
-      { date: "2026-10-01", amount: 500_000, mode: "cheque", ref: "चेक 123456" },
+      { date: "2026-10-01", amount: 500_000, mode: "cheque", ref: "123456" }, // the number alone: the deed's line says "चैक"
       { date: "2026-10-05", amount: 1_000_000, mode: "rtgs", ref: "UTR 99" },
     ]);
   });

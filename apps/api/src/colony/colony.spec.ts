@@ -258,7 +258,7 @@ describe("ColonyService", () => {
     const PAPER = {
       project: "Flora City",
       plot: { block: "E", plotNo: "47" },
-      buyers: [{ name: "श्याम सुंदर", relation: "पुत्र", guardian: "मोहन लाल", motherName: "सीता", address: "लश्कर", mobile: "9876543210", email: "s@x.in", aadhaar: "2345 6789 0123", pan: "ABCDE1234F" }],
+      buyers: [{ name: "श्याम सुंदर", relation: "पुत्र", guardian: "मोहन लाल", motherName: "सीता", address: "लश्कर", mobile: "9876543210", email: "s@x.in", aadhaar: "2345 6789 0124", pan: "ABCDE1234F" }],
       consideration: 1_500_000,
       instalments: [{ date: "2026-10-01", amount: 1_500_000, mode: "rtgs", ref: "UTR 99" }],
       partner: "महेश",
@@ -293,7 +293,7 @@ describe("ColonyService", () => {
       expect(cls.set).toHaveBeenCalledWith("tenant", expect.objectContaining({ organizationId: ORG, role: "OWNER" }));
       // Aadhaar stored encrypted, never in a log.
       expect(prisma.t.colonySale[0].buyers[0].aadhaar).toMatch(/^enc:/);
-      expect(logs.join("\n")).not.toMatch(/234567890123|श्याम|9876543210|9111111111/);
+      expect(logs.join("\n")).not.toMatch(/234567890124|श्याम|9876543210|9111111111/);
       // The same paper again: the deed is already made.
       expect((await s.handleCompanyFile("919111111111", [FILE], ""))!.replies[0]).toContain("की डीड पहले ही बन चुकी है");
     });

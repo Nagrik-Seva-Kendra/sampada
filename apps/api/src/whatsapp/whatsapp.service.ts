@@ -287,24 +287,41 @@ export class WhatsappService {
 
   /**
    * A company number's (or the owner's in कंपनी मोड) text: "सब भेज दिया" / "डीड बना दो" reads the
-   * waiting pages now, or finishes the last paper's sale; anything else is company mode (plot, status).
+   * waiting photos now, or finishes the last paper's sale; another text sent with photos is read with
+   * them ("Surya 95, कुल 40 लाख"), one sent after them completes their sale; anything else is company
+   * mode (plot, status).
    */
   private async companyText(from: string, body: string): Promise<string[] | null> {
     if (!this.colony) return null;
+    const waiting = this.papers.get(from);
     if (FINISH_WORDS.test(body.trim())) {
-      const waiting = this.papers.get(from);
       if (waiting?.files.length) {
         clearTimeout(waiting.timer);
         await this.readPaper(from);
         return [];
       }
       const r = await this.colony.companyFinish(from);
-      if (r) {
-        if (r.ownerAlert) await this.outbox.alertOwners(r.ownerAlert).catch(() => undefined);
-        return r.replies;
-      }
+      if (r) return this.companySaid(r);
+    } else if (waiting?.files.length) {
+      waiting.caption = `${waiting.caption}\n${body}`.trim().slice(0, 2000);
+      this.readPaperSoon(from, waiting);
+      return [];
     }
-    return this.colony.handleCompany(from, body);
+    const note = await this.colony.companyNote(from, body);
+    return note ? this.companySaid(note) : this.colony.handleCompany(from, body);
+  }
+
+  /** The replies of a company sale; the owner hears of a deed made. */
+  private async companySaid(r: { replies: string[]; ownerAlert: string | null }): Promise<string[]> {
+    if (r.ownerAlert) await this.outbox.alertOwners(r.ownerAlert).catch(() => undefined);
+    return r.replies;
+  }
+
+  /** Reads the waiting photos once nothing more has come for a moment. */
+  private readPaperSoon(from: string, cur: { timer?: NodeJS.Timeout }): void {
+    clearTimeout(cur.timer);
+    cur.timer = setTimeout(() => void this.readPaper(from).catch((e) => this.log.error(`company paper reply failed: ${e?.name ?? "error"}`)), this.paperWaitMs());
+    cur.timer.unref?.();
   }
 
   private async queuePaper(from: string, msg: any): Promise<void> {
@@ -313,14 +330,12 @@ export class WhatsappService {
     const wait = this.paperWaitMs();
     const cur = this.papers.get(from) ?? { files: [], caption: "" };
     cur.files.push(file);
-    if (media.caption) cur.caption = `${cur.caption} ${String(media.caption)}`.trim();
+    if (media.caption) cur.caption = `${cur.caption}\n${String(media.caption)}`.trim().slice(0, 2000);
     this.papers.set(from, cur);
     this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=company-paper page=${cur.files.length}`);
     if (wait <= 0) return this.readPaper(from);
-    if (cur.files.length === 1) await this.send(from, ["📄 कागज़ मिला — पढ़ रहा हूँ। बाकी पन्ने (भुगतान, नक्शा) हों तो अभी भेज दें।"]);
-    clearTimeout(cur.timer);
-    cur.timer = setTimeout(() => void this.readPaper(from).catch((e) => this.log.error(`company paper failed: ${e?.name ?? "error"}`)), wait);
-    cur.timer.unref?.();
+    if (cur.files.length === 1) await this.send(from, ["📄 कागज़ मिला — पढ़ रहा हूँ। बाकी फ़ोटो (आधार का पीछे वाला भाग, भुगतान) अभी भेज दें और प्लाट नंबर लिख दें।"]);
+    this.readPaperSoon(from, cur);
   }
 
   private async readPaper(from: string): Promise<void> {
@@ -330,10 +345,13 @@ export class WhatsappService {
     try {
       const r = await this.colony.handleCompanyFile(from, cur.files.map((f) => ({ buf: f.buf, mime: f.mime })), cur.caption);
       if (r) {
-        await this.send(from, r.replies);
-        if (r.ownerAlert) await this.outbox.alertOwners(r.ownerAlert).catch(() => undefined);
+        await this.send(from, await this.companySaid(r));
         this.log.log(`company paper from ${maskPhone(from)} pages=${cur.files.length} replies=${r.replies.length}`);
       }
+    } catch (e: any) {
+      // Never silent: the sender would think the sale is in.
+      this.log.error(`company paper failed: ${e?.name ?? "error"}`);
+      await this.send(from, ["⚠️ फ़ोटो पढ़ी तो गई पर बिक्री दर्ज नहीं हो सकी। थोड़ी देर बाद दोबारा भेजें, या ऑफिस वेब पर भरें।"]);
     } finally {
       // The paper carries Aadhaar / PAN: what was needed is in the sale (encrypted); the files are not kept.
       for (const f of cur.files) await deleteMedia(f.key).catch(() => this.log.warn("company paper not deleted"));

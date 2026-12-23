@@ -1,12 +1,14 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
+import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Req, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express";
 import type { Request } from "express";
-import { ColonyProjectInput, ColonySaleInput, ColonySetupFile, ColonySoldPlotsInput } from "@sampada/shared";
+import { COLONY_MAX_PHOTOS, ColonyPhotoForm, ColonyProjectInput, ColonySaleInput, ColonySetupFile, ColonySoldPlotsInput } from "@sampada/shared";
 import { z } from "zod";
 import { JwtStaffGuard, type StaffUser } from "../auth/jwt-staff.guard.js";
 import { ColonyService } from "./colony.service.js";
 
 const upload = FileInterceptor("file", { limits: { fileSize: 5 * 1024 * 1024 } });
+/** Photos of cards and payment proofs: kept in memory for the reading, never on disk. */
+const photos = FilesInterceptor("files", COLONY_MAX_PHOTOS, { limits: { fileSize: 12 * 1024 * 1024 } });
 type Upload = { buffer: Buffer; originalname: string } | undefined;
 const need = (f: Upload) => {
   if (!f?.buffer?.length) throw new BadRequestException("फ़ाइल नहीं मिली।");
@@ -102,6 +104,24 @@ export class ColonyController {
   @UseInterceptors(upload)
   importSales(@Param("id") id: string, @UploadedFile() file: Upload) {
     return this.service.importSales(id, need(file));
+  }
+
+  /** Aadhaar cards, payment proofs, the company's paper → the sale's draft filled in (`form`: the page's form as it stands, JSON). */
+  @Post("projects/:id/sales/photos")
+  @UseInterceptors(photos)
+  salePhotos(@Param("id") id: string, @UploadedFiles() files: { buffer: Buffer; mimetype: string }[] | undefined, @Body() body: unknown) {
+    const b = z.object({ plotId: z.string().max(64).optional(), saleId: z.string().max(64).optional(), form: z.string().max(100_000).default("{}") }).parse(body ?? {});
+    let form: unknown;
+    try {
+      form = JSON.parse(b.form);
+    } catch {
+      throw new BadRequestException("फ़ॉर्म पढ़ा नहीं जा सका।");
+    }
+    return this.service.fillFromPhotos(
+      id,
+      { plotId: b.plotId || undefined, saleId: b.saleId || undefined, form: ColonyPhotoForm.parse(form) },
+      (files ?? []).map((f) => ({ buf: f.buffer, mime: f.mimetype })),
+    );
   }
 
   @Put("projects/:id/sales/:saleId")

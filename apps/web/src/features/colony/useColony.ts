@@ -4,6 +4,8 @@ import type {
   ColonyDeedPreview,
   ColonyGuidelineRow,
   ColonyImportResult,
+  ColonyPhotoForm,
+  ColonyPhotoResult,
   ColonyPlot,
   ColonyProject,
   ColonyProjectInput,
@@ -14,6 +16,7 @@ import type {
   ColonySoldPlotsInput,
 } from "@sampada/shared";
 import { api } from "../../lib/api";
+import { shrinkPhoto } from "../../lib/shrinkPhoto";
 import { authHeaders, useAuthStore } from "../../stores/authStore";
 
 const useToken = () => useAuthStore((s) => s.token);
@@ -77,6 +80,19 @@ export function useColonyActions(projectId: string | null) {
     createSale: useMutation<ColonySale, Error, ColonySaleInput>({ mutationFn: (json) => api.post(`colony/projects/${projectId}/sales`, { ...h, json }).json(), onSuccess }),
     updateSale: useMutation<ColonySale, Error, { id: string; input: ColonySaleInput }>({
       mutationFn: ({ id, input }) => api.put(`colony/projects/${projectId}/sales/${id}`, { ...h, json: input }).json(),
+      onSuccess,
+    }),
+    /** Photos of cards / payments / the company's paper → the draft of a plot (or of an open sale) filled in. */
+    photos: useMutation<ColonyPhotoResult, Error, { plotId: string; saleId?: string; form: ColonyPhotoForm; files: File[] }>({
+      mutationFn: async ({ plotId, saleId, form, files }) => {
+        const body = new FormData();
+        body.append(saleId ? "saleId" : "plotId", saleId ?? plotId);
+        body.append("form", JSON.stringify(form));
+        // A card reads well at this size, and goes up quickly from a phone.
+        for (const f of files) body.append("files", await shrinkPhoto(f, { over: 1024 * 1024, maxSide: 2200 }));
+        // Several photos take the reader longer than a plain save.
+        return api.post(`colony/projects/${projectId}/sales/photos`, { ...h, body, timeout: 180_000 }).json();
+      },
       onSuccess,
     }),
     cancelSale: useMutation<ColonySale, Error, string>({ mutationFn: (id) => api.post(`colony/projects/${projectId}/sales/${id}/cancel`, h).json(), onSuccess }),
