@@ -44,10 +44,13 @@ function world() {
   return { front, contacts, outbox, lookup, extract, state, say, all };
 }
 
-describe("the duty of each document (the owner's rates)", () => {
-  it("gift and release: blood relation or not, city or village; every rupee rounded up", () => {
-    expect(kinDeedDuty("gift", 2_682_575, true, true)).toMatchObject({ stamp: 181_074, registration: 21_461, total: 202_535 });
-    expect(kinDeedDuty("gift", 2_682_575, false, true)).toMatchObject({ stamp: 254_845, registration: 80_478 }); // like a sale
+describe("the duty of each document (SAMPADA's own duty page, 24-12-2026)", () => {
+  it("gift and release: family or not, city or village; every duty rounded up on its own", () => {
+    // Rs 4,41,600 in a village: gift in the family 11,040 + 4,416 + 1,104, release 2,208, fee 3,533 each.
+    expect(kinDeedDuty("gift", 441_600, true, false)).toMatchObject({ stamp: 16_560, registration: 3_533, total: 20_093, stampPct: 3.75 });
+    expect(kinDeedDuty("release", 441_600, true, false)).toMatchObject({ stamp: 2_208, registration: 3_533 });
+    expect(kinDeedDuty("gift", 2_682_575, true, true)).toMatchObject({ stamp: 181_076, registration: 21_461, total: 202_537, stampPct: 6.75 });
+    expect(kinDeedDuty("gift", 2_682_575, false, true)).toMatchObject({ stamp: 254_846, registration: 80_478 }); // like a sale
     expect(kinDeedDuty("gift", 1_000_000, false, false)).toMatchObject({ stamp: 65_000, registration: 30_000 });
     // SAMPADA, 05-12-2026: Rs 4,01,280 to a blood relation = 2,007 + 3,211.
     expect(kinDeedDuty("release", 401_280, true, false)).toMatchObject({ stamp: 2_007, registration: 3_211, total: 5_218 });
@@ -55,15 +58,27 @@ describe("the duty of each document (the owner's rates)", () => {
     expect(kinDeedDuty("release", 1_000_000, false, true)).toMatchObject({ stamp: 50_000, registration: 8_000 });
   });
 
-  it("lease: fixed under a year, then the slab on the higher of rent and value (confirmed 24-12-2026)", () => {
+  it("lease: fixed under a year, then the slab on the higher of a year's rent and the value; the fee without upkar", () => {
+    // Tried there: 3 years at Rs 95,123 a month, and 30 years at Rs 1,234, both on a value of Rs 4,41,600.
+    expect(leaseDuty({ rent: 95_123, months: 36 }, 441_600)).toMatchObject({ rent: 1_141_476, base: 1_141_476, stamp: 1_142, registration: 1_000 });
+    expect(leaseDuty({ rent: 1_234, months: 360 }, 441_600)).toMatchObject({ rent: 14_808, base: 441_600, stamp: 24_288, registration: 16_560, total: 40_848, stampPct: 5.5 });
     expect(leaseDuty({ rent: 10_000, months: 11 }, 9_000_000)).toMatchObject({ stamp: 500, registration: 1_000, total: 1_500 });
     const slab = (months: number) => leaseDuty({ rent: 1, months }, 10_000_000).stamp;
     expect([12, 60, 61, 120, 121, 240, 241, 359, 360].map(slab)).toEqual([10_000, 10_000, 50_000, 50_000, 100_000, 100_000, 200_000, 200_000, 550_000]);
-    expect(leaseRent({ rent: 10_000, months: 60, risePct: 5, riseEvery: 1 })).toBe(663_076);
-    expect(leaseDuty({ rent: 100_000, months: 60 }, 500_000)).toMatchObject({ rent: 6_000_000, base: 6_000_000, stamp: 6_000, registration: 4_500 });
+    expect(leaseRent({ rent: 10_000, months: 60, risePct: 5, riseEvery: 1 })).toBe(132_616); // an average year
+    expect(leaseRent({ rent: 10_000, months: 18 })).toBe(120_000);
+    expect(leaseDuty({ rent: 100_000, months: 120 }, 500_000)).toMatchObject({ rent: 1_200_000, base: 1_200_000, stamp: 6_000, registration: 4_500 });
   });
 
-  it("mortgage: EM 0.25% / 0.5% up to Rs 10 lakh, the deeds 1% / 9.5% + 0.8%", () => {
+  it("mortgage: EM 0.25% / 0.5% up to Rs 10 lakh, the deeds 1% + 0.8%, with possession like a sale", () => {
+    // Tried there: Rs 12,34,567 (1,544 + 1,544; 6,173 + 6,173, fee 9,877), Rs 30 crore (5 + 5 lakh),
+    // with possession Rs 10,00,000 outside a city and Rs 17,41,932 inside.
+    expect(loanDuty("emHome", 1_234_567)).toMatchObject({ stamp: 3_088, registration: 1_000 });
+    expect(loanDuty("mortgage", 1_234_567)).toMatchObject({ stamp: 12_346, registration: 9_877 });
+    expect(loanDuty("emBusiness", 300_000_000)).toMatchObject({ stamp: 1_000_000, registration: 1_000 });
+    expect(loanDuty("mortgagePossession", 1_000_000, false)).toMatchObject({ stamp: 65_000, registration: 8_000, stampPct: 6.5 });
+    expect(loanDuty("mortgagePossession", 1_741_932, true)).toMatchObject({ stamp: 165_485, registration: 13_936, stampPct: 9.5 });
+    expect([100_000_000, 100_000_001].map((a) => loanDuty("emHome", a).stampPct)).toEqual([0.25, 0.5]); // the home rate is for up to 10 crore
     expect(loanDuty("emHome", 2_500_000)).toMatchObject({ stamp: 6_250, registration: 1_000, total: 7_250 });
     expect(loanDuty("emBusiness", 500_000_000)).toMatchObject({ stamp: 1_000_000, full: 2_500_000, registration: 1_000 });
     expect(loanDuty("mortgage", 10_000_000)).toMatchObject({ stamp: 100_000, registration: 80_000 });
@@ -117,32 +132,34 @@ describe("conversations: every document's cost", () => {
     const kin = await w.say("1");
     expect(kin).toContain("📋 दान पत्र के खर्च का अनुमान");
     expect(kin).toContain("गाइडलाइन मूल्य: ₹26,82,575");
-    expect(kin).toContain("*कुल सरकारी खर्च: ₹2,02,535*");
+    expect(kin).toContain("*कुल सरकारी खर्च: ₹2,02,537*");
     expect(kin).toContain("Advocate Fees: ₹6,000");
-    expect(await w.say("किसी और को दें तो")).toContain("*कुल सरकारी खर्च: ₹3,35,323*");
+    expect(await w.say("किसी और को दें तो")).toContain("*कुल सरकारी खर्च: ₹3,35,324*");
     // The same property, another document.
     expect(await w.say("और हक त्याग का कितना खर्च")).toContain("हक किसके पक्ष में छोड़ रहे हैं?");
     expect(await w.say("2")).toContain("*कुल सरकारी खर्च: ₹1,55,590*");
   });
 
-  it("one sentence is enough; husband / wife is left to the office, never guessed", async () => {
+  it("one sentence is enough; husband and wife are family, a nephew is not", async () => {
     const w = world();
     expect(await w.say("dan patra ka kharch sudamapuri 1500 sqft plot corner boundary nahi")).toContain("क्र. 344 — सुदामापुरी");
-    await w.say("1");
-    const spouse = await w.say("patni ko");
-    expect(spouse).toContain("पति-पत्नी के बीच कौन सी दर लगेगी, यह ऑफिस पक्का करके बताएगा");
-    expect(w.state()).toMatchObject({ mode: "guide", step: "KIN" });
+    expect(await w.say("1")).toContain("(परिवार: माता-पिता, पति-पत्नी, बेटा-बेटी, बहू, भाई-बहन, पोता-पोती, नाती-नातिन।)");
+    expect(await w.say("patni ko")).toContain("(6.75%, परिवार में, नगर निगम / पालिका क्षेत्र)");
+    expect(await w.say("bhatije ko dein to")).toContain("(9.5%, परिवार से बाहर, नगर निगम / पालिका क्षेत्र)");
+    expect(await w.say("bahu ko")).toContain("6.75%, परिवार में");
+    // "नहीं" about something else is not about whom.
+    expect(await w.say("कॉर्नर नहीं है")).toContain("6.75%, परिवार में");
   });
 
-  it("a village: the road is asked (no parties for a release), and a gift there is marked as not final", async () => {
+  it("a village: the road is asked (no parties for a release), and a gift there has its own rate", async () => {
     const w = world();
     expect(await w.all("हक त्याग का खर्च", "ताल डोंगरपुर", "1", "6", "0.209 हेक्टेयर", "1", "1")).toContain("संपत्ति किस सड़क पर है?");
     expect(await w.say("1")).toContain("हक किसके पक्ष में");
     expect(await w.say("1")).toContain("*कुल सरकारी खर्च: ₹5,218*"); // SAMPADA's own figure
     expect(await w.say("इसी के दान पत्र का खर्च")).toContain("दान किसे");
     const gift = await w.say("bete ko");
-    expect(gift).toContain("*कुल सरकारी खर्च: ₹30,298*");
-    expect(gift).toContain("गाँव की संपत्ति में दान की पक्की दर ऑफिस बताएगा");
+    expect(gift).toContain("स्टाम्प शुल्क: ₹15,049 (3.75%, परिवार में, गाँव)");
+    expect(gift).toContain("*कुल सरकारी खर्च: ₹18,260*");
   });
 
   it("lease: 11 months at once; 5 years by its rent and the property's value", async () => {
@@ -154,11 +171,15 @@ describe("conversations: every document's cost", () => {
     expect(await w.say("5 साल")).toContain("हर महीने का किराया");
     expect(await w.say("10,000, हर साल 5% बढ़ेगा")).toContain("कॉलोनी, मोहल्ले या गाँव का नाम");
     const t = await w.all("सुदामापुरी", "1", "4", "500 sqft", "2", "1", "500", "10");
-    expect(t).toContain("पूरे समय का किराया: ₹6,63,076 (5 साल, किराया ₹10,000 महीना, हर साल 5% बढ़ेगा)");
-    expect(t).toContain("स्टाम्प शुल्क: ₹2,335 (गाइडलाइन मूल्य का 0.1%, क्योंकि वह पूरे किराये से ज़्यादा है)");
+    expect(t).toContain("पट्टा: 5 साल, किराया ₹10,000 महीना, हर साल 5% बढ़ेगा\nएक साल का औसत किराया: ₹1,32,616");
+    expect(t).toContain("स्टाम्प शुल्क: ₹2,335 (गाइडलाइन मूल्य का 0.1%, क्योंकि वह साल के किराये से ज़्यादा है)");
     const ten = await w.say("10 साल हो तो");
     expect(ten).toContain("गाइडलाइन मूल्य का 0.5%");
     expect(ten).toContain("10 साल पुराना"); // the building's age is not the lease's time
+    // Thirty years: 5% and upkar on it; the fee is 3/4 of the 5% alone.
+    const thirty = await w.say("30 साल का पट्टा हो तो");
+    expect(thirty).toContain("स्टाम्प शुल्क: ₹1,28,381 (गाइडलाइन मूल्य का 5.5%");
+    expect(thirty).toContain("पंजीयन शुल्क: ₹87,533 (सरकारी स्टाम्प 5% का 3/4)");
   });
 
   it("mortgage: which one, the amount, then a changed amount or kind; '1' asks its papers", async () => {
@@ -171,6 +192,14 @@ describe("conversations: every document's cost", () => {
     expect(await w.say("business loan")).toContain("स्टाम्प शुल्क: ₹25,000 (0.5%)");
     expect(await w.say("1")).toBe(LOAN_PAPERS);
     expect(w.state()).toMatchObject({ mode: "draft", usual: true, requested: "बंधक पत्र" });
+    // With possession: where the property is changes the stamp, so it is asked, and can be changed after.
+    const held = world();
+    expect(await held.say("बंधक कब्ज़े के साथ 10 लाख का खर्च")).toBe("संपत्ति कहाँ है? नंबर लिखें:\n1. नगर निगम / नगर पालिका में\n2. गाँव में");
+    expect(await held.say("pata nahi")).toContain("समझ नहीं आया। संपत्ति कहाँ है?");
+    expect(await held.say("gaon me")).toContain("स्टाम्प शुल्क: ₹65,000 (6.5%, गाँव)");
+    expect(await held.say("nagar nigam me ho to")).toContain("स्टाम्प शुल्क: ₹95,000 (9.5%, नगर निगम / पालिका क्षेत्र)");
+    expect(await world().say("kabje ke sath bandhak 10 lakh gaon me kharcha")).toContain("*कुल सरकारी खर्च: ₹73,000*");
+    expect(await world().all("2", "5", "4", "2")).toContain("लोन की रकम कितनी है?");
     // Everything said at once is not asked again; a greeting leaves the questions.
     expect(await world().say("बंधक बिना कब्ज़े 1 करोड़ का खर्च")).toContain("*कुल सरकारी खर्च: ₹1,80,000*");
     expect(await world().all("EM ka stamp kitna lagega", "hi")).toBe(MENU_TEXT);

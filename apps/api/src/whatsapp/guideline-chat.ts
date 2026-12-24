@@ -34,7 +34,7 @@ import {
   stampDuty,
 } from "./guideline/calculator.js";
 import { rupees } from "./guideline/calculator.js";
-import { kinDeedDuty, leaseDuty, type LeaseTerms } from "./guideline/deed-duty.js";
+import { FAMILY_HI, kinDeedDuty, leaseDuty, type LeaseTerms } from "./guideline/deed-duty.js";
 import { GUIDELINE_YEAR } from "./guideline/gwalior-2026-27.data.js";
 import { ALL_DISTRICTS, detectDistrict, districtByKey, districtRows, scanDistricts } from "./guideline/districts.js";
 import { canBeName, isEveryday } from "./everyday-words.js";
@@ -113,7 +113,7 @@ export interface GuideState {
   buyer?: Buyer | null;
   /** Gift, release or lease instead of a registry. */
   deed?: GuideDeed | null;
-  /** Gift / release: to a blood relation. */
+  /** Gift / release: to a member of the family (the Act's list: FAMILY_HI). */
   kin?: boolean | null;
   /** The guideline value read from the customer's old registry: the property is not asked again. */
   paper?: { value: number; urban: boolean } | null;
@@ -428,10 +428,12 @@ export const GUIDE_ASK_CORNER = "क्या प्लॉट कॉर्नर
 export const GUIDE_ASK_BOUNDARY = "क्या प्लॉट पर बाउंड्री वॉल बनी है या नींव भरी है? नंबर लिखें:\n1. हाँ\n2. नहीं";
 export const GUIDE_ASK_ROAD =
   "संपत्ति किस सड़क पर है? नंबर लिखें:\n1. सामान्य सड़क\n2. ज़िला मार्ग\n3. राज्य मार्ग (SH)\n4. नेशनल हाईवे (NH)\n(SH या NH का बायपास भी उसी में गिना जाता है।)";
+const KIN_CHOICES = `नंबर लिखें:\n1. परिवार में\n2. परिवार से बाहर\n(परिवार: ${FAMILY_HI}।)`;
 export const GUIDE_ASK_KIN: Record<"gift" | "release", string> = {
-  gift: "दान किसे कर रहे हैं? नंबर लिखें:\n1. खून का रिश्ता\n2. कोई और\n(खून का रिश्ता: माता-पिता, बेटा-बेटी, भाई-बहन जैसे।)",
-  release: "हक किसके पक्ष में छोड़ रहे हैं? नंबर लिखें:\n1. खून का रिश्ता\n2. कोई और\n(खून का रिश्ता: माता-पिता, बेटा-बेटी, भाई-बहन जैसे।)",
+  gift: `दान किसे कर रहे हैं? ${KIN_CHOICES}`,
+  release: `हक किसके पक्ष में छोड़ रहे हैं? ${KIN_CHOICES}`,
 };
+export const kinHi = (kin: boolean | null | undefined) => (kin ? "परिवार में" : "परिवार से बाहर");
 export const GUIDE_ASK_LEASE_TIME = "पट्टा कितने समय का है? साल या महीने लिखें (जैसे: 11 महीने, 5 साल, 30 साल)।";
 export const GUIDE_ASK_LEASE_RENT = "हर महीने का किराया कितना है? (जैसे: 10,000)\nकिराया बीच में बढ़ना हो तो वो भी लिखें (जैसे: 10,000, हर साल 5% बढ़ेगा)।";
 export const GUIDE_PDF_HINT = "सही गाइडलाइन के लिए उसी संपत्ति की पुरानी रजिस्ट्री की PDF या सभी पन्नों की फ़ोटो यहीं भेजें।";
@@ -501,23 +503,55 @@ export function rowRoad(e: GuidelineEntry): 1 | -1 | 0 {
   if (new RegExp(`${road} पर ?\\)?$`).test(n)) return 1;
   return new RegExp(`${road} ?(?:से ?(?:अन्दर|अंदर|हटकर|हट कर|दूर)|छोड़? ?कर)[^()]{0,16}\\)?$`).test(n) ? -1 : 0;
 }
-/** Husband / wife: not a blood relation, and the office has yet to say which rate it takes. */
-const SPOUSE = /पत्नी|पति(?![\u0900-\u097f])|(?<![a-z])(?:patni|pati|wife|husband|biwi|बीवी)(?![a-z])/i;
+// ---------- who a gift or release is for ----------
+/** Only as whole words: "son" is not in "person", nor "मां" in "मांग". Nukta letters in one form (NFC). */
+const whole = (...w: string[]) => String.raw`(?<![a-z\u0900-\u097f])(?:${w.join("|").normalize("NFC")})(?![a-z\u0900-\u097f])`;
+const SON = "बेट[ाेों]+|पुत्र|लड़क[ाेों]+|bet(?:a|e|ey|o|on)|putra?|ladk[ae]|son";
+const DAUGHTER = "बेट(?:ी|ियों|ियाँ)|बिटिया|पुत्री|लड़की|bet(?:i|iyo|iyon)|bitiya|putri|ladki|daughter";
+const WIFE = "पत्नी|बीवी|घरवाली|patni|bi[vw]i|wife|gharwali";
+const FAMILY_WORDS = [SON, DAUGHTER, WIFE, "पति|पतिदेव|pati|husband", "माता|पिता|पापा|मम्मी|माँ|मां|बाप|mata|pita|papa|mummy|maa|father|mother|parents?", "भाई(?:यों)?|बहन(?:ों)?|bhai(?:yo|yon)?|bah[ae]n|beh[ae]n|brothers?|sisters?", "बहू|बहु|बहुएँ|bahu|daughter\\s*in\\s*law", "पोत[ाेीों]+|नात[ीि]न?|पोतियों|pot[aei]|nati|naatin?|natin|grand\\s*(?:son|daughter|children|child)", "बच्च[ाेीों]+|bac+h+[aeo]n?|children|kids?"];
+/** Relations, but not on the Act's list; and "भाई का बेटा", "पत्नी के भाई": one relation of another. */
+const NOT_FAMILY = new RegExp(
+  whole(
+    "दामाद|damaa?d|son\\s*in\\s*law", "सास|ससुर|sasu?r|saas|(?:mother|father|brother|sister)\\s*in\\s*law", "भाभी|bhabhi", "जीजा|जिजा|बहनोई|jija|bahnoi", "साल[ाेी]|sal[aei]", "देवर|जेठ|ननद|de[vw]ar|jeth|nanad", "चाच[ाी]|ताऊ|ताई|chach[aiu]|tau|uncle|aunt(?:y|ie)?", "माम[ाी]|मौस[ाी]|बुआ|फूफा|mam[ai]|maus[ai]|bua|phoo?pha", "भतीज[ाेी]|भां?ज[ाेी]|भाँज[ाेी]|bhatij[aei]|bhanj[aei]|nephew|niece", "दाद[ाी]|नान[ाी]|dad[ai]|nan[ai]|grand\\s*(?:father|mother)", "cousin",
+  ),
+  "i",
+);
+const ONE_OF_ANOTHER = new RegExp(`${whole(...FAMILY_WORDS)}\\s*(?:का|के|की|ka|ke|ki)\\s*${whole(...FAMILY_WORDS)}`, "i");
+/** ... except a son's or daughter's child (grandchild) and a son's wife (daughter-in-law). */
+const STILL_FAMILY = new RegExp(`${whole(SON, DAUGHTER)}\\s*(?:का|के|की|ka|ke|ki)\\s*${whole(SON, DAUGHTER, "बच्च[ाेीों]+|bac+h+[aeo]n?")}|${whole(SON)}\\s*(?:का|के|की|ka|ke|ki)\\s*${whole(WIFE)}`, "i");
+const FAMILY = new RegExp(whole(...FAMILY_WORDS), "i");
+/** Said of a relative: true = on the Act's list, false = a relation outside it, null = none named. */
+function relativeSaid(text: string): boolean | null {
+  const s = text.normalize("NFC");
+  if (NOT_FAMILY.test(s)) return false;
+  if (ONE_OF_ANOTHER.test(s)) return STILL_FAMILY.test(s);
+  return FAMILY.test(s) ? true : null;
+}
+/** Said in words, whatever else the message holds: "पत्नी को", "परिवार से बाहर", "दोस्त को"; null = nothing about whom ("कॉर्नर नहीं है"). */
+export function kinSaid(text: string): boolean | null {
+  const r = relativeSaid(text);
+  if (r === false) return false;
+  const family = /खून|khoon|blood|रिश्त|risht|परिवार|pari[vw]ar|family/i.test(text);
+  if (/किसी\s*और|दोस्त|(?<![a-z])(?:kisi\s*(?:aur|or)|dost|friend)(?![a-z])/i.test(text) || (family && /बाहर|bahar|नही|नहीं|nahi|nhi|(?<![a-z])not(?![a-z])/i.test(text))) return false;
+  return r ?? (family ? true : null);
+}
+/** The answer to GUIDE_ASK_KIN: 1 / 2 or the words. */
 export function readKin(text: string): boolean | null {
   const n = bare(text);
   if (n === "1") return true;
   if (n === "2") return false;
-  if (/बाहर|और\s*को|किसी\s*और|दूसर|dusr|doosr|bahar|other|friend|दोस्त|dost|nahi|नहीं|नही/i.test(text)) return false;
-  if (/खून|khoon|blood|रिश्त|risht|rist|परिवार|parivar|family|बेट|bet[aei]|पुत्र|putr|भाई|bhai|बहन|bahan|behan|माता|पिता|mata|pita|papa|mummy|maa\b|son\b|daughter|brother|sister|पोत|pot[aei]\b/i.test(text)) return SPOUSE.test(text) ? null : true;
-  return null;
+  return kinSaid(text) ?? (/बाहर|और\s*को|दूसर|dusr|doosr|bahar|other|nahi|नहीं|नही/i.test(text) ? false : null);
 }
-const BLOOD_NAMED = new RegExp(
-  String.raw`(?<![a-z\u0900-\u097f])(?:बेट[ाेी]|पुत्री?|भाई|बहन|माता|पिता|पापा|मम्मी|माँ|मां|पोत[ाेी]|नात[ीि]|bet(?:a|e|i|ey)|putri?a?|bhai|bah[ae]n|beh[ae]n|mata|pita|papa|mummy|maa|pot[aei]|son|daughter|brother|sister|father|mother)(?:\s*(?:जी|ji))?\s+(?:को|के|का|की|ने|से|अपन[ाेी]|ko|ke|ka|ki|ne|se|apn[aei])(?![a-z\u0900-\u097f])`,
-  "i",
-);
-/** "बेटे को दान करना है", "behan apna hissa chhod rahi hai": who it is for, said with the document ("bhai, ..." alone is only an address). */
-export const kinFacts = (text: string): boolean | null =>
-  SPOUSE.test(text) ? null : BLOOD_NAMED.test(text.normalize("NFC")) ? true : /किसी\s*और|दोस्त|(?<![a-z])(?:kisi\s*(?:aur|or)|dost|friend)(?![a-z])/i.test(text) ? false : null;
+const FAMILY_NAMED = new RegExp(`${whole(...FAMILY_WORDS)}(?:\\s*(?:जी|ji))?\\s+(?:को|के|का|की|ने|से|अपन[ाेी]|ko|ke|ka|ki|ne|se|apn[aei])(?![a-z\\u0900-\\u097f])(?!\\s*(?:मंदिर|मन्दिर|मढ़िया|mandir))`, "i");
+/** "बेटे को दान करना है", "patni ko gift", "behan apna hissa chhod rahi hai": who it is for, said with the document ("भाई, ..." alone is only an address). */
+export function kinFacts(text: string): boolean | null {
+  const s = text.normalize("NFC");
+  if (NOT_FAMILY.test(s) || (ONE_OF_ANOTHER.test(s) && !STILL_FAMILY.test(s))) return null; // "चाचा की ज़मीन बेटे को": asked, not guessed
+  const family = FAMILY_NAMED.test(s);
+  const other = /किसी\s*और|दोस्त|(?<![a-z])(?:kisi\s*(?:aur|or)|dost|friend)(?![a-z])/i.test(s);
+  return family === other ? null : family;
+}
 const COUNT_WORDS: Record<string, number> = {
   एक: 1, ek: 1, दो: 2, do: 2, तीन: 3, teen: 3, tin: 3, चार: 4, char: 4, chaar: 4, पाँच: 5, पांच: 5, panch: 5, paanch: 5, छह: 6, छः: 6, chhe: 6, che: 6,
   सात: 7, saat: 7, आठ: 8, aath: 8, नौ: 9, nau: 9, दस: 10, das: 10, dus: 10, ग्यारह: 11, gyarah: 11, gyara: 11, बारह: 12, barah: 12, पंद्रह: 15, पन्द्रह: 15, pandrah: 15,
@@ -728,8 +762,6 @@ export function shortLeaseText(months: number, fees: WaOfficeFees): string {
   ].join("\n");
 }
 
-/** A gift to a blood relation in a village: 6.75% is not yet checked on SAMPADA there (work list, row 31). */
-export const VILLAGE_GIFT_NOTE = "(गाँव की संपत्ति में दान की पक्की दर ऑफिस बताएगा।)";
 /** "9 साल, किराया ₹12,000 महीना, हर साल 5% बढ़ेगा". */
 export const leaseHi = (l: Partial<LeaseTerms>) =>
   [monthsHi(l.months ?? 0), ...((l.months ?? 0) >= 12 && l.rent ? [`किराया ₹${inr(Math.round(l.rent))} महीना`] : []), ...(l.risePct ? [`हर ${(l.riseEvery ?? 1) > 1 ? `${l.riseEvery} ` : ""}साल ${l.risePct}% बढ़ेगा`] : [])].join(", ");
@@ -740,11 +772,10 @@ function deedDutyLines(urban: boolean, value: number, fees: WaOfficeFees, d: Dee
   if (d.deed === "lease") {
     const x = leaseDuty(d.lease!, value);
     return [
-      `पूरे समय का किराया: ₹${inr(x.rent)} (${leaseHi(d.lease!)})`,
-      x.stampPct == null
-        ? `स्टाम्प शुल्क: ₹${inr(x.stamp)} (1 साल से कम के पट्टे पर तय)`
-        : `स्टाम्प शुल्क: ₹${inr(x.stamp)} (${x.base === x.rent ? "पूरे किराये" : "गाइडलाइन मूल्य"} का ${x.stampPct}%, क्योंकि वह ${x.base === x.rent ? "गाइडलाइन मूल्य" : "पूरे किराये"} से ज़्यादा है)`,
-      `पंजीयन शुल्क: ₹${inr(x.registration)}${x.stampPct == null ? "" : " (स्टाम्प का 3/4)"}`,
+      `पट्टा: ${leaseHi(d.lease!)}`,
+      `एक साल का ${d.lease!.risePct ? "औसत " : ""}किराया: ₹${inr(x.rent)}`,
+      `स्टाम्प शुल्क: ₹${inr(x.stamp)} (${x.base === x.rent ? "साल के किराये" : "गाइडलाइन मूल्य"} का ${x.stampPct}%, क्योंकि वह ${x.base === x.rent ? "गाइडलाइन मूल्य" : "साल के किराये"} से ज़्यादा है${x.stamp === 500 ? "; कम से कम ₹500" : ""})`,
+      `पंजीयन शुल्क: ₹${inr(x.registration)} (${x.registration === 1000 ? "कम से कम ₹1,000" : x.stampPct === 5.5 ? "सरकारी स्टाम्प 5% का 3/4" : "स्टाम्प का 3/4"})`,
       `*कुल सरकारी खर्च: ₹${inr(x.total)}*`,
       fee,
     ];
@@ -752,12 +783,10 @@ function deedDutyLines(urban: boolean, value: number, fees: WaOfficeFees, d: Dee
   const deed = d.deed as "gift" | "release";
   const x = kinDeedDuty(deed, value, !!d.kin, urban);
   return [
-    `स्टाम्प शुल्क: ₹${inr(x.stamp)} (${x.stampPct}%, ${d.kin ? "खून के रिश्ते में" : "रिश्ते से बाहर"}${deed === "release" && x.stamp === 1000 ? "; कम से कम ₹1,000" : ""})`,
+    `स्टाम्प शुल्क: ₹${inr(x.stamp)} (${x.stampPct}%, ${kinHi(d.kin)}${deed === "gift" ? (urban ? ", नगर निगम / पालिका क्षेत्र" : ", गाँव") : ""}${deed === "release" && x.stamp === 1000 ? "; कम से कम ₹1,000" : ""})`,
     `पंजीयन शुल्क: ₹${inr(x.registration)} (${x.regPct}%)`,
     `*कुल सरकारी खर्च: ₹${inr(x.total)}*`,
     fee,
-    // Not yet checked on SAMPADA for a village (work list, row 31): said so, never as final.
-    ...(deed === "gift" && d.kin && !urban ? [VILLAGE_GIFT_NOTE] : []),
   ];
 }
 
@@ -1267,7 +1296,8 @@ const CHANGE_WORDS = new Set(
     "सिंचित असिंचित डायवर्टेड डायवर्सन sinchit asinchit irrigated unirrigated diverted diversion rcc rbc आरसीसी टिनशेड tin shed " +
     "लाख हज़ार हजार करोड़ करोड lakh lakhs lac lacs hazar hajar hazaar crore cr k " +
     // to whom, and a lease's own
-    "खून रिश्ते रिश्तेदार परिवार किसी बाहर दूसरे दोस्त भाई बहन बेटा बेटे बेटी पुत्र पुत्री माता पिता माँ मां पापा पोता पोती khoon khun rishte rishtedar parivar family kisi bahar dusre doosre dost friend bhai bahan behan beta bete beti putra putri mata pita maa papa pota poti son daughter brother sister blood relation other " +
+    "खून रिश्ते रिश्तेदार परिवार किसी बाहर दूसरे दोस्त भाई बहन बेटा बेटे बेटी पुत्र पुत्री माता पिता माँ मां पापा पोता पोती नाती नातिन पति पत्नी बीवी बहू बच्चे बच्चों दामाद भाभी चाचा मामा भतीजा भतीजे भांजा भांजे ससुर सास अंदर khoon khun rishte rishtedar parivar family kisi bahar dusre doosre dost friend bhai bahan behan beta bete beti putra putri mata pita maa papa pota poti nati natin pati patni biwi bivi wife husband bahu bacche bachhe bacho damad bhabhi chacha mama bhatija bhatije bhanja bhanje sasur saas andar son daughter brother sister blood relation other " +
+    "दूँ दूं करूँ करूं dein doon dun du karu karun दान हक हक़ त्याग पत्र पट्टा पट्टे लीज लीज़ किरायानामा dan daan gift hak haq tyag release patra deed patta patte lease kirayanama " +
     "किराया किराये किराए महीना महीने माह सालाना बढ़ेगा बढ़े बढ़ोतरी प्रतिशत kiraya kiraye rent mahina mahine month months monthly yearly salana badhega badhe percent"
   )
     .normalize("NFC")
@@ -1308,7 +1338,7 @@ export function guideAgain(g: GuideState, text: string, fees: WaOfficeFees, give
     if (/lift|लिफ्ट|लिफ़्ट/i.test(said)) n.lift = !/नही|नहीं|nahi|nhi|no\b|बिना|bina/i.test(said);
   }
   if ((g.deed === "gift" || g.deed === "release") && !/^\s*\d/.test(normDigits(said))) {
-    const k = readKin(said);
+    const k = kinSaid(said);
     if (k != null) n.kin = k;
   }
   if (g.deed === "lease") {
@@ -1506,7 +1536,7 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
     case "KIN": {
       const deed = g.deed === "release" ? "release" : "gift";
       const k = readKin(text);
-      if (k == null) unclear = SPOUSE.test(text) ? `पति-पत्नी के बीच कौन सी दर लगेगी, यह ऑफिस पक्का करके बताएगा। अनुमान के लिए चुनें:\n${GUIDE_ASK_KIN[deed]}` : GUIDE_ASK_KIN[deed];
+      if (k == null) unclear = GUIDE_ASK_KIN[deed];
       next = { ...g, kin: k };
       break;
     }
@@ -1552,7 +1582,7 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
     }
   }
   if (unclear && said) return { state: g, replies: [`✅ राशि ₹${inr(said)} नोट कर ली। ${unclear}`] };
-  if (unclear) return { state: g, replies: [g.step === "AREA" || g.step === "NAME" || g.step === "DISTRICT" || g.step === "AGRI_AREA" || g.step === "FLOORS" || g.step === "LEASE_TIME" || SPOUSE.test(text) ? unclear : `समझ नहीं आया। ${unclear}`] };
+  if (unclear) return { state: g, replies: [g.step === "AREA" || g.step === "NAME" || g.step === "DISTRICT" || g.step === "AGRI_AREA" || g.step === "FLOORS" || g.step === "LEASE_TIME" ? unclear : `समझ नहीं आया। ${unclear}`] };
   // Anything else the answer also says (e.g. the area together with the type).
   const turn = guideNext(mergeFacts(next, f), fees, given);
   return lakhNote ? { ...turn, replies: [lakhNote, ...turn.replies] } : turn;

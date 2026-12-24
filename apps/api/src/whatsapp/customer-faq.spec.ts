@@ -99,7 +99,8 @@ describe("everyday questions, in every kind of writing", () => {
   it("the owner's corrections are said as given", () => {
     expect(faqAnswer("loan wala makan bechna hai")!.text).toContain("बंधक मुक्त");
     const gift = faqAnswer("dan patra banwana hai")!.text;
-    expect(gift).toContain("गाइडलाइन मूल्य का 6.75% स्टाम्प और 0.8% पंजीयन शुल्क");
+    expect(gift).toContain("गाइडलाइन मूल्य का 6.75% स्टाम्प (गाँव में 3.75%) और 0.8% पंजीयन शुल्क");
+    expect(gift).toContain("पति-पत्नी, बेटा-बेटी, बहू");
     expect(gift).toContain("रजिस्ट्री (विक्रय पत्र) के बराबर");
     expect(gift).toContain("2 गवाह");
     expect(faqAnswer("bhai ke naam property transfer karni hai")!.text).toContain("6.75%");

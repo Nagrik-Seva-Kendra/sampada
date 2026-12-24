@@ -8,16 +8,21 @@ const PHONE = "919876543210";
 const ORG = "org-1";
 
 describe("satisfaction texts", () => {
-  const d = { deedType: "sale", buyerName: "श्याम", buyerRelation: "पत्नी", amount: 1_000_000, guideline: { marketValue: 1_200_000, stamp: { sdPct: 0.075 } }, geoTagMode: "STAFF", regDate: "2026-10-15" };
+  const d = { deedType: "sale", buyerName: "श्याम", buyerRelation: "पत्नी", amount: 1_000_000, guideline: { marketValue: 1_200_000, stamp: { sdPct: 0.095 } }, geoTagMode: "STAFF", regDate: "2026-10-15" };
 
   it("full cost up front: on the higher value, woman buyer 1%, office fee, geo-tag line, total", () => {
     const t = fullCostText(d, DEFAULT_OFFICE_FEES, 250)!;
     expect(t).toContain("गणना ₹12,00,000 पर");
-    expect(t).toContain("स्टाम्प शुल्क (7.5%): ₹90,000");
+    expect(t).toContain("स्टाम्प शुल्क (9.5%): ₹1,14,000");
     expect(t).toContain("पंजीयन शुल्क (महिला क्रेता 1%): ₹12,000");
     expect(t).toMatch(/Advocate Fees: ₹[\d,]+/);
     expect(t).toContain("₹250 प्रति फ़ोटो");
     expect(t).toMatch(/कुल लगभग: ₹[\d,]+ \+ जियो-टैग/);
+    // Above the guideline: as SAMPADA had it on 24-12-2026 (stamp 35,765, the fee on the guideline value only).
+    const above = fullCostText({ deedType: "sale", buyerRelation: "पुत्र", amount: 777_777, guideline: { marketValue: 441_600, stamp: { sdPct: 0.065 } } }, DEFAULT_OFFICE_FEES, 250)!;
+    expect(above).toContain("गाइडलाइन मूल्य ₹4,41,600 और रजिस्ट्री राशि ₹7,77,777 पर");
+    expect(above).toContain("स्टाम्प शुल्क (6.5%, ऊपर की राशि पर 2.1%): ₹35,765");
+    expect(above).toContain("पंजीयन शुल्क (3%, गाइडलाइन पर): ₹13,248");
     expect(fullCostText({ deedType: "sale", buyerRelation: "पुत्र" }, DEFAULT_OFFICE_FEES, 250)).toContain("स्टाफ पूरा खर्च बताएगा");
     expect(fullCostText({ deedType: "other" }, DEFAULT_OFFICE_FEES, 250)).toBeNull();
   });

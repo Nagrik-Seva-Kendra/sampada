@@ -108,7 +108,10 @@ describe("the ways a cost is asked", () => {
     expect(kinFacts("बेटे को मकान दान करना है")).toBe(true);
     expect(kinFacts("behan apna hissa chhod rahi hai")).toBe(true);
     expect(kinFacts("bhai dan patra ka kharcha batao")).toBeNull(); // only an address
-    expect(kinFacts("पत्नी को दान")).toBeNull(); // the office tells
+    expect(kinFacts("पत्नी को दान")).toBe(true); // on the Act's list, with the daughter-in-law and grandchildren
+    expect(kinFacts("bahu ko gift karna hai")).toBe(true);
+    expect(kinFacts("chacha ki zameen bete ko")).toBeNull(); // two relations: asked
+    expect(kinFacts("माता के मंदिर के पास प्लॉट दान")).toBeNull();
     expect(kinFacts("किसी और को दान करना है")).toBe(false);
   });
 

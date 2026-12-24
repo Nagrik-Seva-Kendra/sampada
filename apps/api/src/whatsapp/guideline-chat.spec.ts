@@ -125,7 +125,10 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
     expect(a.text).toContain("+ कॉर्नर 10%");
     expect(a.text).not.toContain("रजिस्ट्री राशि");
     expect(a.text).not.toContain("ऊपर की राशि");
-    expect(a.stamp.male.stampDuty).toBe(Math.ceil(Math.ceil(calc.value) * 0.095));
+    // Each duty rounded up on its own, as SAMPADA does: 5% govt, 3% municipal, 1% janpad, upkar 10% of govt.
+    const g = Math.ceil(calc.value);
+    const govt = Math.ceil(g * 0.05);
+    expect(a.stamp.male.stampDuty).toBe(govt + Math.ceil(g * 0.03) + Math.ceil(g * 0.01) + Math.ceil(govt * 0.1));
   });
 });
 

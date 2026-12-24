@@ -5,6 +5,7 @@
  * the customer is told so -- never the bare menu. Pure; the figures are the
  * same ones the cost estimate uses (wa-smart.ts, guideline-chat.ts).
  */
+import { FAMILY_HI } from "./guideline/deed-duty.js";
 import { normDigits } from "./intake-rules.js";
 import { PAPERS_TEXT } from "./papers.js";
 import { ANYWHERE_RULES, geoTagConfig } from "./registry-flow.js";
@@ -63,7 +64,7 @@ const PROPERTY_WORD = /registry|registri|रजिस्ट्री|property|�
 const KHASRA_ASK = /कहाँ|कहां|kahan|kaha\b|kaise|कैसे|milega|मिलेगा|milegi|मिलेगी|nikal|निकल|where|how/i;
 
 const SELL = /बेच|bech|sell|sale|बिक|bik|registry|registri|रजिस्ट्री|transfer|ट्रांसफर|नाम कर|naam kar/i;
-const GIFT_DUTY = "खून के रिश्ते (blood relation) में दान पर गाइडलाइन मूल्य का 6.75% स्टाम्प और 0.8% पंजीयन शुल्क लगता है; दूसरे किसी को दान करने पर रजिस्ट्री (विक्रय पत्र) के बराबर शुल्क लगता है।";
+const GIFT_DUTY = `परिवार में दान पर गाइडलाइन मूल्य का 6.75% स्टाम्प (गाँव में 3.75%) और 0.8% पंजीयन शुल्क लगता है। परिवार: ${FAMILY_HI}। दूसरे किसी को दान करने पर रजिस्ट्री (विक्रय पत्र) के बराबर शुल्क लगता है।`;
 /** Notes for other documents, added to "हम ... भी बनाते हैं". */
 const DOC_NOTES: Record<string, string> = {
   "दान पत्र": `दान पत्र का रजिस्टर्ड होना और 2 गवाह ज़रूरी हैं; दान लेने वाला देने वाले के जीवनकाल में ही उसे स्वीकार करे (TPA धारा 122–123)।\n${GIFT_DUTY}`,

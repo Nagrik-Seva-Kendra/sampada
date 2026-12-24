@@ -57,7 +57,7 @@ it("answers typed in the chat cost what the office calculator says", () => {
       BOUNDARY: () => yesNo(foundation),
       LIFT: () => yesNo(lift),
       ROAD: () => pick({ 0: ["1", "सामान्य सड़क"], 20: ["2", "ज़िला मार्ग"], 50: ["3", "SH", "राज्य मार्ग"], 100: ["4", "NH", "नेशनल हाईवे"] }[road]!),
-      KIN: () => pick(kin ? ["1", "बेटे को", "khoon ka rishta"] : ["2", "किसी और को"]),
+      KIN: () => pick(kin ? ["1", "बेटे को", "patni ko", "bahu ke naam", "khoon ka rishta"] : ["2", "किसी और को", "भतीजे को", "bhai ke bete ko"]),
       AMOUNT: () => (deal ? pick([`${deal / 1e5} लाख`, `${deal / 1e5} lakh`, String(deal)]) : pick(["नहीं", "nahi"])),
       BUILD_KIND: () => (kind === "mixed" ? pick(["5", "नीचे दुकान ऊपर मकान"]) : pick(["1", kind === "shop" ? "दुकान" : "RCC"])),
       FLOORS: () => `${floors.map((f) => digits(f.area)).join(", ")} ${unit === "sqft" ? "वर्गफुट" : "वर्गमीटर"}`,
@@ -98,15 +98,18 @@ it("answers typed in the chat cost what the office calculator says", () => {
     const sale = stampDuty(raw, entry, deal);
     let man = sale.male.stampDuty + sale.male.registration;
     let woman = sale.female.stampDuty + sale.female.registration;
-    if (deed === "gift") man = upRupee(value * (kin ? 0.0675 : isNigamArea(entry) ? 0.095 : 0.065)) + upRupee(value * (kin ? 0.008 : 0.03));
+    if (deed === "gift") {
+      const govt = upRupee(value * (kin ? 0.025 : 0.05));
+      man = govt + (isNigamArea(entry) ? upRupee(value * 0.03) : 0) + upRupee(value * 0.01) + upRupee(govt * 0.1) + upRupee(value * (kin ? 0.008 : 0.03));
+    }
     if (deed === "release") man = Math.max(1000, upRupee(value * (kin ? 0.005 : 0.05))) + upRupee(value * 0.008);
     if (deed === "lease") {
       const months = lease.years * 12;
       let rent = 0;
       for (let m = 0; m < months; m++) rent += lease.rent * (1 + lease.rise / 100) ** Math.floor(Math.floor(m / 12) / (lease.rise ? lease.every : 1));
-      const pct = months <= 60 ? 0.1 : months <= 120 ? 0.5 : months <= 240 ? 1 : months < 360 ? 2 : 5.5;
-      const stamp = Math.max(500, upRupee((Math.max(upRupee(rent), value) * pct) / 100));
-      man = stamp + Math.max(1000, upRupee(stamp * 0.75));
+      const pct = months <= 60 ? 0.1 : months <= 120 ? 0.5 : months <= 240 ? 1 : months < 360 ? 2 : 5;
+      const govt = Math.max(500, upRupee((Math.max(upRupee(rent / lease.years), value) * pct) / 100));
+      man = govt + (pct === 5 ? upRupee(govt * 0.1) : 0) + Math.max(1000, upRupee(govt * 0.75));
     }
     if (deed) woman = man;
     expect(t.sum, where).toMatchObject({ value, total: man, woman });

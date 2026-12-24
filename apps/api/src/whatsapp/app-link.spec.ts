@@ -33,19 +33,24 @@ describe("the app's code", () => {
     // Taken from the page: if either side changes its checks, this breaks first.
     expect(SUDAMAPURI).toBe("NSK-gwalior-343-xdr");
     expect(codeCheck("NSK-gwalior-343-xdr-SP-a1500f-r100-c-jb-d4000000")).toBe("s5");
-    expect(readAppMessage("NSK-loan-h-d2500000-zlp")).toEqual({ kind: "loan", deed: "emHome", amount: 2_500_000 });
+    expect(readAppMessage("NSK-loan-h-d2500000-zlp")).toEqual({ kind: "loan", deed: "emHome", amount: 2_500_000, urban: null });
+    // With possession the code says where: p = inside a nagar nigam / palika, v = a village.
+    expect(["p", "v"].map((k) => readAppMessage(seal(`NSK-loan-${k}-d1000000`)))).toEqual([
+      { kind: "loan", deed: "mortgagePossession", amount: 1_000_000, urban: true },
+      { kind: "loan", deed: "mortgagePossession", amount: 1_000_000, urban: false },
+    ]);
   });
 
   it("gives the same place, property and sum: plot, house, flat, farm, gift, release, lease", () => {
-    expect(total(seal(`${SUDAMAPURI}-SP-a1500f-c-jm`))).toEqual({ value: 2_682_575, total: 335_323, woman: 281_671 });
-    expect(total(seal(`${SUDAMAPURI}-SP-a1500f-r100-c-jb-d4000000`))).toMatchObject({ value: 5_365_149, total: 670_645 });
+    expect(total(seal(`${SUDAMAPURI}-SP-a1500f-c-jm`))).toEqual({ value: 2_682_575, total: 335_324, woman: 281_672 });
+    expect(total(seal(`${SUDAMAPURI}-SP-a1500f-r100-c-jb-d4000000`))).toMatchObject({ value: 5_365_149, total: 670_646 });
     // A shop below and the home above, the floors of different ages.
-    expect(total(seal(`${SUDAMAPURI}-SH-a1500f-x-w20s900-w5r900-jw`))).toMatchObject({ value: 6_576_139, woman: 690_496 });
+    expect(total(seal(`${SUDAMAPURI}-SH-a1500f-x-w20s900-w5r900-jw`))).toMatchObject({ value: 6_576_139, woman: 690_497 });
     // A floor part RCC, part tin; construction without land.
     expect(total(seal(`${SUDAMAPURI}-SH-a0f-w0r500t200-jm`)).value).toBeGreaterThan(0);
     expect(total(seal(`${SUDAMAPURI}-SF-a1000f-l2-jm`))).toMatchObject({ value: 2_040_150 });
     expect(total(seal(`${place("gwalior", 2134)}-RA-a0.209h-y-s1-b1-kf`))).toMatchObject({ value: 401_280, total: 5_218 });
-    expect(total(seal(`${SUDAMAPURI}-GP-a1500f-c-ko`))).toMatchObject({ total: 335_323 });
+    expect(total(seal(`${SUDAMAPURI}-GP-a1500f-c-ko`))).toMatchObject({ total: 335_324 });
     expect(total(seal(`${SUDAMAPURI}-LF-a950f-l1-e-t11-i12000`))).toMatchObject({ total: 1_500 });
   });
 
@@ -80,7 +85,7 @@ describe("a customer comes from the app", () => {
     const [sum, papers] = await w.say(message(seal(`${SUDAMAPURI}-SP-a1500f-r100-c-jb-d4000000`)));
     expect(sum).toContain("📍 सुदामापुरी (वार्ड 26), ग्वालियर");
     expect(sum).toContain("प्लॉट, 1,500 वर्गफुट, कॉर्नर, राष्ट्रीय राजमार्ग");
-    expect(sum).toContain("*कुल सरकारी खर्च (दोनों के नाम): ₹6,70,645*");
+    expect(sum).toContain("*कुल सरकारी खर्च (दोनों के नाम): ₹6,70,646*");
     expect(sum).toContain("सौदे की राशि: ₹40,00,000 (गाइडलाइन से कम, शुल्क गाइडलाइन पर)");
     expect(papers).toBe(APP_PAPERS);
     expect(papers).not.toContain("पासपोर्ट");
@@ -89,15 +94,15 @@ describe("a customer comes from the app", () => {
     const r = await w.file();
     expect(r.join("\n")).toContain("दस्तावेज़ मिल गया");
     expect(w.rows[0]).toMatchObject({ step: "CHOOSE_DEED", staffNote: expect.stringContaining("ऐप का हिसाब") });
-    expect(w.rows[0].staffNote).toContain("कुल सरकारी खर्च (दोनों के नाम): ₹6,70,645");
+    expect(w.rows[0].staffNote).toContain("कुल सरकारी खर्च (दोनों के नाम): ₹6,70,646");
     expect(w.contacts.get(PHONE).state).toBeNull();
   });
 
   it("a gift from the app is a gift's draft, not a registry; '1' again keeps a registry's figures", async () => {
     const w = world();
     const [sum, how] = await w.say(message(seal(`${place("gwalior", 2134)}-GA-a0.209h-y-s1-b1-kf`))); // a code with "2133" in it is no OTP
-    expect(sum).toContain("दान पत्र: खेती की ज़मीन, 0.209 हेक्टेयर, सिंचित\nखून के रिश्ते में");
-    expect(sum).toContain("गाँव की संपत्ति में दान की पक्की दर ऑफिस बताएगा");
+    expect(sum).toContain("दान पत्र: खेती की ज़मीन, 0.209 हेक्टेयर, सिंचित\nपरिवार में");
+    expect(sum).toContain("*कुल सरकारी खर्च: ₹18,260*"); // a village's own rate
     expect(how).toContain("दान पत्र का ड्राफ्ट हम बना देंगे");
     await w.file();
     expect(w.rows[0].data).toMatchObject({ deedType: "other", requestedDeed: "दान पत्र" });

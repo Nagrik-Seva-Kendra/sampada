@@ -402,11 +402,35 @@ export function flatValue(f: {
 }
 
 // ---------------------------------------------------------------- stamp duty
+/** The duties SAMPADA adds up into one stamp duty, each rounded up on its own. */
+export interface DutyParts {
+  govt: number;
+  municipal: number;
+  janpad: number;
+  upkar: number;
+}
+export const partsTotal = (p: DutyParts) => p.govt + p.municipal + p.janpad + p.upkar;
+/**
+ * The duty of a conveyance: govt 5% of the guideline value (`govtRate`: half of it for a gift within the
+ * family) and 1% of what the deal is above it; municipal 3% (only inside a nagar nigam / nagar palika) and
+ * janpad 1% on the higher of the two; upkar 10% of the govt duty.
+ * Checked on SAMPADA's own duty page 24-12-2026: sale in a village at Rs 7,77,777 with a guideline value of
+ * Rs 4,41,600 = 25,442 + 0 + 7,778 + 2,545 = Rs 35,765 (fee 13,248: 3% of the guideline value only).
+ */
+export function conveyanceParts(value: number, urban: boolean, consideration = 0, govtRate = 0.05): DutyParts {
+  const base = Math.max(value, consideration);
+  const govt = rupees(value * govtRate + (base - value) * 0.01);
+  return { govt, municipal: urban ? rupees(base * 0.03) : 0, janpad: rupees(base * 0.01), upkar: rupees(govt * 0.1) };
+}
+/** The registration fee of a sale: on the guideline value only, 1% when every buyer is a woman. */
+export const saleFee = (value: number, allWomen: boolean) => rupees(value * (allWomen ? 0.01 : 0.03));
+
 /**
  * calculator stamp-duty block (MP 2026-27, as coded in the office calculator):
  * nigam: SD 9.5%; otherwise 6.5%. Registration: male 3%, female 1%.
  * Joint (male+female) = male calculation. Consideration above guideline value adds
- * extra duty on the excess: nigam 5.1%, otherwise 2.1%.
+ * extra duty on the excess: nigam 5.1%, otherwise 2.1%. Made of conveyanceParts() above:
+ * rounding the 9.5% / 5.1% totals instead came out Rs 1-3 off in most cases.
  */
 export function stampDuty(rawTotal: number, entry: GuidelineEntry, consideration = 0) {
   // The guideline value as SAMPADA shows it (rounded up), and everything worked on that.
@@ -414,16 +438,20 @@ export function stampDuty(rawTotal: number, entry: GuidelineEntry, consideration
   const isNigam = isNigamArea(entry);
   const excessAmt = consideration > total ? consideration - total : 0;
   const excessPct = isNigam ? 0.051 : 0.021;
-  const excessDuty = rupees(excessAmt * excessPct);
   const sdPct = isNigam ? 0.095 : 0.065;
-  const sd = rupees(total * sdPct) + excessDuty;
-  const regMale = rupees(total * 0.03);
-  const regFemale = rupees(total * 0.01);
+  const parts = conveyanceParts(total, isNigam, consideration);
+  const sd = partsTotal(parts);
+  // For the reply text only: the duty the amount above the guideline adds (the total is the sum of parts above).
+  const excessDuty = rupees(excessAmt * excessPct);
+  const regMale = saleFee(total, false);
+  const regFemale = saleFee(total, true);
   return {
     isNigam,
     sdPct,
+    excessPct,
     excessAmt,
     excessDuty,
+    parts,
     male: { stampDuty: sd, registration: regMale, total: sd + regMale },
     female: { stampDuty: sd, registration: regFemale, total: sd + regFemale },
     joint: { stampDuty: sd, registration: regMale, total: sd + regMale },

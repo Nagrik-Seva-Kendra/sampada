@@ -1,4 +1,5 @@
 import { officeFeeFor, type WaOfficeFees } from "@sampada/shared";
+import { conveyanceParts, partsTotal, saleFee } from "./guideline/calculator.js";
 import { underValueWarning } from "./under-value.js";
 import { dayHi } from "./registry-date.js";
 
@@ -39,8 +40,9 @@ export function simpleSummary(ref: string, d: any): string {
 
 /**
  * Full cost up front (estimate): stamp duty + registration fee + office fee
- * (+ geo-tag by staff per photo). Stamp / registration on the higher of the
- * amount and the guideline value; woman buyer 1% registration, else 3%.
+ * (+ geo-tag by staff per photo), by the calculator's own rules: the stamp on the
+ * guideline value and less on what the deal is above it, the registration fee on
+ * the guideline value alone (woman buyer 1%, else 3%).
  */
 export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): string | null {
   if (d.deedType === "other") return null;
@@ -58,18 +60,20 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
   }
   const sdPct = g?.stamp?.sdPct ?? null;
   const woman = d.buyerRelation === "पत्नी" || d.buyerRelation === "पुत्री";
-  const regPct = d.deedType === "mortgage" ? null : woman ? 0.01 : 0.03;
-  const lines = [`💰 पूरा खर्च (अनुमान), गणना ₹${inr(base)} पर:`];
+  const value = g?.marketValue || base;
+  const above = d.deedType !== "mortgage" && base > value;
+  const lines = [`💰 पूरा खर्च (अनुमान), गणना ${above ? `गाइडलाइन मूल्य ₹${inr(value)} और रजिस्ट्री राशि ₹${inr(base)}` : `₹${inr(base)}`} पर:`];
   let total = 0;
   if (sdPct != null && d.deedType !== "mortgage") {
-    const sd = Math.round(base * sdPct);
+    const nigam = sdPct >= 0.095;
+    const sd = partsTotal(conveyanceParts(value, nigam, base));
     total += sd;
-    lines.push(`• स्टाम्प शुल्क (${(sdPct * 100).toFixed(1)}%): ₹${inr(sd)}`);
+    lines.push(`• स्टाम्प शुल्क (${nigam ? "9.5" : "6.5"}%${above ? `, ऊपर की राशि पर ${nigam ? "5.1" : "2.1"}%` : ""}): ₹${inr(sd)}`);
   } else lines.push("• स्टाम्प शुल्क: स्टाफ बताएगा (जगह के हिसाब से)");
-  if (regPct != null) {
-    const reg = Math.round(base * regPct);
+  if (d.deedType !== "mortgage") {
+    const reg = saleFee(value, woman);
     total += reg;
-    lines.push(`• पंजीयन शुल्क (${woman ? "महिला क्रेता 1%" : "3%"}): ₹${inr(reg)}`);
+    lines.push(`• पंजीयन शुल्क (${woman ? "महिला क्रेता 1%" : "3%"}${above ? ", गाइडलाइन पर" : ""}): ₹${inr(reg)}`);
   }
   if (office) {
     total += office;

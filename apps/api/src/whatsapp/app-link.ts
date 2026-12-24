@@ -14,8 +14,9 @@
  *   w20s900r300 one floor, ground first: 20 years, shop 900 + RCC 300 (r b t k s o g)
  *   l2 flat's floor   e lift   mg mm m1 m2 m3 commercial flat   y / q irrigated / not
  *   vr vc vi diverted   s2 sellers   b2 buyers   jm jw jb the name   d2500000 deal
- *   kf / ko blood relation / other   t60 months   i10000 rent   p5 rise %   o2 every 2 years
- *   Without a property: NSK-loan-h-d2500000-z.., NSK-will-z.., NSK-rec-z..
+ *   kf / ko family / other   t60 months   i10000 rent   p5 rise %   o2 every 2 years
+ *   Without a property: NSK-loan-h-d2500000-z.. (h b EM home / business, m mortgage, n nagar nigam,
+ *   p v with possession in a city / village), NSK-will-z.., NSK-rec-z..
  */
 import type { BuildingFloor, ConstructionKind, GuidelineEntry } from "./guideline/calculator.js";
 import { plotAreaToSqm } from "./guideline/calculator.js";
@@ -35,10 +36,10 @@ export function codeCheck(code: string): string {
 
 export type AppMessage =
   | { kind: "property"; state: GuideState; entry: GuidelineEntry }
-  | { kind: "loan"; deed: LoanDeed; amount: number }
+  | { kind: "loan"; deed: LoanDeed; amount: number; urban: boolean | null }
   | { kind: "will" | "reconveyance" };
 
-const LOANS: Record<string, LoanDeed> = { h: "emHome", b: "emBusiness", m: "mortgage", p: "mortgagePossession", n: "nagarNigam" };
+const LOANS: Record<string, LoanDeed> = { h: "emHome", b: "emBusiness", m: "mortgage", p: "mortgagePossession", v: "mortgagePossession", n: "nagarNigam" };
 const KINDS: Record<string, ConstructionKind> = { r: "rcc", b: "rbc", t: "tin", k: "kac", s: "shop", o: "office", g: "godown" };
 const CODE = /(NSK(?:-[A-Za-z0-9.]+)+?)-z([0-9a-z]{2})(?![A-Za-z0-9-])/;
 
@@ -51,7 +52,7 @@ export function readAppMessage(text: string): AppMessage | null {
   if (place === "loan") {
     const deed = LOANS[rest[0] ?? ""];
     const amount = Number(/^d(\d+)$/.exec(rest[1] ?? "")?.[1]);
-    return deed && amount > 0 ? { kind: "loan", deed, amount } : null;
+    return deed && amount > 0 ? { kind: "loan", deed, amount, urban: deed === "mortgagePossession" ? rest[0] === "p" : null } : null;
   }
   const [row, check, what, ...facts] = rest;
   if (!districtByKey(place)) return null;

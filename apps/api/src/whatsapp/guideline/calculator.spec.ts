@@ -3,10 +3,12 @@ import {
   GUIDELINE_DATA,
   agriAreaToSqm,
   agriValue,
+  conveyanceParts,
   detectZoneType,
   divertedValue,
   plotAreaToSqm,
   plotValue,
+  saleFee,
   stampDuty,
 } from "./calculator.js";
 
@@ -27,7 +29,7 @@ const GOLDEN = [
       "road": 0
     },
     "expectedTotal": 1741931,
-    "expectedMaleTotal": 217742
+    "expectedMaleTotal": 217743
   },
   {
     "name": "plot com 200 sqm A.B. road +corner",
@@ -162,6 +164,22 @@ describe("guideline calculator port — golden cases from the office calculator"
       expect(stampDuty(total, entry, i.consideration ?? 0).male.total).toBe(c.expectedMaleTotal);
     });
   }
+
+  // सालूपुरा 1500 sqft: the office HTML said ₹2,17,742 (9.5% rounded once); each part rounded up, as SAMPADA does, is ₹2,17,743.
+  it("SAMPADA's own duty page, 24-12-2026: a village sale above the guideline, and one to a woman below it", () => {
+    // Rs 7,77,777 on a guideline value of Rs 4,41,600: 25,442 + 0 + 7,778 + 2,545, the fee on the guideline value alone.
+    expect(conveyanceParts(441_600, false, 777_777)).toEqual({ govt: 25_442, municipal: 0, janpad: 7_778, upkar: 2_545 });
+    expect([saleFee(441_600, false), saleFee(441_600, true)]).toEqual([13_248, 4_416]);
+    expect(conveyanceParts(441_600, false, 400_000)).toEqual({ govt: 22_080, municipal: 0, janpad: 4_416, upkar: 2_208 });
+    // Inside a nagar nigam (seen there on a mortgage with possession, the same duty): Rs 17,41,932 = Rs 1,65,485.
+    expect(conveyanceParts(1_741_932, true)).toEqual({ govt: 87_097, municipal: 52_258, janpad: 17_420, upkar: 8_710 });
+  });
+
+  it("in a city, a deal above the guideline: each duty rounded up on its own", () => {
+    const sd = stampDuty(1_234_567.2, { ...bySno(1063), urban: true }, 2_345_678);
+    expect(sd.parts).toEqual({ govt: 72_840, municipal: 70_371, janpad: 23_457, upkar: 7_284 });
+    expect(sd.male).toEqual({ stampDuty: 173_952, registration: 37_038, total: 210_990 });
+  });
 
   it("has the full Gwalior 2026-27 table loaded, low-rate villages included", () => {
     expect(GUIDELINE_DATA.length).toBe(2232);

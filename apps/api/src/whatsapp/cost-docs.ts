@@ -7,7 +7,7 @@
 import type { WaOfficeFees } from "@sampada/shared";
 import { officeFeeFor } from "@sampada/shared";
 import type { GuideDeed } from "./guideline-chat.js";
-import { EM_STAMP_MAX, loanDuty, type LoanDeed, LOAN_DEEDS, RECONVEYANCE_DUTY, WILL_DUTY } from "./guideline/deed-duty.js";
+import { EM_HOME_MAX, EM_STAMP_MAX, loanDuty, type LoanDeed, LOAN_DEEDS, RECONVEYANCE_DUTY, WILL_DUTY } from "./guideline/deed-duty.js";
 import { inr, normDigits } from "./intake-rules.js";
 import { advocateFees, flatFeeText, HOW_MUCH, parseMoney } from "./wa-smart.js";
 
@@ -116,14 +116,26 @@ export function readLoanDeed(text: string, menu = true): LoanDeed | null {
   const s = same(text).trim();
   const n = menu ? /^([1-5])\s*[.)।]?$/.exec(s)?.[1] : null;
   if (n) return LOAN_DEEDS[Number(n) - 1]!;
-  if (/निगम|nigam|municipal/.test(s)) return "nagarNigam";
   const held = String.raw`(?:कब्ज\u093c?[ाे]|kab[zj][ae]|possession)`;
-  if (new RegExp(String.raw`(?:बिना|bina|without|w/o)\s*${held}|${held}\s*(?:के\s*)?(?:बिना|bina|नहीं|nahi)`).test(s)) return "mortgage";
-  if (new RegExp(held).test(s)) return "mortgagePossession";
+  const without = new RegExp(String.raw`(?:बिना|bina|without|w/o)\s*${held}|${held}\s*(?:के\s*)?(?:बिना|bina|नहीं|nahi)`).test(s);
+  // "कब्ज़े के साथ, नगर निगम में": there the nigam is only the place.
+  if (!without && new RegExp(held).test(s)) return "mortgagePossession";
+  if (/निगम|nigam|municipal/.test(s)) return "nagarNigam";
+  if (without) return "mortgage";
   const em = any("e\\.?m\\.?t?\\.?", "ई\\.?\\s?एम\\.?", "साम्यिक", "equitable", "लोन", "loan").test(s);
   if (/बिज\u093c?नेस|business|व्यवसाय|व्यापार|vy[av]*sa|vyapar|commercial|उद्योग|udyog|industry|कारोबार|karobar|दुकान|dukan|\bcc\b|\bod\b/.test(s)) return em || menu ? "emBusiness" : null;
   if (/घर|मकान|ghar|makan|home|house|housing|आवास|awas|aawas/.test(s)) return em || menu ? "emHome" : null;
   return null;
+}
+export const LOAN_PLACE_ASK = "संपत्ति कहाँ है? नंबर लिखें:\n1. नगर निगम / नगर पालिका में\n2. गाँव में";
+/** Inside a nagar nigam / nagar palika: 1 / 2 (only as an answer to LOAN_PLACE_ASK) or the words. */
+export function readLoanPlace(text: string, menu = true): boolean | null {
+  const s = same(text).trim();
+  const n = menu ? /^([12])\s*[.)।]?$/.exec(s)?.[1] : null;
+  if (n) return n === "1";
+  if (any("नगर\\s*(?:निगम|पालिका|परिषद|पंचायत)", "निगम", "(?:नगर)?पालिका", "nagar\\s*(?:nigam|palika|parishad|panchayat)", "nigam", "palika").test(s)) return true;
+  if (any("गाँव", "गांव", "ग्राम(?:ीण)?", "पंचायत", "gaon", "gaun", "gaa?n?[vw]", "gram(?:in|een)?", "panchayat", "village", "rural").test(s)) return false;
+  return any("शहर(?:ी)?", "नगर", "sheher", "shah?ar", "city", "urban", "town").test(s) ? true : null;
 }
 /** "25 लाख", "2500000", or a bare 5..999 (lakh, said so in the answer). */
 export function readLoanAmount(text: string): { amount: number; lakh: boolean } | null {
@@ -134,16 +146,18 @@ export function readLoanAmount(text: string): { amount: number; lakh: boolean } 
 }
 
 const END = "⚠️ यह अनुमान है; अंतिम गणना संपदा पोर्टल पर होगी।";
-export function loanText(deed: LoanDeed, amount: number, fees: WaOfficeFees): string {
-  const x = loanDuty(deed, amount);
+export function loanText(deed: LoanDeed, amount: number, fees: WaOfficeFees, urban?: boolean | null): string {
+  const x = loanDuty(deed, amount, urban ?? true);
   const em = deed === "emHome" || deed === "emBusiness";
+  const place = deed === "mortgagePossession" ? (urban === false ? ", गाँव" : ", नगर निगम / पालिका क्षेत्र") : "";
   return [
     `📋 ${LOAN_HI[deed]}: खर्च का अनुमान`,
     `${deed === "nagarNigam" ? "बंधक की रकम" : "लोन की रकम"}: ₹${inr(amount)}`,
-    `स्टाम्प शुल्क: ₹${inr(x.stamp)} (${x.stampPct}%${x.full > x.stamp ? ` = ₹${inr(x.full)}, पर ₹${inr(EM_STAMP_MAX)} से ज़्यादा नहीं लगता` : ""})`,
+    `स्टाम्प शुल्क: ₹${inr(x.stamp)} (${x.stampPct}%${place}${x.full > x.stamp ? ` = ₹${inr(x.full)}, पर ₹${inr(EM_STAMP_MAX)} से ज़्यादा नहीं लगता` : ""})`,
     `पंजीयन शुल्क: ₹${inr(x.registration)} (${em ? "तय" : `${x.regPct}%`})`,
     `*कुल सरकारी खर्च: ₹${inr(x.total)}*`,
     advocateFees(officeFeeFor("other", null, fees)),
+    ...(deed === "emBusiness" && amount <= EM_HOME_MAX ? ["(सूक्ष्म या लघु उद्योग का लोन हो तो स्टाम्प घर के लोन जितना: 0.25%।)"] : []),
     "",
     END,
     'ड्राफ्ट बनवाना हो तो "1" लिखें।',

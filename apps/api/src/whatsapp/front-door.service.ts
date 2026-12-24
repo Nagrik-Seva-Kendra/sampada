@@ -19,10 +19,9 @@ import { type AiToolbox, AiChatService } from "./ai-chat.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type AppMessage, readAppMessage } from "./app-link.js";
-import { COST_DOC_HI, type CostDoc, costDocOf, costAsked, docCostAsked, DONE_MS, fixedDocText, isGuideDeed, LOAN_ASK, loanAmountAsk, loanText, readCostDoc, readLoanAmount, readLoanDeed, wantsThisOne, withoutDoc } from "./cost-docs.js";
+import { COST_DOC_HI, type CostDoc, costDocOf, costAsked, docCostAsked, DONE_MS, fixedDocText, isGuideDeed, LOAN_ASK, LOAN_PLACE_ASK, loanAmountAsk, loanText, readCostDoc, readLoanAmount, readLoanDeed, readLoanPlace, wantsThisOne, withoutDoc } from "./cost-docs.js";
 import type { LoanDeed } from "./guideline/deed-duty.js";
-import { GUIDE_ASK_NAME, type GuideDeed, type GuideState, type GuideTurn, guideAgain, guideFacts, guideNext, guideReply, kinFacts, leaseFacts, leaseHi, mergeFacts, placeNamed, propertyHi, rowLabel, VILLAGE_GIFT_NOTE } from "./guideline-chat.js";
-import { isNigamArea } from "./guideline/calculator.js";
+import { GUIDE_ASK_NAME, type GuideDeed, type GuideState, type GuideTurn, guideAgain, guideFacts, guideNext, guideReply, kinFacts, kinHi, leaseFacts, leaseHi, mergeFacts, placeNamed, propertyHi, rowLabel } from "./guideline-chat.js";
 import { districtByKey } from "./guideline/districts.js";
 import { inr, normDigits } from "./intake-rules.js";
 import { quickSum } from "./quick-sums.js";
@@ -101,13 +100,19 @@ export interface FrontReply {
   force?: boolean;
 }
 
+/** The mortgage of an answered cost; `urban` = the property is inside a nagar nigam / nagar palika (asked only with possession). */
+interface LoanSum {
+  deed: LoanDeed;
+  amount: number;
+  urban?: boolean | null;
+}
 type State =
   | { mode: "cost"; step: "KIND" | "AMOUNT"; guideline?: { value: number; sdPct: number } | null; amount?: number | null; guideTried?: boolean; missed?: GuideState | null }
   | GuideState
   /** A mortgage's cost: which one, then the amount. */
-  | { mode: "loan"; deed: LoanDeed | null; amount: number | null }
+  | { mode: "loan"; deed: LoanDeed | null; amount: number | null; urban?: boolean | null }
   /** A cost was answered: one thing changed ("कॉर्नर है", "30 लाख") works it out again, "1" starts its draft. */
-  | { mode: "done"; at: number; doc: CostDoc; note: string; guide?: GuideState | null; loan?: { deed: LoanDeed; amount: number } | null }
+  | { mode: "done"; at: number; doc: CostDoc; note: string; guide?: GuideState | null; loan?: LoanSum | null }
   | { mode: "call"; step: "CHOICE" }
   | { mode: "callback"; step: "WHEN" }
   | { mode: "callback"; step: "PURPOSE"; at: string | null; atText: string | null }
@@ -763,7 +768,7 @@ export class FrontDoorService {
   /** `open` = the registry questions already going on: the same property is kept for the other document. */
   private async startDoc(phone: string, doc: CostDoc, text: string, amount: number | null, open: GuideState | null = null): Promise<FrontReply> {
     if (doc === "registry") return this.guideStart(phone, amount, text, true);
-    if (doc === "loan") return this.loan(phone, { mode: "loan", deed: readLoanDeed(text, false), amount }, null);
+    if (doc === "loan") return this.loan(phone, { mode: "loan", deed: readLoanDeed(text, false), amount, urban: readLoanPlace(text, false) }, null);
     if (isGuideDeed(doc)) {
       if (!open) return this.guideStart(phone, null, text, true, doc);
       const g: GuideState = { ...open, deed: doc, kin: kinFacts(text), amount: null, lease: doc === "lease" ? leaseFacts(text) : null };
@@ -776,13 +781,18 @@ export class FrontDoorService {
 
   /** `text` = the answer to its open question; null = just started. */
   private async loan(phone: string, state: Extract<NonNullable<State>, { mode: "loan" }>, text: string | null, now = new Date()): Promise<FrontReply> {
-    let { deed, amount } = state;
+    let { deed, amount, urban = null } = state;
     let head: string | null = null;
     if (text !== null) {
       if (!deed) {
         deed = readLoanDeed(text);
         amount = parseMoney(text) ?? amount;
+        urban = readLoanPlace(text, false) ?? urban;
         if (!deed) head = "समझ नहीं आया।";
+      } else if (deed === "mortgagePossession" && urban == null) {
+        urban = readLoanPlace(text);
+        amount = parseMoney(text) ?? amount;
+        if (urban == null) head = "समझ नहीं आया।";
       } else {
         const a = readLoanAmount(text);
         amount = a?.amount ?? null;
@@ -790,17 +800,19 @@ export class FrontDoorService {
       }
     }
     const said = head ? [head] : [];
-    if (!deed || !amount) {
-      await this.setContact(phone, { state: { mode: "loan", deed, amount } });
-      return { replies: [[...said, deed ? loanAmountAsk(deed) : LOAN_ASK].join(" ")], route: "cost", force: true };
+    // With possession the stamp is a registry's: more inside a nagar nigam / nagar palika than in a village.
+    const place = deed === "mortgagePossession" && urban == null;
+    if (!deed || !amount || place) {
+      await this.setContact(phone, { state: { mode: "loan", deed, amount, urban } });
+      return { replies: [[...said, !deed ? LOAN_ASK : place ? LOAN_PLACE_ASK : loanAmountAsk(deed)].join(" ")], route: "cost", force: true };
     }
-    const reply = loanText(deed, amount, await this.fees());
-    await this.answered(phone, "loan", reply, { loan: { deed, amount } }, now);
+    const reply = loanText(deed, amount, await this.fees(), urban);
+    await this.answered(phone, "loan", reply, { loan: { deed, amount, urban } }, now);
     return { replies: [...said, reply], route: "cost", force: true };
   }
 
   /** Keeps the answered cost for a while: a change to it, its draft, and the staff's note come from here. */
-  private async answered(phone: string, doc: CostDoc, reply: string, more: { guide?: GuideState | null; loan?: { deed: LoanDeed; amount: number } | null } = {}, now = new Date()): Promise<void> {
+  private async answered(phone: string, doc: CostDoc, reply: string, more: { guide?: GuideState | null; loan?: LoanSum | null } = {}, now = new Date()): Promise<void> {
     await this.setContact(phone, { state: { mode: "done", at: now.getTime(), doc, note: noteOf("WhatsApp बॉट का हिसाब", reply, now), ...more } });
   }
 
@@ -816,10 +828,14 @@ export class FrontDoorService {
     const choice = parseMenuChoice(text, !!this.callNumber());
     if (choice !== null && choice > 2) return null;
     if (state.loan) {
-      const deed = readLoanDeed(text, false) ?? state.loan.deed;
       const amount = parseMoney(text) ?? state.loan.amount;
-      if (deed === state.loan.deed && amount === state.loan.amount) return null;
-      return this.loan(phone, { mode: "loan", deed, amount }, null, now);
+      const said = readLoanPlace(text, false);
+      const urban = said ?? state.loan.urban ?? null;
+      // "नगर निगम में है" after a mortgage with possession is its place, not the nigam's own mortgage.
+      const place = state.loan.deed === "mortgagePossession" && said !== null && named !== "loan";
+      const deed = place ? state.loan.deed : (readLoanDeed(text, false) ?? state.loan.deed);
+      if (deed === state.loan.deed && amount === state.loan.amount && (deed !== "mortgagePossession" || urban === (state.loan.urban ?? null))) return null;
+      return this.loan(phone, { mode: "loan", deed, amount, urban }, null, now);
     }
     const g = state.guide;
     if (!g) return null;
@@ -878,16 +894,15 @@ export class FrontDoorService {
       lines = [
         `📍 ${rowLabel(app.entry).replace(/^क्र\. \d+ — /, "").replace(/ — भूखण्ड.*$/, "")}, ${districtByKey(g.district)?.hi ?? "ग्वालियर"}`,
         `${doc === "registry" ? "" : `${COST_DOC_HI[doc]}: `}${propertyHi(g, app.entry)}`,
-        ...(g.deed === "gift" || g.deed === "release" ? [g.kin ? "खून के रिश्ते में" : "रिश्ते से बाहर"] : []),
+        ...(g.deed === "gift" || g.deed === "release" ? [kinHi(g.kin)] : []),
         ...(g.deed === "lease" ? [leaseHi(g.lease!)] : []),
         ...(sum?.value ? [`गाइडलाइन मूल्य: ₹${inr(sum.value)}`] : []),
         ...(g.amount && !g.deed ? [`सौदे की राशि: ₹${inr(g.amount)}${sum && g.amount < sum.value ? " (गाइडलाइन से कम, शुल्क गाइडलाइन पर)" : ""}`] : []),
         ...(sum ? [`*कुल सरकारी खर्च${name}: ₹${inr(g.buyer === "woman" ? sum.woman : sum.total)}*`, advocateFees(sum.fee)] : ["सरकारी खर्च ऑफिस बताएगा।"]),
-        ...(g.deed === "gift" && g.kin && !isNigamArea(app.entry) ? [VILLAGE_GIFT_NOTE] : []),
       ];
     } else {
       doc = app.kind;
-      const text = app.kind === "loan" ? loanText(app.deed, app.amount, fees) : fixedDocText(app.kind, fees);
+      const text = app.kind === "loan" ? loanText(app.deed, app.amount, fees, app.urban) : fixedDocText(app.kind, fees);
       lines = text.split("\n\n")[0]!.replace(/^📋 /, "").split("\n");
     }
     return { doc, lines, reply: ["✅ ऐप से आपका हिसाब मिल गया।", "", ...lines].join("\n") };
