@@ -1,6 +1,7 @@
 import { Logger } from "@nestjs/common";
 import { DEFAULT_ATTENDANCE_SETTINGS } from "@sampada/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { withoutDoc } from "./cost-docs.js";
 import { FrontDoorService } from "./front-door.service.js";
 import { GUIDE_ASK_NAME, guideFacts, kinFacts, leaseFacts, localityOf } from "./guideline-chat.js";
 import { COST_KIND_ASK } from "./wa-smart.js";
@@ -110,6 +111,9 @@ describe("the ways a cost is asked", () => {
     expect(kinFacts("bhai dan patra ka kharcha batao")).toBeNull(); // only an address
     expect(kinFacts("पत्नी को दान")).toBe(true); // on the Act's list, with the daughter-in-law and grandchildren
     expect(kinFacts("bahu ko gift karna hai")).toBe(true);
+    // A relative is not looked up as a place, though "मामा का बाजार" is one.
+    expect(["damad ko makan gift karna hai", "मामा को प्लॉट दान करना है", "chacha ji ko zameen deni hai", "nana ko ghar dena hai"].map((t) => guideFacts(withoutDoc(t)).name)).toEqual([null, null, null, null]);
+    expect(guideFacts("मामा का बाजार में दुकान").name).toBe("मामा बाजार");
     expect(kinFacts("chacha ki zameen bete ko")).toBeNull(); // two relations: asked
     expect(kinFacts("माता के मंदिर के पास प्लॉट दान")).toBeNull();
     expect(kinFacts("किसी और को दान करना है")).toBe(false);

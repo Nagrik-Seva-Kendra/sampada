@@ -58,7 +58,9 @@ registry registri ragistry rajistri rjstri registration register document docume
 naam nam transfer mahila purush male female lady ladies joint sanyukt dono donon akele
 नाम ट्रांसफर ट्रांसफ़र महिला पुरुष संयुक्त दोनों अकेले
 beta bete beti betey bacche bachche pita papa mummy mammi maa bahan behan bhen patni pati biwi wife husband son daughter father mother brother sister family parivar
+bahu bahoo damad damaad bhabhi bhabi mausi bhatije bhatiji bhanje bhanji sasur saas jija jeth nanad pote poti natin cousin nephew niece friend rishtedar
 बेटा बेटे बेटी बच्चे पिता पिताजी पापा मम्मी माँ मां बहन पत्नी पति बीवी परिवार
+बहू बहु दामाद भाभी मौसी भतीजे भतीजी भांजे भांजी ससुर सास जीजा जेठ ननद पोते पोती नातिन रिश्तेदार
 property properties sampatti jaydad jaidad house home land plots flats makaan makano residential commercial industrial agriculture agricultural awasiy awasiya aawasiya vyavsayik vyavasayik
 प्रॉपर्टी प्रोपर्टी संपत्ति सम्पत्ति जायदाद प्लाट भूखंड भूखण्ड फ्लैट फ़्लैट आवासीय व्यावसायिक व्यवसायिक औद्योगिक कमर्शियल
 kheti khet krishi bhumi zamin jamin zameen jameen khasra

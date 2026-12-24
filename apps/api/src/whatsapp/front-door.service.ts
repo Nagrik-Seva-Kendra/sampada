@@ -790,9 +790,10 @@ export class FrontDoorService {
         urban = readLoanPlace(text, false) ?? urban;
         if (!deed) head = "समझ नहीं आया।";
       } else if (deed === "mortgagePossession" && urban == null) {
+        const money = parseMoney(text);
         urban = readLoanPlace(text);
-        amount = parseMoney(text) ?? amount;
-        if (urban == null) head = "समझ नहीं आया।";
+        amount = money ?? amount;
+        if (urban == null) head = money ? `✅ रकम ₹${inr(money)} नोट कर ली।` : "समझ नहीं आया।";
       } else {
         const a = readLoanAmount(text);
         amount = a?.amount ?? null;

@@ -196,6 +196,8 @@ describe("conversations: every document's cost", () => {
     const held = world();
     expect(await held.say("बंधक कब्ज़े के साथ 10 लाख का खर्च")).toBe("संपत्ति कहाँ है? नंबर लिखें:\n1. नगर निगम / नगर पालिका में\n2. गाँव में");
     expect(await held.say("pata nahi")).toContain("समझ नहीं आया। संपत्ति कहाँ है?");
+    expect(await held.say("20 लाख")).toContain("✅ रकम ₹20,00,000 नोट कर ली। संपत्ति कहाँ है?");
+    expect(await held.say("10 लाख")).toContain("₹10,00,000 नोट कर ली।");
     expect(await held.say("gaon me")).toContain("स्टाम्प शुल्क: ₹65,000 (6.5%, गाँव)");
     expect(await held.say("nagar nigam me ho to")).toContain("स्टाम्प शुल्क: ₹95,000 (9.5%, नगर निगम / पालिका क्षेत्र)");
     expect(await world().say("kabje ke sath bandhak 10 lakh gaon me kharcha")).toContain("*कुल सरकारी खर्च: ₹73,000*");

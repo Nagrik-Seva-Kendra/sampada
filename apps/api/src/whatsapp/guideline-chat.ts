@@ -222,7 +222,7 @@ const keep = (w: string) => !STOP.has(w.toLowerCase().normalize("NFC")) && !isEv
 
 /** "Ganga vihar ward 60 ..." → "Ganga vihar": the words right before the ward, else around a place word. */
 export function localityOf(text: string): string | null {
-  const s = normDigits(text);
+  const s = normDigits(text).replace(TO_RELATIVE, " ");
   const ward = WARD_RE.exec(s);
   const pick = (ws: string[]) => {
     const out: string[] = [];
@@ -280,7 +280,7 @@ export function placeNamed(text: string): { name: string; district: string | nul
 /** Everything the text says (null = not said). */
 export function guideFacts(text: string): GuideFacts {
   const dist = detectDistrict(text);
-  const whole = normDigits(dist ? dist.rest : text).replace(/(\d),(?=\d)/g, "$1");
+  const whole = normDigits(dist ? dist.rest : text).replace(TO_RELATIVE, " ").replace(/(\d),(?=\d)/g, "$1");
   const said = roadSaid(whole);
   const sides = fourSides(said ? said.rest : whole);
   const s = sides?.rest ?? said?.rest ?? whole;
@@ -510,13 +510,13 @@ const SON = "बेट[ाेों]+|पुत्र|लड़क[ाेों]
 const DAUGHTER = "बेट(?:ी|ियों|ियाँ)|बिटिया|पुत्री|लड़की|bet(?:i|iyo|iyon)|bitiya|putri|ladki|daughter";
 const WIFE = "पत्नी|बीवी|घरवाली|patni|bi[vw]i|wife|gharwali";
 const FAMILY_WORDS = [SON, DAUGHTER, WIFE, "पति|पतिदेव|pati|husband", "माता|पिता|पापा|मम्मी|माँ|मां|बाप|mata|pita|papa|mummy|maa|father|mother|parents?", "भाई(?:यों)?|बहन(?:ों)?|bhai(?:yo|yon)?|bah[ae]n|beh[ae]n|brothers?|sisters?", "बहू|बहु|बहुएँ|bahu|daughter\\s*in\\s*law", "पोत[ाेीों]+|नात[ीि]न?|पोतियों|pot[aei]|nati|naatin?|natin|grand\\s*(?:son|daughter|children|child)", "बच्च[ाेीों]+|bac+h+[aeo]n?|children|kids?"];
+const OTHER_RELATIVES = [
+  "दामाद|damaa?d|son\\s*in\\s*law", "सास|ससुर|sasu?r|saas|(?:mother|father|brother|sister)\\s*in\\s*law", "भाभी|bhabhi", "जीजा|जिजा|बहनोई|jija|bahnoi", "साल[ाेी]|sal[aei]", "देवर|जेठ|ननद|de[vw]ar|jeth|nanad", "चाच[ाी]|ताऊ|ताई|chach[aiu]|tau|uncle|aunt(?:y|ie)?", "माम[ाी]|मौस[ाी]|बुआ|फूफा|mam[ai]|maus[ai]|bua|phoo?pha", "भतीज[ाेी]|भां?ज[ाेी]|भाँज[ाेी]|bhatij[aei]|bhanj[aei]|nephew|niece", "दाद[ाी]|नान[ाी]|dad[ai]|nan[ai]|grand\\s*(?:father|mother)", "cousin",
+];
 /** Relations, but not on the Act's list; and "भाई का बेटा", "पत्नी के भाई": one relation of another. */
-const NOT_FAMILY = new RegExp(
-  whole(
-    "दामाद|damaa?d|son\\s*in\\s*law", "सास|ससुर|sasu?r|saas|(?:mother|father|brother|sister)\\s*in\\s*law", "भाभी|bhabhi", "जीजा|जिजा|बहनोई|jija|bahnoi", "साल[ाेी]|sal[aei]", "देवर|जेठ|ननद|de[vw]ar|jeth|nanad", "चाच[ाी]|ताऊ|ताई|chach[aiu]|tau|uncle|aunt(?:y|ie)?", "माम[ाी]|मौस[ाी]|बुआ|फूफा|mam[ai]|maus[ai]|bua|phoo?pha", "भतीज[ाेी]|भां?ज[ाेी]|भाँज[ाेी]|bhatij[aei]|bhanj[aei]|nephew|niece", "दाद[ाी]|नान[ाी]|dad[ai]|nan[ai]|grand\\s*(?:father|mother)", "cousin",
-  ),
-  "i",
-);
+const NOT_FAMILY = new RegExp(whole(...OTHER_RELATIVES), "i");
+/** "मामा को", "damad ji ko": to whom, never a place's name ("मामा का बाजार" is one). */
+const TO_RELATIVE = new RegExp(`${whole(...FAMILY_WORDS, ...OTHER_RELATIVES)}(?:\\s*(?:जी|ji))?\\s+(?:को|ko)(?![a-z\\u0900-\\u097f])`, "gi");
 const ONE_OF_ANOTHER = new RegExp(`${whole(...FAMILY_WORDS)}\\s*(?:का|के|की|ka|ke|ki)\\s*${whole(...FAMILY_WORDS)}`, "i");
 /** ... except a son's or daughter's child (grandchild) and a son's wife (daughter-in-law). */
 const STILL_FAMILY = new RegExp(`${whole(SON, DAUGHTER)}\\s*(?:का|के|की|ka|ke|ki)\\s*${whole(SON, DAUGHTER, "बच्च[ाेीों]+|bac+h+[aeo]n?")}|${whole(SON)}\\s*(?:का|के|की|ka|ke|ki)\\s*${whole(WIFE)}`, "i");
