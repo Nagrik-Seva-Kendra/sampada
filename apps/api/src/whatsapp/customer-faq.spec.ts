@@ -86,13 +86,23 @@ describe("everyday questions, in every kind of writing", () => {
     expect(faqAnswer("deadline kab hai")?.topic).not.toBe("seller-died");
   });
 
+  it("which papers: the owner's list of 24-12-2026, without a passport photo", () => {
+    for (const q of ["registry ke liye kya kya kagaj lagenge", "कौन से कागज़ चाहिए", "documents list", "दस्तावेज़ क्या लगेंगे", "kon kon se document chahiye"]) {
+      const a = faqAnswer(q)!;
+      expect(a?.topic, q).toBe("papers");
+      for (const x of ["आधार", "PAN", "OTP", "ईमेल ID", "माँ का नाम", "पुरानी रजिस्ट्री"]) expect(a.text).toContain(x);
+      expect(a.text).not.toContain("पासपोर्ट");
+    }
+    expect(faqAnswer("kagaj bhej diye hain")?.topic).not.toBe("papers");
+  });
+
   it("the owner's corrections are said as given", () => {
     expect(faqAnswer("loan wala makan bechna hai")!.text).toContain("बंधक मुक्त");
     const gift = faqAnswer("dan patra banwana hai")!.text;
-    expect(gift).toContain("गाइडलाइन मूल्य का 7.6% स्टाम्प ड्यूटी");
+    expect(gift).toContain("गाइडलाइन मूल्य का 6.75% स्टाम्प और 0.8% पंजीयन शुल्क");
     expect(gift).toContain("रजिस्ट्री (विक्रय पत्र) के बराबर");
     expect(gift).toContain("2 गवाह");
-    expect(faqAnswer("bhai ke naam property transfer karni hai")!.text).toContain("7.6%");
+    expect(faqAnswer("bhai ke naam property transfer karni hai")!.text).toContain("6.75%");
     expect(faqAnswer("kheti ki zameen kaun kharid sakta hai")!.text).toContain("कोई भी ख़रीद सकता है");
     expect(faqAnswer("vasiyat banwani hai")!.text).toContain("रजिस्ट्रेशन ज़रूरी नहीं");
     expect(faqAnswer("kirayanama banwana hai")!.text).toContain("1 साल से ज़्यादा");
@@ -190,10 +200,10 @@ describe("conversations", () => {
     expect((await w.say("20 lakh")).replies.join("\n")).toContain("₹20,00,000");
   });
 
-  it("'dan patra' at the cost document question still answers it", async () => {
+  it("'dan patra' at the cost document question still answers it: its place is asked, like a registry's", async () => {
     const w = world();
     await w.say("2");
-    expect((await w.say("dan patra")).replies[0]).toContain("कार्यालय शुल्क");
+    expect((await w.say("dan patra")).replies[0]).toContain("कॉलोनी / मोहल्ले / गाँव का नाम");
   });
 
   it("'मुझे एक सवाल पूछना है' → ask away; 'hi' → menu", async () => {

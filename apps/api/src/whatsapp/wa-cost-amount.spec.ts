@@ -106,7 +106,7 @@ describe("cost flow: the 7:09 PM conversation", () => {
     const ans = (await w.say("2")).replies.join("\n");
     expect(ans).toContain("गाइडलाइन मूल्य: ₹33,45,438");
     expect(ans).toContain("रजिस्ट्री राशि: ₹33,47,000");
-    expect(w.contacts.get(PHONE).state).toBeNull();
+    expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "done", doc: "registry" }); // kept a while for "कॉर्नर है" / "1"
   });
 
   it("no guideline row → said plainly, the amount estimate still given, and a registry PDF sent next is used", async () => {
@@ -136,7 +136,7 @@ describe("cost flow: the 7:09 PM conversation", () => {
     await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं");
     const ans = (await w.say("1")).replies.join("\n");
     expect(ans).toContain("रजिस्ट्री राशि: ₹33,47,000");
-    expect(w.contacts.get(PHONE).state).toBeNull();
+    expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "done", doc: "registry" }); // kept a while for "कॉर्नर है" / "1"
   });
 
   it("an amount at the document question means a registry; no amount → clear message, forced past the no-repeat filter", async () => {

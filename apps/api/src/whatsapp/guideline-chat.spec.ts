@@ -12,7 +12,6 @@ import {
   readBuildKind,
   readFloors,
   readParties,
-  GUIDE_ASK_AGE,
   GUIDE_ASK_FLOORS,
   GUIDE_ASK_HOUSE_KIND,
   GUIDE_ASK_HOUSE_PLOT,
@@ -24,6 +23,13 @@ import {
   GUIDE_DISCLAIMER,
   type GuideState,
   guideAnswer,
+  ALL_RATES,
+  GUIDE_ASK_AGES,
+  GUIDE_ASK_ROAD,
+  readAges,
+  readMonths,
+  readRent,
+  rowRoad,
   guideFacts,
   guideNext,
   guideReply,
@@ -40,7 +46,7 @@ const SNO_845 = GUIDELINE_DATA.find((e) => e.sno === 845)!;
 
 describe("guideline from the customer's words", () => {
   it("reads locality, ward, area; nothing it was not told", () => {
-    expect(guideFacts(TEXT)).toEqual({ district: null, name: "Ganga vihar", ward: "60", type: null, area: { value: 2770, unit: "sqft" }, corner: null, boundary: null, agriArea: null, diverted: null, irrigated: null, roadPct: null });
+    expect(guideFacts(TEXT)).toEqual({ district: null, name: "Ganga vihar", ward: "60", type: null, area: { value: 2770, unit: "sqft" }, corner: null, boundary: null, agriArea: null, diverted: null, irrigated: null, roadPct: null, road: null, nearRoad: null, mixed: null });
     expect(guideFacts("गंगा विहार वार्ड नं. 60 में 257 वर्गमीटर का कॉर्नर प्लॉट")).toEqual({
       district: null,
       name: "गंगा विहार",
@@ -53,6 +59,9 @@ describe("guideline from the customer's words", () => {
       diverted: null,
       irrigated: null,
       roadPct: null,
+      road: null,
+      nearRoad: null,
+      mixed: null,
     });
     expect(guideFacts("30x40 ka plot, corner nahi").area).toEqual({ value: 1200, unit: "sqft" });
     expect(guideFacts("30x40 ka plot, corner nahi").corner).toBe(false);
@@ -77,7 +86,8 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
     expect(t.replies[0]).toContain("यह पंक्ति मिली — सही है तो 1 लिखें");
     expect(t.replies[0]).toContain("0. इनमें से कोई नहीं");
     t = guideReply(t.state!, "1", fees);
-    expect(t.replies).toEqual([GUIDE_ASK_TYPE]);
+    // Only the guideline was asked: every rate of the place is offered too.
+    expect(t.replies).toEqual([`${GUIDE_ASK_TYPE}\n8. ${ALL_RATES}`]);
     t = guideReply(t.state!, "1", fees);
     expect(t.replies).toEqual([GUIDE_ASK_CORNER]);
     t = guideReply(t.state!, "nahi", fees);
@@ -102,7 +112,9 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
     expect(text).toContain("रजिस्ट्री राशि: ₹33,47,000 (गाइडलाइन से ₹1,562 ज़्यादा)");
     expect(text).toContain("स्टाम्प शुल्क: ₹3,17,897 (नगर निगम क्षेत्र — गाइडलाइन पर 9.5% + ऊपर की राशि ₹1,562 पर 5.1% = ₹80)");
     expect(text).toContain("पंजीयन शुल्क: पुरुष / संयुक्त क्रेता 3% = ₹1,00,364, केवल महिला क्रेता 1% = ₹33,455");
-    expect(text).toContain("कार्यालय शुल्क: ₹5,500 (लेखन शुल्क सहित, ₹33,47,000 पर — जो ज़्यादा हो)");
+    expect(text).toContain("*कुल सरकारी खर्च: पुरुष ₹4,18,261 · महिला ₹3,51,352 · दोनों (संयुक्त) ₹4,18,261*");
+    expect(text).toContain("Advocate Fees: ₹5,500");
+    expect(text).not.toMatch(/कार्यालय शुल्क|लेखन शुल्क/);
     expect(text).toContain(GUIDE_DISCLAIMER);
   });
 
@@ -131,7 +143,7 @@ describe("corner and boundary wall / नींव: +10% each, +20% together (cal
     expect(answer(false, false).value).toBe(3_345_438);
     expect(answer(true, true).text).toContain("दर: ₹13,000 प्रति वर्गमीटर (आवासीय भूखण्ड) + कॉर्नर 10% + बाउंड्री वॉल/नींव 10% = ₹15,600");
     expect(answer(false, true).text).toContain("+ बाउंड्री वॉल/नींव 10% = ₹14,300");
-    expect(answer(false, false).text).toContain("मान्यता: सड़क प्रीमियम 0%; कॉर्नर नहीं; बाउंड्री वॉल / नींव नहीं।");
+    expect(answer(false, false).text).toContain("मान्यता: सामान्य सड़क; कॉर्नर नहीं; बाउंड्री वॉल / नींव नहीं।");
   });
 
   it("read from the text, else asked", () => {
@@ -233,7 +245,9 @@ describe("agricultural land (the office calculator's agriValue / divertedValue)"
     const two = GUIDELINE_DATA.find((e) => e.agri_irr && e.agri_unirr && e.agri_irr !== e.agri_unirr && e.ward === "NON-PLANNING AREA")!;
     const ask = guideReply({ ...g, sno: two.sno, parties: { sellers: 1, buyers: 1 } }, "1", fees);
     expect(ask.replies).toEqual([GUIDE_ASK_IRRIGATED]);
-    const ans = guideReply(ask.state!, "2", fees);
+    const road = guideReply(ask.state!, "2", fees);
+    expect(road.replies).toEqual([GUIDE_ASK_ROAD]); // farm land: a highway changes its value
+    const ans = guideReply(road.state!, "1", fees);
     const w2 = agriValue({ entry: two, areaSqm: 2090, irrigated: false, zone: "gramin" });
     expect(ans.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.round(w2.total).toLocaleString("en-IN")}`);
 
@@ -333,7 +347,7 @@ describe("house / shop building (the office calculator's bldg mode)", () => {
     t = guideReply(t.state!, "1", fees);
     expect(t.replies).toEqual([GUIDE_ASK_FLOORS]);
     t = guideReply(t.state!, "1200, 1000", fees);
-    expect(t.replies).toEqual([GUIDE_ASK_AGE]);
+    expect(t.replies).toEqual([GUIDE_ASK_AGES]);
     t = guideReply(t.state!, "15", fees);
     const want = buildingValue({ entry: ALAPUR, plotSqm: sqft(1500), corner: false, rescom: false, floors: [{ age: 15, parts: { rcc: sqft(1200) } }, { age: 15, parts: { rcc: sqft(1000) } }] });
     expect(t.outcome).toBe("answered");
@@ -352,5 +366,58 @@ describe("house / shop building (the office calculator's bldg mode)", () => {
     expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
     expect(t.replies[0]).toContain("व्यावसायिक भूखण्ड दर + कॉर्नर 10%");
     expect(guideReply(g, "5", fees).replies[0]).toContain(GUIDE_ASK_SHOP_KIND);
+  });
+});
+
+describe("like the calculator app: road, a shop below the home, floors of different ages", () => {
+  const SUDAMAPURI = GUIDELINE_DATA.find((e) => e.sno === 344)!;
+  const g = (x: object): GuideState => ({ mode: "guide", step: "NAME", amount: null, sno: 344, ...x });
+
+  it("'NH पर' is where the plot is, not its name; a highway not named is asked", () => {
+    for (const [t, pct] of [["सुदामापुरी NH पर", 100], ["sudamapuri national highway par", 100], ["सुदामापुरी एन.एच.-44 पर", 100], ["सुदामापुरी राज्य मार्ग पर", 50], ["sudamapuri SH par", 50], ["सुदामापुरी ज़िला मार्ग पर", 20]] as const) {
+      const f = guideFacts(`${t} 1500 sqft plot`);
+      expect([f.name?.toLowerCase().replace("sudamapuri", "सुदामापुरी"), f.road], t).toEqual(["सुदामापुरी", pct]);
+    }
+    expect(guideFacts("झांसी रोड पर 1000 sqft plot").road).toBeNull(); // a road's name is a place
+    // "हाईवे": the row is found without it, and the road is asked even in a ward.
+    let t = guideNext(start("सुदामापुरी हाईवे पर 1500 sqft plot corner nahi boundary nahi", null), fees);
+    t = guideReply(t.state!, "1", fees);
+    expect(t.replies).toEqual([GUIDE_ASK_ROAD]);
+    t = guideReply(t.state!, "4", fees);
+    expect(t.replies[0]).toContain("+ सड़क प्रीमियम 100% (राष्ट्रीय राजमार्ग) = ₹35,000");
+    // In a ward with nothing said, the normal road is taken and written.
+    expect(guideNext(g({ type: "plotRes", area: { value: 1500, unit: "sqft" }, corner: false, boundary: false }), fees).replies[0]).toContain("मान्यता: सामान्य सड़क;");
+  });
+
+  it("a row whose own rate is for its road takes no road premium", () => {
+    const on = GUIDELINE_DATA.find((e) => rowRoad(e) === 1)!;
+    const t = guideNext(g({ sno: on.sno, type: "plotRes", area: { value: 100, unit: "sqm" }, corner: false, boundary: false, road: 100 }), fees);
+    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(on.pr * 100).toLocaleString("en-IN")}`);
+    expect(t.replies[0]).toContain("सड़क का असर इस पंक्ति की दर में ही है");
+  });
+
+  it("shop below, home above: the land commercial, each floor at its own kind and age", () => {
+    let t = guideReply(g({ step: "BUILD_KIND", type: "house", area: { value: 1500, unit: "sqft" }, corner: false }), "5", fees);
+    expect(t.state).toMatchObject({ mixed: true, buildKind: "rcc", step: "FLOORS" });
+    t = guideReply(t.state!, "900, 900", fees);
+    t = guideReply(t.state!, "20, 5", fees);
+    const f = (age: number, kind: "shop" | "rcc") => ({ age, parts: { [kind]: plotAreaToSqm(900, "sqft") } });
+    const want = buildingValue({ entry: SUDAMAPURI, plotSqm: plotAreaToSqm(1500, "sqft"), corner: false, rescom: true, floors: [f(20, "shop"), f(5, "rcc")] });
+    expect(t.replies[0]).toContain(`गाइडलाइन मूल्य: ₹${Math.ceil(want.total).toLocaleString("en-IN")}`);
+    expect(t.replies[0]).toContain("भूतल (दुकान)");
+    expect(t.replies[0]).toContain("20 साल पुराना (अवक्षयण 10%)");
+    expect(guideFacts("नीचे दुकान ऊपर मकान").mixed).toBe(true);
+    expect(guideFacts("नीचे दुकान है").mixed).toBeNull();
+  });
+
+  it("reads the floors' ages, a lease's time and its rent", () => {
+    expect(readAges("20, 5", 2)).toEqual([20, 5]);
+    expect(readAges("20, नया", 3)).toEqual([20, 0, 0]);
+    expect(readAges("15", 2)).toBeNull(); // one age for all
+    expect(["11 महीने", "5 साल", "3 साल 6 महीने", "dhai saal", "tees saal", "5"].map(readMonths)).toEqual([11, 60, 42, 30, 360, null]);
+    expect(readRent("10,000, हर साल 5% बढ़ेगा")).toEqual({ rent: 10_000, risePct: 5, riseEvery: 1 });
+    expect(readRent("8000, हर 3 साल 10%")).toEqual({ rent: 8_000, risePct: 10, riseEvery: 3 });
+    expect(readRent("1,20,000 साल का")).toMatchObject({ rent: 10_000 });
+    expect(readRent("abhi tay nahi")).toBeNull();
   });
 });

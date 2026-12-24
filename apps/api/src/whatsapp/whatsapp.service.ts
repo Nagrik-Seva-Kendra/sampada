@@ -9,6 +9,7 @@ import { r2Configured, r2Put } from "../guideline/r2.js";
 import { DraftIntakeService, type IncomingFile } from "./draft-intake.service.js";
 import { Debouncer, type DebouncedBatch } from "./debouncer.js";
 import { DraftReviewService } from "./draft-review.service.js";
+import { readAppMessage } from "./app-link.js";
 import { FrontDoorService } from "./front-door.service.js";
 import { OwnerAssistantService } from "./owner-assistant.service.js";
 import { StaffModeService } from "./staff-mode.service.js";
@@ -145,7 +146,12 @@ export class WhatsappService {
         this.log.log(`message ${msg.id} from owner route=leave-decision`);
         return;
       }
-      const testing = await this.owner.inCustomerTest(from);
+      let testing = await this.owner.inCustomerTest(from);
+      // The app's WhatsApp button pressed on the owner's own phone: he is trying it as a customer.
+      if (!testing && readAppMessage(body)) {
+        await this.send(from, await this.owner.handle(from, { type: "text", text: "ग्राहक मोड" }));
+        testing = true;
+      }
       const companyMode = !!this.colony?.inOwnerCompanyMode(from);
       if ((testing || companyMode) && /^(ओनर|owner|मालिक|malik)\s*(मोड|mode)$/i.test(body.trim())) {
         this.colony?.endOwnerCompanyMode(from);
@@ -380,7 +386,7 @@ export class WhatsappService {
       } else if (await this.intake.hasActive(from)) {
         await this.front.clearGibberish(from);
         route = "flow";
-        replies = (await this.intake.handleText(ctx, text)) ?? [];
+        replies = (await this.front.appWhileBusy(from, text)) ?? (await this.intake.handleText(ctx, text)) ?? [];
       } else {
         const r = await this.front.handle(from, text, () => this.intake.handleText(ctx, text));
         route = r.route;

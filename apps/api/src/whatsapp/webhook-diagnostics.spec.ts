@@ -57,6 +57,7 @@ const frontStub = () => ({
   checkAbuse: async () => false,
   isBlocked: async () => false,
   clearGibberish: async () => undefined,
+  appWhileBusy: async () => null,
   handle: async (_p: string, _t: string, deedWords: () => Promise<string[] | null>) => ({ replies: (await deedWords()) ?? ["menu"], route: "menu" }),
   withoutRepeats: async (_p: string, r: string[]) => r,
   handleDocument: async () => null,

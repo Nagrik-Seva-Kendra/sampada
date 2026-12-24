@@ -15,7 +15,7 @@ describe("satisfaction texts", () => {
     expect(t).toContain("गणना ₹12,00,000 पर");
     expect(t).toContain("स्टाम्प शुल्क (7.5%): ₹90,000");
     expect(t).toContain("पंजीयन शुल्क (महिला क्रेता 1%): ₹12,000");
-    expect(t).toMatch(/ऑफिस शुल्क: ₹[\d,]+/);
+    expect(t).toMatch(/Advocate Fees: ₹[\d,]+/);
     expect(t).toContain("₹250 प्रति फ़ोटो");
     expect(t).toMatch(/कुल लगभग: ₹[\d,]+ \+ जियो-टैग/);
     expect(fullCostText({ deedType: "sale", buyerRelation: "पुत्र" }, DEFAULT_OFFICE_FEES, 250)).toContain("स्टाफ पूरा खर्च बताएगा");

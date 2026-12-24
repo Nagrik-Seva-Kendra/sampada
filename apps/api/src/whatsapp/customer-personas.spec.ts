@@ -106,7 +106,8 @@ describe("menu words in every kind of writing", () => {
 describe("conversations", () => {
   it("one misspelt word is never called gibberish", async () => {
     const w = world();
-    expect((await w.say("rjstri ka kharch")).replies).toEqual([COST_KIND_ASK]);
+    // The document is said, so its place is asked -- not "which document?".
+    expect((await w.say("rjstri ka kharch")).replies[0]).toContain("कॉलोनी / मोहल्ले / गाँव का नाम");
   });
 
   it("'registry' answers the document question inside the cost questions", async () => {

@@ -50,7 +50,7 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
   if (!base) {
     return [
       "💰 खर्च: राशि/गाइडलाइन तय होते ही स्टाफ पूरा खर्च बताएगा।",
-      office ? `ऑफिस शुल्क: ₹${inr(office)}` : null,
+      office ? `Advocate Fees: ₹${inr(office)}` : null,
       d.geoTagMode === "STAFF" ? `जियो-टैग फ़ोटो (स्टाफ से): ₹${inr(geoTagFee)} प्रति फ़ोटो` : null,
     ]
       .filter(Boolean)
@@ -73,7 +73,7 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
   }
   if (office) {
     total += office;
-    lines.push(`• ऑफिस शुल्क: ₹${inr(office)}`);
+    lines.push(`• Advocate Fees: ₹${inr(office)}`);
   }
   if (d.geoTagMode === "STAFF") lines.push(`• जियो-टैग फ़ोटो (स्टाफ से): ₹${inr(geoTagFee)} प्रति फ़ोटो (गिनती स्टाफ बताएगा)`);
   if (total) lines.push(`कुल लगभग: ₹${inr(total)}${d.geoTagMode === "STAFF" ? " + जियो-टैग" : ""}`);
@@ -91,7 +91,7 @@ export function checklistText(d: any): string {
     "• सभी पक्षकारों का मूल आधार कार्ड और PAN कार्ड",
     "• 2 गवाह — अपने मूल आधार कार्ड के साथ",
     sale ? "• संपत्ति की पुरानी रजिस्ट्री (मूल) और नामांतरण/खसरा की प्रति" : "• बैंक का सैंक्शन लेटर और संपत्ति की मूल रजिस्ट्री",
-    "• सभी पक्षकारों की 2-2 पासपोर्ट साइज़ फ़ोटो",
+    "• आधार से जुड़ा मोबाइल साथ रखें (उस पर OTP आएगा)",
     sale ? "• स्टाम्प/पंजीयन शुल्क के भुगतान की व्यवस्था (ऑनलाइन / चैक)" : "• बैंक अधिकारी (यदि बैंक कहे)",
     d.geoTagMode === "SELF" ? "• संपत्ति की जियो-टैग फ़ोटो (संपदा 2.0 ऐप से ली हुई)" : null,
     "• सभी पक्षकार समय पर स्वयं उपस्थित हों",

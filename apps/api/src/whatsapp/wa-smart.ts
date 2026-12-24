@@ -5,7 +5,7 @@
  */
 import { underValueWarning } from "./under-value.js";
 import { rupees } from "./guideline/calculator.js";
-import { officeFeeFor, type WaFeeKind, type WaOfficeFees } from "@sampada/shared";
+import { officeFeeFor, type WaOfficeFees } from "@sampada/shared";
 import { inr, normDigits } from "./intake-rules.js";
 
 // ---------- menu ----------
@@ -99,8 +99,14 @@ export function redactForModel(text: string): string {
 export const COST_KIND_ASK =
   "खर्च का अनुमान — कौन सा दस्तावेज़? नंबर लिखें:\n" +
   "1. रजिस्ट्री (विक्रय पत्र)\n" +
-  "2. GDA पट्टा\n" +
-  "3. कोई और दस्तावेज़ (दान, बंधक, मुख्तारनामा, अनुबंध आदि)";
+  "2. दान पत्र\n" +
+  "3. हक त्याग\n" +
+  "4. पट्टा / किरायानामा\n" +
+  "5. बंधक / EM (लोन)\n" +
+  "6. बंधक मुक्ति\n" +
+  "7. वसीयत\n" +
+  "8. GDA पट्टा\n" +
+  "9. कोई और (मुख्तारनामा, अनुबंध आदि)";
 export const COST_AMOUNT_ASK =
   "रजिस्ट्री किस राशि पर होगी? राशि लिखें (जैसे 15 लाख)।\n" +
   "गाइडलाइन मूल्य भी जानना हो तो संपत्ति की पुरानी रजिस्ट्री की PDF या फ़ोटो भेजें।";
@@ -170,23 +176,16 @@ export const COST_AMOUNT_UNCLEAR =
   "राशि समझ नहीं आई, कृपया जैसे 33,47,000 या 33 लाख 47 हज़ार लिखें।\n" +
   "गाइडलाइन मूल्य जानना हो तो संपत्ति की पुरानी रजिस्ट्री की PDF या फ़ोटो भेजें।";
 
-export function parseCostKind(text: string): WaFeeKind | null {
-  const s = normDigits(text).trim().toLowerCase();
-  if (/^1\b|रजिस्ट्री|विक्रय|registry|sale|बैनामा/.test(s)) return "registry";
-  if (/^2\b|पट्टा|patta|gda|जीडीए/.test(s)) return "gdaPatta";
-  if (/^3\b|दान|बंधक|मुख्तार|अनुबंध|other|और|अन्य|वसीयत|gift|mortgage|\bdaa?n\b|bandhak|mukhtar|anubandh|agreement|vasiyat|wasiyat|will\b/.test(s)) return "other";
-  return null;
-}
-
-const feeLine = (fee: number | null) =>
-  fee == null ? "कार्यालय शुल्क: कार्यालय बताएगा" : `कार्यालय शुल्क: ₹${inr(fee)} (लेखन शुल्क सहित, कुल)`;
+/** The office's own charge, called "Advocate Fees" to customers (owner, Dec 2026). null = the office will tell. */
+export const advocateFees = (fee: number | null) =>
+  fee == null ? "Advocate Fees: ऑफिस बताएगा" : `Advocate Fees: ₹${inr(fee)}`;
 
 /** GDA पट्टा / other documents: only the office fee is fixed. */
 export function flatFeeText(kind: "gdaPatta" | "other", cfg: WaOfficeFees): string {
-  const label = kind === "gdaPatta" ? "GDA पट्टा" : "यह दस्तावेज़";
   return [
-    `${label} — ${feeLine(officeFeeFor(kind, null, cfg))}`,
-    "स्टाम्प शुल्क और पंजीयन शुल्क दस्तावेज़ पर निर्भर हैं — स्टाफ बताएगा।",
+    kind === "gdaPatta" ? "📋 GDA पट्टे का खर्च" : "📋 मुख्तारनामा, अनुबंध जैसे दस्तावेज़ का खर्च",
+    advocateFees(officeFeeFor(kind, null, cfg)),
+    "स्टाम्प और पंजीयन शुल्क: कागज़ देखकर स्टाफ बताएगा।",
     'नया ड्राफ्ट बनवाना हो तो "1" लिखें।',
   ].join("\n");
 }
@@ -225,7 +224,7 @@ export function registryCostText(
     lines.push(`पंजीयन शुल्क: पुरुष क्रेता 3% = ₹${inr(rupees(base * 0.03))}, महिला क्रेता 1% = ₹${inr(rupees(base * 0.01))}`);
     lines.push("⚠️ सही खर्च गाइडलाइन मूल्य से निकलता है — जगह, संपत्ति का प्रकार और क्षेत्रफल बताने पर पक्का अनुमान मिलेगा।");
   }
-  lines.push(feeLine(officeFeeFor("registry", base, cfg)));
+  lines.push(advocateFees(officeFeeFor("registry", base, cfg)));
   const warn = underValueWarning(input.amount, input.guideline?.value);
   if (warn) lines.push("", warn);
   lines.push("", "यह अनुमान है; अंतिम गणना संपदा पोर्टल पर होगी।", 'नया ड्राफ्ट बनवाना हो तो "1" लिखें।');

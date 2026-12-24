@@ -71,7 +71,8 @@ describe("cost estimate text", () => {
     const t = registryCostText({ amount: 4_000_000, guideline: null }, DEFAULT_OFFICE_FEES);
     expect(t).toContain("नगर निगम क्षेत्र 9.5% = ₹3,80,000");
     expect(t).toContain("पंजीयन शुल्क: पुरुष क्रेता 3% = ₹1,20,000");
-    expect(t).toContain("कार्यालय शुल्क: ₹5,500 (लेखन शुल्क सहित, कुल)");
+    expect(t).toContain("Advocate Fees: ₹5,500");
+    expect(t).not.toMatch(/कार्यालय शुल्क|लेखन शुल्क/);
     const g = registryCostText({ amount: 4_000_000, guideline: { value: 6_000_000, sdPct: 0.095 } }, DEFAULT_OFFICE_FEES);
     expect(g).toContain("गाइडलाइन से कम — शुल्क गाइडलाइन पर");
     expect(g).toContain("स्टाम्प शुल्क: ₹5,70,000 (गाइडलाइन पर 9.5%)");
@@ -81,8 +82,8 @@ describe("cost estimate text", () => {
     expect(up).toContain("स्टाम्प शुल्क: ₹6,21,000 (गाइडलाइन पर 9.5% + ऊपर की राशि पर 5.1%)");
     expect(up).toContain("पुरुष क्रेता 3% = ₹1,80,000");
     expect(t).toContain("सही खर्च गाइडलाइन मूल्य से निकलता है");
-    expect(g).toContain("कार्यालय शुल्क: ₹6,500");
-    expect(registryCostText({ amount: 9_000_000, guideline: null }, DEFAULT_OFFICE_FEES)).toContain("कार्यालय शुल्क: कार्यालय बताएगा");
+    expect(g).toContain("Advocate Fees: ₹6,500");
+    expect(registryCostText({ amount: 9_000_000, guideline: null }, DEFAULT_OFFICE_FEES)).toContain("Advocate Fees: ऑफिस बताएगा");
   });
 });
 
@@ -154,7 +155,7 @@ describe("front door", () => {
     expect(w.outbox.alertOwners).toHaveBeenCalledWith(expect.stringContaining("स्टाफ से बात"));
   });
 
-  it("menu 2: registry → amount → estimate; GDA पट्टा → flat fee; a bare 1 inside answers the cost question", async () => {
+  it("menu 2: registry → amount → estimate; GDA पट्टा, मुख्तारनामा → flat fee; a bare 1 inside answers the cost question", async () => {
     const w = frontWorld();
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
     // Like the office calculator: the place, the property and then the deal amount -- never a cost on the amount alone.
@@ -163,12 +164,12 @@ describe("front door", () => {
     expect((await w.say("1")).replies[0]).toContain("सौदा (रजिस्ट्री) कितनी राशि");
     const est = (await w.say("60 लाख")).replies[0]!;
     expect(est).toContain("गाइडलाइन मूल्य: ₹33,41,000");
-    expect(est).toContain("कार्यालय शुल्क: ₹6,500");
-    expect(w.contacts.get(PHONE).state).toBeNull();
+    expect(est).toContain("Advocate Fees: ₹6,500");
+    expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "done", doc: "registry" });
     await w.say("2");
-    expect((await w.say("2")).replies[0]).toContain("GDA पट्टा — कार्यालय शुल्क: ₹10,000");
+    expect((await w.say("8")).replies[0]).toContain("GDA पट्टे का खर्च\nAdvocate Fees: ₹10,000");
     await w.say("2");
-    expect((await w.say("dan patra")).replies[0]).toContain("कार्यालय शुल्क: ₹6,000");
+    expect((await w.say("mukhtarnama")).replies[0]).toContain("Advocate Fees: ₹6,000");
   });
 
   it("gibberish: 1st → menu, 3rd in a row → notice + 30 min silence; a real message ends it", async () => {

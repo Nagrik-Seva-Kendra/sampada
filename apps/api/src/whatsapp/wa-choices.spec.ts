@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { TASK_OR_QUESTION } from "../tasks/task-rules.js";
 import { CALL_CHOICE_TEXT } from "./front-door.service.js";
-import { GUIDE_ASK_HOUSE_KIND, GUIDE_ASK_LIFT, GUIDE_ASK_TYPE, pickText } from "./guideline-chat.js";
+import { LOAN_ASK } from "./cost-docs.js";
+import { GUIDE_ASK_HOUSE_KIND, GUIDE_ASK_KIN, GUIDE_ASK_LIFT, GUIDE_ASK_ROAD, GUIDE_ASK_TYPE, pickText } from "./guideline-chat.js";
 import { learnedReplyText } from "./customer-questions.js";
 import { nudgeText } from "./lead-nudge.js";
 import { choicesOf, interactivePayload, tappedText } from "./wa-choices.js";
@@ -14,9 +15,14 @@ describe("which replies become tap menus", () => {
   it("every numbered menu the bot sends", () => {
     expect(ids(MENU_TEXT)).toEqual(["1", "2", "3", "4"]);
     expect(ids(menuText(true))).toEqual(["1", "2", "3", "4", "5"]);
-    expect(ids(COST_KIND_ASK)).toEqual(["1", "2", "3"]);
+    expect(ids(COST_KIND_ASK)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
     expect(ids(GUIDE_ASK_TYPE)).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
     expect(ids(GUIDE_ASK_LIFT)).toEqual(["1", "2"]);
+    expect(ids(LOAN_ASK)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(ids(GUIDE_ASK_ROAD)).toEqual(["1", "2", "3", "4"]);
+    expect(ids(GUIDE_ASK_KIN.gift)).toEqual(["1", "2"]);
+    // Nothing on a button or a row is cut short in the new menus.
+    for (const t of [LOAN_ASK, GUIDE_ASK_ROAD, GUIDE_ASK_KIN.gift, GUIDE_ASK_KIN.release]) expect(JSON.stringify(interactivePayload(choicesOf(t)!))).not.toContain("…");
     expect(ids(GUIDE_ASK_HOUSE_KIND)?.[0]).toBe("1");
     expect(ids(TASK_OR_QUESTION)).toEqual(["1", "2"]);
     expect(ids(`कृपया 1 या 2 लिखें:\n${CALL_CHOICE_TEXT}`)).toEqual(["1", "2"]);

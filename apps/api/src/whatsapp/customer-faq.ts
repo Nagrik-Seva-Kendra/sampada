@@ -6,6 +6,7 @@
  * same ones the cost estimate uses (wa-smart.ts, guideline-chat.ts).
  */
 import { normDigits } from "./intake-rules.js";
+import { PAPERS_TEXT } from "./papers.js";
 import { ANYWHERE_RULES, geoTagConfig } from "./registry-flow.js";
 
 export interface FaqAnswer {
@@ -43,6 +44,9 @@ const IN_PERSON = /ऑफिस आना|ऑफ़िस आना|office aana|
 const GEO = /जियो|जिओ|geo\s*-?\s*tag|geotag|जियोटैग/i;
 const ID_DOC = /आधार|aadhar|aadhaar|adhar|aadhar card|पैन|\bpan\b|pan card|पहचान पत्र|id proof|identity/i;
 const ID_ASK = /ज़रूरी|जरूरी|zaroori|jaruri|zaruri|chahiye|चाहिए|nahi hai|नहीं है|nhi hai|lagega|लगेगा|लगेंगे|lagenge|required|need|mandatory|बिना|bina|without|kiska|किसका|किसके/i;
+/** "क्या-क्या कागज़ लगेंगे", "documents kya chahiye", "kagaj list". */
+const PAPERS_ASKED =
+  /(?:कागज़?ात|काग(?:ज|ज़)|दस्तावेज|दस्तावेज़|डॉक्यूमेंट|डाक्यूमेंट|kaga[jz](?:aat|at)?|kaga[jz]|dastave[jz]|documents?|docs?|papers?)(?![a-z]).{0,30}(?:लग|चाहि|ज़रूरी|जरूरी|कौन|क्या|कितन|सूची|लिस्ट|lag|chah|chai|zaroor|jaroor|jaruri|kaun|kon|kya|kitn|list|need|required)|(?:क्या[\s-]*क्या|कौन[\s-]*(?:कौन|से)|kya[\s-]*kya|kaun[\s-]*(?:kaun|se)|kon[\s-]*(?:kon|se)|what|which|list\s*of)\s.{0,20}(?:कागज|कागज़|दस्तावेज|दस्तावेज़|डॉक्यूमेंट|kaga[jz]|dastave[jz]|documents?|docs?|papers?)/i;
 const PAYMENT = /payment|पेमेंट|भुगतान|bhugtan|cheque|चेक से|चैक|\bcash\b|कैश|नकद|nakad|\bupi\b|यूपीआई|online pay|पैसे कैसे|paise kaise|कैसे जमा|kaise jama|डीडी|\bdd\b|draft se pay/i;
 const SLOT = /स्लॉट|slot|appointment|अपॉइंटमेंट|ऑनलाइन रजिस्ट्री|online registry|online registri|संपदा|sampada|e-?registry|ई-रजिस्ट्री/i;
 const CANCEL_DONE = /धोखा|dhokha|dhoka|fraud|फ्रॉड|(रजिस्ट्री|registry|registri|बैनामा|bainama).*(रद्द|radd|cancel|निरस्त|nirast|वापस|wapas|vapas)|(रद्द|radd|cancel|निरस्त|nirast|वापस|wapas|vapas).*(रजिस्ट्री|registry|registri|बैनामा|bainama)/i;
@@ -59,7 +63,7 @@ const PROPERTY_WORD = /registry|registri|रजिस्ट्री|property|�
 const KHASRA_ASK = /कहाँ|कहां|kahan|kaha\b|kaise|कैसे|milega|मिलेगा|milegi|मिलेगी|nikal|निकल|where|how/i;
 
 const SELL = /बेच|bech|sell|sale|बिक|bik|registry|registri|रजिस्ट्री|transfer|ट्रांसफर|नाम कर|naam kar/i;
-const GIFT_DUTY = "खून के रिश्ते (blood relation) में दान पर गाइडलाइन मूल्य का 7.6% स्टाम्प ड्यूटी लगती है; दूसरे किसी को दान करने पर रजिस्ट्री (विक्रय पत्र) के बराबर शुल्क लगता है।";
+const GIFT_DUTY = "खून के रिश्ते (blood relation) में दान पर गाइडलाइन मूल्य का 6.75% स्टाम्प और 0.8% पंजीयन शुल्क लगता है; दूसरे किसी को दान करने पर रजिस्ट्री (विक्रय पत्र) के बराबर शुल्क लगता है।";
 /** Notes for other documents, added to "हम ... भी बनाते हैं". */
 const DOC_NOTES: Record<string, string> = {
   "दान पत्र": `दान पत्र का रजिस्टर्ड होना और 2 गवाह ज़रूरी हैं; दान लेने वाला देने वाले के जीवनकाल में ही उसे स्वीकार करे (TPA धारा 122–123)।\n${GIFT_DUTY}`,
@@ -238,6 +242,7 @@ export function faqAnswer(text: string): FaqAnswer | null {
         "• रजिस्ट्री के दिन क्रेता, विक्रेता और 2 गवाहों को पंजीयन कार्यालय में खुद आना होता है (फ़ोटो और अंगूठा वहीं लगता है)।",
     };
   }
+  if (PAPERS_ASKED.test(s)) return { topic: "papers", text: PAPERS_TEXT };
   if (ID_DOC.test(s) && ID_ASK.test(s)) {
     return {
       topic: "id",

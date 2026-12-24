@@ -9,10 +9,10 @@ export type IdPhotoKind = "aadhaarFront" | "aadhaarBack" | "pan" | "passportPhot
 
 /**
  * Photos asked from EVERY party, in this order (owner's rule, like
- * SAMPADA_REQUIRED_PARTY_FIELDS). passportPhoto: SAMPADA 2.0 needs the party's
- * photo. Remove a kind here to stop asking for it.
+ * SAMPADA_REQUIRED_PARTY_FIELDS). No passport-size photo since 24-12-2026
+ * (owner); the kind stays for the requests that already have one.
  */
-export const SAMPADA_REQUIRED_PARTY_PHOTOS: readonly IdPhotoKind[] = ["aadhaarFront", "aadhaarBack", "pan", "passportPhoto"];
+export const SAMPADA_REQUIRED_PARTY_PHOTOS: readonly IdPhotoKind[] = ["aadhaarFront", "aadhaarBack", "pan"];
 
 export const ID_PHOTO_LABEL: Record<IdPhotoKind, string> = {
   aadhaarFront: "आधार कार्ड (आगे)",

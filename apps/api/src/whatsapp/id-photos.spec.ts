@@ -137,11 +137,10 @@ describe("bot: ID photos before the buyer's typed questions", () => {
     expect(panConfirm).toContain("पिता का नाम: RAJESH KUMAR SHARMA");
     expect(panConfirm).toContain("PAN: XXXX234K");
     expect(panConfirm).not.toContain(PAN);
-    expect(await c.say("हाँ")).toContain("पासपोर्ट साइज़ फ़ोटो");
+    // No passport photo is asked (owner, 24-12-2026): the first typed question left is the relation.
+    const next = await c.say("हाँ");
+    expect(next).not.toContain("पासपोर्ट");
     expect(decrypt(c.cur.data.buyerPan)).toBe(PAN);
-
-    // Passport photo is stored, not read; then the first typed question left is the relation.
-    const next = await c.photo();
     expect(c.reader.read).toHaveBeenCalledTimes(3);
     expect(next).toContain("संबंध चुनें");
     expect(c.cur.step).toBe("buyerRelation");
@@ -149,7 +148,6 @@ describe("bot: ID photos before the buyer's typed questions", () => {
       aadhaarFront: "whatsapp/org-1/id1.jpg",
       aadhaarBack: "whatsapp/org-1/id2.jpg",
       pan: "whatsapp/org-1/id3.jpg",
-      passportPhoto: "whatsapp/org-1/id4.jpg",
     });
     // Aadhaar and address come from the card: not asked again.
     await c.say("1");
@@ -199,7 +197,7 @@ describe("bot: ID photos before the buyer's typed questions", () => {
   it("idNext walks the configured photos, then the confirmations", () => {
     expect(idNext("buyer", {})).toBe("ID_PHOTO:buyer:aadhaarFront");
     expect(idNext("buyer", { idPhotos: { buyer: { aadhaarFront: "k", aadhaarBack: "k" } }, idPending: { buyer: { aadhaar: {} } } })).toBe("ID_OK:buyer:aadhaar");
-    const done = { idPhotos: { buyer: { aadhaarFront: "k", aadhaarBack: "later", pan: "k", passportPhoto: "k" } }, idPending: { buyer: { aadhaar: {}, aadhaarOk: true, pan: {}, panOk: false } } };
+    const done = { idPhotos: { buyer: { aadhaarFront: "k", aadhaarBack: "later", pan: "k" } }, idPending: { buyer: { aadhaar: {}, aadhaarOk: true, pan: {}, panOk: false } } };
     expect(idNext("buyer", done)).toBeNull();
   });
 
@@ -252,7 +250,10 @@ describe("detail page: ID photos and warnings", () => {
     const cards = idCards(row().data as any);
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ party: "buyer", heading: "खरीदार", aadhaarFromCard: true, panFromCard: true });
-    expect(cards[0]!.photos.map((p) => `${p.kind}:${p.state}`)).toEqual(["aadhaarFront:received", "aadhaarBack:later", "pan:received", "passportPhoto:null"]);
+    expect(cards[0]!.photos.map((p) => `${p.kind}:${p.state}`)).toEqual(["aadhaarFront:received", "aadhaarBack:later", "pan:received"]);
+    // An older request's passport photo is still shown.
+    const old = row().data as any;
+    expect(idCards({ ...old, idPhotos: { buyer: { ...old.idPhotos.buyer, passportPhoto: "whatsapp/org-1/p.jpg" } } })[0]!.photos.at(-1)).toMatchObject({ kind: "passportPhoto", state: "received" });
     expect(cards[0]!.warnings).toEqual(["PAN कार्ड पर पिता का नाम ग्राहक के लिखे नाम से अलग है"]);
     const d = toDetail(row(), null, true);
     expect(d.idCards).toHaveLength(1);

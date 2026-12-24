@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ID_PHOTO_LABEL, namesMatch, nameSkeleton, SAMPADA_REQUIRED_PARTY_PHOTOS } from "./id-photos.js";
 
 describe("ID photo config", () => {
-  it("asks every party for Aadhaar front/back, PAN and a passport photo", () => {
-    expect([...SAMPADA_REQUIRED_PARTY_PHOTOS]).toEqual(["aadhaarFront", "aadhaarBack", "pan", "passportPhoto"]);
+  it("asks every party for Aadhaar front/back and PAN -- no passport photo", () => {
+    expect([...SAMPADA_REQUIRED_PARTY_PHOTOS]).toEqual(["aadhaarFront", "aadhaarBack", "pan"]);
     for (const k of SAMPADA_REQUIRED_PARTY_PHOTOS) expect(ID_PHOTO_LABEL[k]).toBeTruthy();
   });
 });

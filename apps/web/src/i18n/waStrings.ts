@@ -371,10 +371,10 @@ export const waStrings = {
   },
 
   // ---------- office fees / blocked numbers (bot settings) ----------
-  waFeesTitle: { en: "Office fees quoted by the bot", hi: "बॉट द्वारा बताया जाने वाला कार्यालय शुल्क" },
+  waFeesTitle: { en: "Advocate Fees quoted by the bot", hi: "बॉट द्वारा बताई जाने वाली Advocate Fees" },
   waFeesNote: {
-    en: "Total office charges (writing fee included). Registry: by the higher of consideration and guideline value.",
-    hi: "कुल कार्यालय शुल्क (लेखन शुल्क सहित)। रजिस्ट्री: प्रतिफल या गाइडलाइन मूल्य, जो ज़्यादा हो।",
+    en: "The whole charge the customer is told as Advocate Fees. Registry: by the higher of consideration and guideline value.",
+    hi: "ग्राहक को बताई जाने वाली कुल Advocate Fees। रजिस्ट्री: प्रतिफल या गाइडलाइन मूल्य, जो ज़्यादा हो।",
   },
   waFeesUpTo: { en: "Registry up to ₹", hi: "रजिस्ट्री ₹ तक" },
   waFeesFee: { en: "Fee ₹", hi: "शुल्क ₹" },

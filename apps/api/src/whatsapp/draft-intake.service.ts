@@ -26,6 +26,7 @@ import { istToday, registryRules } from "./registry-date.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { BotDraftService } from "./bot-draft.service.js";
 import { otherDetailQuestion } from "./bot-draft.js";
+import { COST_DOC_HI, type CostDoc, DONE_MS } from "./cost-docs.js";
 import { SatisfactionService } from "./satisfaction.service.js";
 import { decrypt, encrypt, mask } from "./pii-crypto.js";
 import {
@@ -146,7 +147,7 @@ export function partyPrefixes(d: any): string[] {
 }
 
 // ---------- ID-card photos (before each person's typed questions) ----------
-// Each person first sends Aadhaar front/back, PAN and a passport photo
+// Each person first sends Aadhaar front/back and PAN
 // (SAMPADA_REQUIRED_PARTY_PHOTOS). Aadhaar and PAN are read by the vision
 // reader and shown back masked; "हाँ" fills the fields, "बदलें" leaves them
 // to be typed. An unreadable photo is asked again once; after two failures the
@@ -417,12 +418,18 @@ export class DraftIntakeService {
     // letter, an unreadable scan, ...) → ask which document they want made.
     // Asked first in words ("sansodhan ka draft bana doge"): that document, not "which one?".
     const contact = await Promise.resolve(this.prisma.waContact?.findUnique({ where: { phone: ctx.phone } })).catch(() => null);
-    const pending: any = (contact as any)?.state?.mode === "draft" ? (contact as any).state : null;
+    const said: any = (contact as any)?.state ?? null;
+    // Papers sent right after a cost was worked out (here or in the app): its figures go to the staff's note,
+    // and a gift's or release's cost means that deed, not a registry.
+    const worked = said?.mode === "done" && Date.now() - said.at < DONE_MS;
+    const note: { staffNote?: string } = (worked || said?.mode === "draft") && said.note ? { staffNote: said.note } : {};
+    const pending: any =
+      said?.mode === "draft" && !said.usual ? said : worked && !["registry", "loan", "other"].includes(said.doc) ? { requested: COST_DOC_HI[said.doc as CostDoc], detail: null } : null;
+    if (worked || said?.mode === "draft") await this.prisma.waContact.updateMany({ where: { phone: ctx.phone }, data: { state: null as any } }).catch(() => undefined);
     if (pending) {
-      await this.prisma.waContact.updateMany({ where: { phone: ctx.phone }, data: { state: null as any } }).catch(() => undefined);
       const data: any = { deedType: "other", requestedDeed: pending.requested, otherDetail: pending.detail ?? null };
       const cur: any = await this.prisma.draftIntake.create({
-        data: { organizationId: this.orgId, phone: ctx.phone, customerName: ctx.name, step: "OTHER_DETAIL", data, deed: (deed ?? undefined) as any, documentKey: file.key, needsStaff: true },
+        data: { organizationId: this.orgId, phone: ctx.phone, customerName: ctx.name, step: "OTHER_DETAIL", data, deed: (deed ?? undefined) as any, documentKey: file.key, needsStaff: true, ...note },
       });
       if (data.otherDetail) return ["दस्तावेज़ मिल गया ✅", ...(await this.submitOther(cur, data))];
       return ["दस्तावेज़ मिल गया ✅", otherDetailQuestion(data.requestedDeed)];
@@ -438,6 +445,7 @@ export class DraftIntakeService {
         deed: (deed ?? undefined) as any,
         documentKey: file.key,
         needsStaff: !deed,
+        ...note,
       },
     });
     return [isSale ? this.deedSummary(deed) : "दस्तावेज़ मिल गया ✅\n\n" + CHOOSE_DEED_ASK];
@@ -946,8 +954,8 @@ export class DraftIntakeService {
     return registryRules(hol.map((h) => h.date));
   }
 
-  private active(phone: string) {
-    return this.prisma.draftIntake.findFirst({
+  private async active(phone: string) {
+    const cur = await this.prisma.draftIntake.findFirst({
       where: {
         organizationId: this.orgId,
         phone,
@@ -956,6 +964,13 @@ export class DraftIntakeService {
       },
       orderBy: { updatedAt: "desc" },
     });
+    // Waiting for a photo that is no longer asked for (the passport photo, since 24-12-2026): on to the next question.
+    const photo = cur?.step.match(idStepRe);
+    if (cur && photo && !SAMPADA_REQUIRED_PARTY_PHOTOS.includes(photo[2] as IdPhotoKind)) {
+      cur.step = this.nextAfterPhoto(photo[1]!, cur.data);
+      await this.save(cur.id, { step: cur.step });
+    }
+    return cur;
   }
 
   private save(id: string, data: any) {

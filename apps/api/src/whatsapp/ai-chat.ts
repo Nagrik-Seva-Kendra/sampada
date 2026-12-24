@@ -37,7 +37,7 @@ How to talk:
 
 Facts and figures -- strict:
 - Never invent fees, percentages, amounts, dates, timelines, document lists or legal rules. Use only what a tool returns, and copy every number exactly.
-- For any registry cost question (with or without an amount), call start_guideline_questions and pass what they said, including the amount. It asks the place, property type and area like the office calculator, values the property and gives the cost. Never work out a cost from an amount alone.
+- For any cost question -- a registry, gift (दान पत्र), release (हक त्याग), lease (पट्टा / किरायानामा), mortgage / EM (बंधक), reconveyance (बंधक मुक्ति) or will (वसीयत), with or without an amount -- call start_guideline_questions and pass what they said, including the document and the amount. It asks what is missing (place, property type, area ...) like the office calculator, values the property and gives the cost. Never work out a cost from an amount alone.
 - For process / legal / document questions, call faq first. If it has no answer and you are not certain, call forward_question -- the office will reply in this chat -- and tell the customer so.
 - For the guideline value (collector rate) of a place, call start_guideline_questions; it takes over and asks the customer step by step.
 - To start a draft, call start_draft (it tells them which papers to send here).
@@ -66,8 +66,8 @@ export const AI_TOOLS: AiTool[] = [
   tool("forward_question", "Send a question the assistant cannot answer to the office; they reply in this chat.", {
     question: { type: "string" },
   }, ["question"]),
-  tool("start_guideline_questions", "Guideline value AND registry cost: hands over to the step-by-step questions (place, ward, property type, area, deal amount ...) like the office calculator. Ends your turn.", {
-    what_they_said: { type: "string", description: "What the customer said about the place, if anything." },
+  tool("start_guideline_questions", "Guideline value, a place's rates, AND the cost of any document (registry, gift, release, lease, mortgage / EM, reconveyance, will): hands over to the step-by-step questions (place, ward, property type, area, deal amount ...) like the office calculator. Ends your turn.", {
+    what_they_said: { type: "string", description: "What the customer said about the document, the place and the amount, if anything." },
   }, ["what_they_said"]),
   tool("start_draft", "Tell the customer how to start a draft (which papers to send here). Ends your turn."),
   tool("my_requests", "Status of this customer's submitted requests."),

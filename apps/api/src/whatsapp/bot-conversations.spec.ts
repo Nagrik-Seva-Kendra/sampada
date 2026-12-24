@@ -119,8 +119,10 @@ describe("customer", () => {
     const will = await w.say("वसीयत बनवानी है");
     expect(will.route).toBe("draft-howto");
     expect(will.replies[0]).toContain("वसीयतनामा का ड्राफ्ट हम बना देंगे");
+    // Inside the cost menu "4" is its fourth document; staff is asked for in words.
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
-    await w.say("4");
+    expect((await w.say("4")).replies[0]).toContain("पट्टा कितने समय का है");
+    await w.say("स्टाफ से बात");
     // 11:09 PM screenshot: the owner sees the whole number once, not "********5646 (+91…)".
     expect(w.outbox.alertOwners).toHaveBeenLastCalledWith("📞 WhatsApp नंबर +91 90000 05648 स्टाफ से बात करना चाहते हैं।");
     expect((await w.say("hi")).replies).toEqual([MENU_TEXT]);
