@@ -203,7 +203,7 @@ describe("conversations", () => {
   it("'dan patra' at the cost document question still answers it: its place is asked, like a registry's", async () => {
     const w = world();
     await w.say("2");
-    expect((await w.say("dan patra")).replies[0]).toContain("कॉलोनी / मोहल्ले / गाँव का नाम");
+    expect((await w.say("dan patra")).replies[0]).toContain("कॉलोनी, मोहल्ले या गाँव का नाम");
   });
 
   it("'मुझे एक सवाल पूछना है' → ask away; 'hi' → menu", async () => {

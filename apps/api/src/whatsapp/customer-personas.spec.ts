@@ -107,7 +107,7 @@ describe("conversations", () => {
   it("one misspelt word is never called gibberish", async () => {
     const w = world();
     // The document is said, so its place is asked -- not "which document?".
-    expect((await w.say("rjstri ka kharch")).replies[0]).toContain("कॉलोनी / मोहल्ले / गाँव का नाम");
+    expect((await w.say("rjstri ka kharch")).replies[0]).toContain("कॉलोनी, मोहल्ले या गाँव का नाम");
   });
 
   it("'registry' answers the document question inside the cost questions", async () => {
@@ -192,7 +192,7 @@ describe("customer voice notes", () => {
   it("heard → handled like typed text", async () => {
     const s = await service(async () => ({ ok: true, text: "रजिस्ट्री का खर्चा बीस लाख" }));
     await s.voice();
-    expect(s.sent.join("\n")).toContain("गाइडलाइन के लिए कॉलोनी"); // the cost starts with the place, like the calculator
+    expect(s.sent.join("\n")).toContain("संपत्ति कहाँ है? कॉलोनी"); // the cost starts with the place, like the calculator
     expect(s.sent).not.toContain(VOICE_NOT_HEARD);
   });
 

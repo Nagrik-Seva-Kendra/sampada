@@ -112,7 +112,7 @@ describe("conversations: every document's cost", () => {
   it("gift from the menu: the place and property like a registry, then to whom", async () => {
     const w = world();
     expect(await w.say("2")).toBe(COST_KIND_ASK);
-    expect(await w.say("2")).toContain("कॉलोनी / मोहल्ले / गाँव का नाम");
+    expect(await w.say("2")).toContain("कॉलोनी, मोहल्ले या गाँव का नाम");
     expect(await w.all("सुदामापुरी", "1", "1", "1500 sqft", "1", "2")).toContain("दान किसे कर रहे हैं?");
     const kin = await w.say("1");
     expect(kin).toContain("📋 दान पत्र के खर्च का अनुमान");
@@ -152,7 +152,7 @@ describe("conversations: every document's cost", () => {
     expect(await w.all("2", "4")).toContain("पट्टा कितने समय का है?");
     expect(await w.say("5")).toContain("5 साल या 5 महीने?");
     expect(await w.say("5 साल")).toContain("हर महीने का किराया");
-    expect(await w.say("10,000, हर साल 5% बढ़ेगा")).toContain("कॉलोनी / मोहल्ले / गाँव का नाम");
+    expect(await w.say("10,000, हर साल 5% बढ़ेगा")).toContain("कॉलोनी, मोहल्ले या गाँव का नाम");
     const t = await w.all("सुदामापुरी", "1", "4", "500 sqft", "2", "1", "500", "10");
     expect(t).toContain("पूरे समय का किराया: ₹6,63,076 (5 साल, किराया ₹10,000 महीना, हर साल 5% बढ़ेगा)");
     expect(t).toContain("स्टाम्प शुल्क: ₹2,335 (गाइडलाइन मूल्य का 0.1%, क्योंकि वह पूरे किराये से ज़्यादा है)");

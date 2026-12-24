@@ -47,7 +47,7 @@ function convert(s: string): string | null {
   const rest = UNITS.filter((u) => u !== from && u !== (b ? found[1 - i]!.u : null) && sqft / u.sqft >= 0.0005);
   const line = (u: (typeof UNITS)[number]) => `${num(sqft / u.sqft)} ${u.hi}`;
   const head = `📐 ${num(value)} ${from.hi}`;
-  return b ? `${head} = *${line(found[1 - i]!.u)}*\n(${rest.map(line).join(" · ")})` : `${head} =\n${rest.map((u) => `• ${line(u)}`).join("\n")}`;
+  return b ? `${head} = *${line(found[1 - i]!.u)}*\n(${rest.map(line).join(", ")})` : `${head} =\n${rest.map((u) => `• ${line(u)}`).join("\n")}`;
 }
 
 // ---------- a loan's instalment ----------
@@ -109,7 +109,7 @@ function plotArea(s: string): string | null {
   if (!x) return FOUR_ASKED.test(s) && /नाप|क्षेत्र|एरिया|कितन|निकाल|area|kitn|nikal|naap/.test(s) ? `प्लॉट का क्षेत्रफल निकालने के लिए ${SIDES_ASK}।` : null;
   if (MONEY_ASKED.test(s)) return null;
   const sqft = x.unit === "sqft" ? x.value : x.value * SQM_IN_SQFT;
-  return `📐 प्लॉट का क्षेत्रफल: *${num(sqft)} वर्गफुट*\n(${num(sqft / SQM_IN_SQFT)} वर्गमीटर · ${num(sqft / 9)} वर्ग गज)\nआमने-सामने की भुजाओं के औसत से; कोने बहुत टेढ़े हों तो असली नाप थोड़ा कम होगा।`;
+  return `📐 प्लॉट का क्षेत्रफल: *${num(sqft)} वर्गफुट*\n(${num(sqft / SQM_IN_SQFT)} वर्गमीटर, ${num(sqft / 9)} वर्ग गज)\nआमने-सामने की भुजाओं के औसत से; कोने बहुत टेढ़े हों तो असली नाप थोड़ा कम होगा।`;
 }
 
 /** The answer to one of the small tools; null when the message is about something else. */

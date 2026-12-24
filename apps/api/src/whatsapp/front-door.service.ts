@@ -881,7 +881,7 @@ export class FrontDoorService {
         ...(g.deed === "gift" || g.deed === "release" ? [g.kin ? "खून के रिश्ते में" : "रिश्ते से बाहर"] : []),
         ...(g.deed === "lease" ? [leaseHi(g.lease!)] : []),
         ...(sum?.value ? [`गाइडलाइन मूल्य: ₹${inr(sum.value)}`] : []),
-        ...(g.amount && !g.deed ? [`सौदे की राशि: ₹${inr(g.amount)}`] : []),
+        ...(g.amount && !g.deed ? [`सौदे की राशि: ₹${inr(g.amount)}${sum && g.amount < sum.value ? " (गाइडलाइन से कम, शुल्क गाइडलाइन पर)" : ""}`] : []),
         ...(sum ? [`*कुल सरकारी खर्च${name}: ₹${inr(g.buyer === "woman" ? sum.woman : sum.total)}*`, advocateFees(sum.fee)] : ["सरकारी खर्च ऑफिस बताएगा।"]),
         ...(g.deed === "gift" && g.kin && !isNigamArea(app.entry) ? [VILLAGE_GIFT_NOTE] : []),
       ];

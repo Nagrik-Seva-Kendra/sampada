@@ -81,6 +81,7 @@ describe("a customer comes from the app", () => {
     expect(sum).toContain("📍 सुदामापुरी (वार्ड 26), ग्वालियर");
     expect(sum).toContain("प्लॉट, 1,500 वर्गफुट, कॉर्नर, राष्ट्रीय राजमार्ग");
     expect(sum).toContain("*कुल सरकारी खर्च (दोनों के नाम): ₹6,70,645*");
+    expect(sum).toContain("सौदे की राशि: ₹40,00,000 (गाइडलाइन से कम, शुल्क गाइडलाइन पर)");
     expect(papers).toBe(APP_PAPERS);
     expect(papers).not.toContain("पासपोर्ट");
     expect(w.outbox.alertOwners).toHaveBeenCalledWith(expect.stringContaining("📲 ऐप से नया ग्राहक (रजिस्ट्री): +91 90000 05648"));

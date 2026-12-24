@@ -159,7 +159,7 @@ describe("front door", () => {
     const w = frontWorld();
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
     // Like the office calculator: the place, the property and then the deal amount -- never a cost on the amount alone.
-    expect((await w.say("1")).replies[0]).toContain("गाइडलाइन के लिए कॉलोनी");
+    expect((await w.say("1")).replies[0]).toContain("संपत्ति कहाँ है? कॉलोनी");
     expect((await w.say("गंगा विहार वार्ड 60 में 257 वर्गमीटर का प्लॉट, कॉर्नर नहीं, बाउंड्री वॉल नहीं")).replies[0]).toContain("क्र. 845");
     expect((await w.say("1")).replies[0]).toContain("सौदा (रजिस्ट्री) कितनी राशि");
     const est = (await w.say("60 लाख")).replies[0]!;

@@ -397,7 +397,7 @@ export const rowLabel = (e: GuidelineEntry) => {
 
 // ---------- questions ----------
 export const GUIDE_ASK_NAME =
-  "गाइडलाइन के लिए कॉलोनी / मोहल्ले / गाँव का नाम, वार्ड नंबर और ज़िला लिखें (जैसे: गंगा विहार वार्ड 60 ग्वालियर, या सिविल लाइन सागर)। मध्य प्रदेश के सभी 52 ज़िलों की गाइडलाइन उपलब्ध है।";
+  "संपत्ति कहाँ है? कॉलोनी, मोहल्ले या गाँव का नाम और ज़िला लिखें, वार्ड पता हो तो वो भी।\nजैसे: गंगा विहार वार्ड 60 ग्वालियर, या सिविल लाइन सागर (पूरे मध्य प्रदेश के सरकारी रेट हैं)।";
 export const GUIDE_ASK_DISTRICT = "संपत्ति किस ज़िले में है? ज़िले का नाम लिखें (जैसे: सागर, भिंड, इंदौर)।";
 /** The districts the place was found in, to tap; 0 = another district (typed). */
 export function districtPickText(name: string, hits: { info: { hi: string }; count: number }[], more: number): string {
