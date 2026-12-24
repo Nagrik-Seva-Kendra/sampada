@@ -9,7 +9,7 @@ import { officeFeeFor } from "@sampada/shared";
 import type { GuideDeed } from "./guideline-chat.js";
 import { EM_STAMP_MAX, loanDuty, type LoanDeed, LOAN_DEEDS, RECONVEYANCE_DUTY, WILL_DUTY } from "./guideline/deed-duty.js";
 import { inr, normDigits } from "./intake-rules.js";
-import { advocateFees, flatFeeText, parseMoney } from "./wa-smart.js";
+import { advocateFees, flatFeeText, HOW_MUCH, parseMoney } from "./wa-smart.js";
 
 /** An answered cost can be changed ("कॉर्नर है") or turned into a draft ("1", or the papers) for this long. */
 export const DONE_MS = 2 * 60 * 60 * 1000;
@@ -37,7 +37,11 @@ const WILL = any("वसीयत(?:नाम[ाे])?", "[vw]asi[y]?at(?:nam[a
 const RELEASE = any("हक़?\\s*त्याग\\S*", "हकत्याग\\S*", "ha[kq]\\s*ty?[iy]?aa?g", "release\\s*deed", "relinquish(?:ment)?", "हिस्सा\\s*छोड़\\S*", "hissa\\s*chh?od\\S*");
 const GIFT = any("दान(?:पत्र)?", "daa?n(?:patra?)?", "gift", "गिफ्ट", "गिफ़्ट", "हिबा", "hiba");
 const GDA = any("g\\.?d\\.?a\\.?", "जीडीए");
-const LEASE = any("पट्ट[ाे]", "patt[ae]", "lease", "लीज़?", "किराया\\s*नाम[ाे]", "किरायेनाम[ाे]", "kiraya\\s*nam[ae]", "rent\\s*agreement", "रेंट\\s*एग्रीमेंट", "किराय[ाे]\\s*(?:का|के)\\s*(?:अनुबंध|एग्रीमेंट)");
+const LEASE = any(
+  "पट्ट[ाे]", "patt[ae]", "lease", "लीज़?", "किराया\\s*नाम[ाे]", "किरायेनाम[ाे]", "kiraya\\s*nam[ae]", "rent\\s*(?:agreement|deed)", "रेंट\\s*एग्रीमेंट",
+  // "दुकान किराये पर देनी है", "makan kiraye pe dena hai", "rent par dena hai"
+  "किरा(?:ये|ए|या)\\s*(?:पर|पे|का|के|की)", "kira(?:ya|ye|e|ey|y)\\s*(?:par|pe|per|pr|ka|ke|ki)", "rent\\s*(?:par|pe|per|pr|ka|ke|ki)", "रेंट\\s*(?:पर|पे|का|के|की)",
+);
 const MORTGAGE = any("बंधक(?:नामा|पत्र)?", "bandhak(?:patra?|nama)?", "mortgage", "मॉर्गेज", "मोर्टगेज", "गिरवी", "gir[vw]i", "e\\.?m\\.?t?\\.?", "ई\\.?\\s?एम\\.?", "साम्यिक", "equitable");
 const LOAN = any("लोन", "loan", "ऋण");
 const OTHER = any("मुख्त\\S{0,4}रनामा", "mukht\\S{0,4}rnama", "power\\s*of\\s*attorney", "poa", "अनुबंध", "anubandh", "इकरारनामा", "i[kq]rarnama", "agreement", "एग्रीमेंट", "बंटवारा", "बँटवारा", "ba[nt]{1,2}wara", "partition", "शपथ\\s*पत्र", "affidavit", "अन्य", "other", "कोई\\s*और", "koi\\s*(?:aur|or)");
@@ -87,9 +91,10 @@ export function readCostDoc(text: string): CostDoc | null {
 }
 
 const COST_ASKED = /खर्च|kharch|cost|फ\u093c?ीस|fees?(?![a-z])|शुल्क|shulk|स्टा(?:म्|ं)प|stamp|duty|ड्यूटी|कितना\s*(?:लगेगा|लगता|पैसा)|kitna\s*(?:lagega|lagta|paisa)|कितने\s*(?:लगेंगे|पैसे)|kitne\s*(?:lagenge|paise)|charges?(?![a-z])/;
+export const costAsked = (text: string): boolean => COST_ASKED.test(same(text)) || HOW_MUCH.test(same(text));
 /** "दान पत्र का खर्च कितना": the cost of a document other than a registry (a registry has its own way in). */
 export function docCostAsked(text: string): Exclude<CostDoc, "registry" | "other"> | null {
-  if (!COST_ASKED.test(same(text))) return null;
+  if (!costAsked(text)) return null;
   const d = costDocOf(text);
   return d && d !== "registry" && d !== "other" ? d : null;
 }

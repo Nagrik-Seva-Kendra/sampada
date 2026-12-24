@@ -37,7 +37,9 @@ import { rupees } from "./guideline/calculator.js";
 import { kinDeedDuty, leaseDuty, type LeaseTerms } from "./guideline/deed-duty.js";
 import { GUIDELINE_YEAR } from "./guideline/gwalior-2026-27.data.js";
 import { ALL_DISTRICTS, detectDistrict, districtByKey, districtRows, scanDistricts } from "./guideline/districts.js";
+import { canBeName, isEveryday } from "./everyday-words.js";
 import { inr, normDigits } from "./intake-rules.js";
+import { fourSides, SIDES_ASK } from "./quick-sums.js";
 import { advocateFees, parseMoney } from "./wa-smart.js";
 
 export type GuideType = "plotRes" | "plotCom" | "plotInd" | "house" | "shop" | "flat" | "agri";
@@ -209,12 +211,14 @@ const STOP = new Set(
     "लाख हज़ार हजार रुपये रुपए कहाँ कहां जगह संपत्ति जमीन ज़मीन घर मेरा मेरी हमारा हमारी " +
     "corner kornar boundary baundri bondri wall wal nahi nahin nhi not no non bina x " +
     "कॉर्नर कोर्नर कार्नर बाउंड्री बाउन्ड्री वॉल वाल नहीं नही बिना खाली"
-  ).split(" "),
+  )
+    .normalize("NFC")
+    .split(" "),
 );
 const PLACE_WORD = /^(ward|वार्ड|mohalla|मोहल्ला|vihar|विहार|nagar|नगर|colony|कॉलोनी|कालोनी|puram|पुरम|enclave|इन्क्लेव|एन्क्लेव|एनक्लेव|park|पार्क|city|सिटी|kunj|कुंज|dham|धाम|bagh|बाग|ganj|गंज|pura|पुरा|road|रोड|marg|मार्ग|gram|ग्राम|gaon|गांव|गाँव|vihar\d*)$/i;
 
 const words = (s: string) => s.split(/[\s,;:!?।()"']+/).map((w) => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
-const keep = (w: string) => !STOP.has(w.toLowerCase()) && !/\d/.test(w);
+const keep = (w: string) => !STOP.has(w.toLowerCase().normalize("NFC")) && !isEveryday(w) && !/\d/.test(w);
 
 /** "Ganga vihar ward 60 ..." → "Ganga vihar": the words right before the ward, else around a place word. */
 export function localityOf(text: string): string | null {
@@ -224,8 +228,9 @@ export function localityOf(text: string): string | null {
     const out: string[] = [];
     for (let i = ws.length - 1; i >= 0 && out.length < 5; i--) {
       if (!keep(ws[i]!)) {
-        if (out.length) break;
-        continue;
+        const named = out.length > 0 && out.every((w) => PLACE_WORD.test(w)) && canBeName(ws[i]!);
+        if (out.length && !named) break;
+        if (!named) continue;
       }
       out.unshift(ws[i]!);
     }
@@ -277,13 +282,15 @@ export function guideFacts(text: string): GuideFacts {
   const dist = detectDistrict(text);
   const whole = normDigits(dist ? dist.rest : text).replace(/(\d),(?=\d)/g, "$1");
   const said = roadSaid(whole);
-  const s = said ? said.rest : whole;
+  const sides = fourSides(said ? said.rest : whole);
+  const s = sides?.rest ?? said?.rest ?? whole;
   const ward = WARD_RE.exec(s)?.[1] ?? null;
   let area: GuideFacts["area"] = null;
   const a = AREA_RE.exec(s);
   // A bare "feet / फुट" under 100 is a road width or a side, not an area.
   const bareFeet = a && /^(फ़?ुट|फीट|feet|ft)$/i.test(a[2]!.trim()) && parseFloat(a[1]!) < 100;
   if (a && !bareFeet) area = { value: parseFloat(a[1]!), unit: new RegExp(`^(${SQM})$`, "i").test(a[2]!.trim()) ? "sqm" : "sqft" };
+  else if (sides) area = { value: sides.value, unit: sides.unit };
   else {
     const d = DIMS_RE.exec(s);
     if (d && parseFloat(d[1]!) <= 1000 && parseFloat(d[2]!) <= 1000) area = { value: parseFloat(d[1]!) * parseFloat(d[2]!), unit: "sqft" };
@@ -416,7 +423,7 @@ export const GUIDE_ASK_TYPE =
   "संपत्ति किस प्रकार की है? नंबर लिखें:\n1. खाली प्लॉट (आवासीय)\n2. खाली प्लॉट (व्यावसायिक)\n3. मकान (निर्माण सहित)\n4. दुकान / ऑफिस / गोदाम (ज़मीन सहित भवन)\n5. फ़्लैट, या कॉम्प्लेक्स में दुकान / ऑफिस\n6. खेती की ज़मीन\n7. खाली प्लॉट (औद्योगिक)";
 /** The last option of the type question when only the guideline was asked. */
 export const ALL_RATES = "इस जगह के सारे सरकारी रेट";
-export const GUIDE_ASK_AREA = "प्लॉट का क्षेत्रफल लिखें (जैसे: 2770 वर्गफुट, 257 वर्गमीटर या 30x40 फुट)।";
+export const GUIDE_ASK_AREA = `प्लॉट का क्षेत्रफल लिखें (जैसे: 2770 वर्गफुट, 257 वर्गमीटर या 30x40 फुट)।\nप्लॉट टेढ़ा हो तो ${SIDES_ASK}।`;
 export const GUIDE_ASK_CORNER = "क्या प्लॉट कॉर्नर (दो तरफ़ सड़क) का है? नंबर लिखें:\n1. हाँ\n2. नहीं";
 export const GUIDE_ASK_BOUNDARY = "क्या प्लॉट पर बाउंड्री वॉल बनी है या नींव भरी है? नंबर लिखें:\n1. हाँ\n2. नहीं";
 export const GUIDE_ASK_ROAD =
@@ -504,6 +511,13 @@ export function readKin(text: string): boolean | null {
   if (/खून|khoon|blood|रिश्त|risht|rist|परिवार|parivar|family|बेट|bet[aei]|पुत्र|putr|भाई|bhai|बहन|bahan|behan|माता|पिता|mata|pita|papa|mummy|maa\b|son\b|daughter|brother|sister|पोत|pot[aei]\b/i.test(text)) return SPOUSE.test(text) ? null : true;
   return null;
 }
+const BLOOD_NAMED = new RegExp(
+  String.raw`(?<![a-z\u0900-\u097f])(?:बेट[ाेी]|पुत्री?|भाई|बहन|माता|पिता|पापा|मम्मी|माँ|मां|पोत[ाेी]|नात[ीि]|bet(?:a|e|i|ey)|putri?a?|bhai|bah[ae]n|beh[ae]n|mata|pita|papa|mummy|maa|pot[aei]|son|daughter|brother|sister|father|mother)(?:\s*(?:जी|ji))?\s+(?:को|के|का|की|ने|से|अपन[ाेी]|ko|ke|ka|ki|ne|se|apn[aei])(?![a-z\u0900-\u097f])`,
+  "i",
+);
+/** "बेटे को दान करना है", "behan apna hissa chhod rahi hai": who it is for, said with the document ("bhai, ..." alone is only an address). */
+export const kinFacts = (text: string): boolean | null =>
+  SPOUSE.test(text) ? null : BLOOD_NAMED.test(text.normalize("NFC")) ? true : /किसी\s*और|दोस्त|(?<![a-z])(?:kisi\s*(?:aur|or)|dost|friend)(?![a-z])/i.test(text) ? false : null;
 const COUNT_WORDS: Record<string, number> = {
   एक: 1, ek: 1, दो: 2, do: 2, तीन: 3, teen: 3, tin: 3, चार: 4, char: 4, chaar: 4, पाँच: 5, पांच: 5, panch: 5, paanch: 5, छह: 6, छः: 6, chhe: 6, che: 6,
   सात: 7, saat: 7, आठ: 8, aath: 8, नौ: 9, nau: 9, दस: 10, das: 10, dus: 10, ग्यारह: 11, gyarah: 11, gyara: 11, बारह: 12, barah: 12, पंद्रह: 15, पन्द्रह: 15, pandrah: 15,
@@ -517,10 +531,14 @@ export function readMonths(text: string): number | null {
     .toLowerCase()
     .replace(/(^|[^a-z\u0900-\u097f])(डेढ़|डेढ|dedh)(?![a-z\u0900-\u097f])/g, "$1 1.5")
     .replace(/(^|[^a-z\u0900-\u097f])(ढाई|dhai)(?![a-z\u0900-\u097f])/g, "$1 2.5")
-    .replace(/[a-z]+|[\u0900-\u097f]+/g, (w) => (w in COUNT_WORDS ? String(COUNT_WORDS[w]) : w));
+    .replace(/[a-z]+|[\u0900-\u097f]+/g, (w) => (w in COUNT_WORDS ? String(COUNT_WORDS[w]) : w))
+    // "हर 2 साल 5% बढ़ेगा" is how the rent goes up, not the time.
+    .replace(new RegExp(String.raw`(?:हर|प्रत्येक|har|every)\s*\d{1,2}\s*(?:${YEARS})`, "g"), " ");
   const y = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(?:${YEARS})(?![a-z\u0900-\u097f])`).exec(t);
   const m = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(?:${MONTHS})(?![a-z\u0900-\u097f])`).exec(t);
-  const n = Math.round((y ? Number(y[1]) * 12 : 0) + (m ? Number(m[1]) : 0));
+  // "5 साल, 15000 महीना": that is a rent.
+  const extra = m && Number(m[1]) <= (y ? 11 : 400) ? Number(m[1]) : 0;
+  const n = Math.round((y ? Number(y[1]) * 12 : 0) + extra);
   return n >= 1 && n <= 12 * 999 ? n : null;
 }
 /** "10,000", "10 हज़ार, हर साल 5% बढ़ेगा", "1.2 लाख साल का": the rent of a month, and how it goes up. */
@@ -536,11 +554,19 @@ export function readRent(text: string): { rent: number; risePct: number; riseEve
   const yearly = new RegExp(String.raw`सालाना|वार्षिक|salana|saalana|yearly|annual|per\s*year|(?:${YEARS})\s*(?:का|की|ka|ki)(?![a-z\u0900-\u097f])`).test(rest.replace(/(?:हर|har|every)\s*(?:साल|saal|sal|year)/g, " "));
   return { rent: yearly ? sum / 12 : sum, risePct: up ? Number(up[1]) : 0, riseEvery: Math.max(1, Number(every?.[1] ?? 1)) };
 }
-/** What a lease message already says: "5 साल का पट्टा, किराया 10,000". */
+/** "15000 महीना", "20,000 per month", "हर महीने 10 हज़ार": the rent, said with its month. */
+const RENT_SUM = String.raw`\d[\d,]*(?:\.\d+)?\s*(?:हज़ार|हजार|ha[zj]\w*|k(?![a-z])|लाख|lakh|lac)?\s*(?:rs\.?|₹|रु\.?|रुपय[ेा]|रुपए|rupa?ye?e?s?)?`;
+const RENT_MONTH = new RegExp(
+  String.raw`(${RENT_SUM})\s*(?:\/|per|प्रति|हर|har)?\s*(?:month(?:ly)?|p\.?\s?m\.?|महीन[ाे]|मासिक|माह|mahin[ae]|masik|mah)(?![a-z\u0900-\u097f])|(?:per\s*month|monthly|हर\s*महीने|हर\s*माह|प्रति\s*माह|har\s*mahine|mahine\s*(?:ka|ke|ki)|महीने\s*(?:का|के|की))\s*(?:₹|rs\.?)?\s*(${RENT_SUM})`,
+  "gi",
+);
+/** What a lease message already says: "5 साल का पट्टा, किराया 10,000", "5 years, 20000 per month". */
 export function leaseFacts(text: string): Partial<LeaseTerms> {
   const months = readMonths(text);
-  const said = /(?:किराय[ाे]|kiraya|kiraye|rent)(.*)$/is.exec(normDigits(text))?.[1];
-  const r = said && /\d{3}|हज़ार|हजार|haz|haj|लाख|lakh/i.test(said) ? readRent(said) : null;
+  const s = normDigits(text);
+  const byMonth = [...s.matchAll(RENT_MONTH)].map((m) => (m[1] ?? m[2])!).find((x) => readRent(x));
+  const said = byMonth ? s.slice(s.indexOf(byMonth)) : /(?:किराय[ाे]|किराए|kiraya|kiraye|rent)(.*)$/is.exec(s)?.[1];
+  const r = said && /\d{3}|\dk(?![a-z])|हज़ार|हजार|haz|haj|लाख|lakh/i.test(said) ? readRent(said) : null;
   return { ...(months ? { months } : {}), ...(r ?? {}) };
 }
 export const readCorner = (text: string): boolean | null => yesNo(text) ?? guideFacts(text).corner;
@@ -1077,6 +1103,8 @@ export interface GuideTurn {
   sum?: Sum;
   /** After an answer: the property as it was worked out, for "कॉर्नर हो तो?" (guideAgain). */
   done?: GuideState;
+  /** The place was not found: everything else already said, for its other spelling or district. */
+  missed?: GuideState;
 }
 
 export const GUIDE_ASK_AMOUNT =
@@ -1115,6 +1143,15 @@ export function plainPlace(name: string): string | null {
   const out = name.replace(NOT_A_PLACE, " ").replace(NOT_A_PLACE, " ").replace(/\s+/g, " ").trim();
   return out.length >= 3 && out !== name.trim() ? out : null;
 }
+
+/** The property without its place. */
+const placeless = (g: GuideState): GuideState => ({ ...g, step: "NAME", name: null, ward: null, district: null, districtOptions: null, options: undefined, sno: null });
+/** A village whose name is an everyday word ("Pati", "Diya", "मेरा"), as the whole answer to "which place?". */
+const nameOnly = (n: string) => n.normalize("NFC").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z\u0900-\u097f]+/g, " ").trim();
+const villageNamed = (said: string, data: GuidelineEntry[]): string | null => {
+  const raw = nameOnly(said);
+  return raw && data.some((e) => nameOnly(e.hi) === raw || nameOnly(e.en) === raw) ? raw : null;
+};
 
 /** The next question, or the answer when everything is known. */
 export function guideNext(g: GuideState, fees: WaOfficeFees, given?: GuidelineEntry[]): GuideTurn {
@@ -1155,6 +1192,10 @@ function nextTurn(g: GuideState, fees: WaOfficeFees, given?: GuidelineEntry[]): 
       return { state: { ...g, step: "NAME" }, replies: [ask] };
     }
     let rows = guideRows(g.name, g.ward ?? null, data);
+    // Only "colony" or "मेरी कॉलोनी" said: which one is asked ("अपना नगर" is a name where a table has it).
+    const said = words(g.name);
+    const nameless = said.every((w) => PLACE_WORD.test(w)) || (said.every((w) => PLACE_WORD.test(w) || !keep(w)) && (!!given || !!g.district || !scanDistricts(said, g.ward ?? null).length));
+    if (!rows.length && nameless) return guideNext({ ...g, name: null }, fees, given);
     // A wrong ward ("kampoo ward 44"): the name's rows in its own wards, said so.
     if (!rows.length && g.ward) {
       const any = guideRows(g.name, null, data);
@@ -1180,9 +1221,9 @@ function nextTurn(g: GuideState, fees: WaOfficeFees, given?: GuidelineEntry[]): 
             replies: [districtPickText(g.name, shown, hits.length - shown.length)],
           };
         }
-        return { state: null, replies: [notFoundText(g.name, g.ward ?? null, "all")], outcome: "not-found" };
+        return { state: null, replies: [notFoundText(g.name, g.ward ?? null, "all")], outcome: "not-found", missed: placeless(g) };
       }
-      return { state: null, replies: [notFoundText(g.name, g.ward ?? null, g.district)], outcome: "not-found" };
+      return { state: null, replies: [notFoundText(g.name, g.ward ?? null, g.district)], outcome: "not-found", missed: placeless(g) };
     }
     // Too many to list: ask the ward. But when a village (no ward) is among 10-15 rows, list the best 9
     // instead -- a ward question can never reach the village (07-12: "dongarpur" after 72 villages were added).
@@ -1311,7 +1352,8 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
     }
     case "NAME": {
       // The district's own name ("Gwalior") is not part of the locality.
-      const name = f.name ?? (words(normDigits(detectDistrict(text)?.rest ?? text)).filter(keep).join(" ") || null);
+      const left = normDigits(detectDistrict(text)?.rest ?? text);
+      const name = f.name ?? (words(left).filter(keep).join(" ") || villageNamed(left, data));
       if (!name && !(g.ward ?? f.ward) && !f.district) unclear = GUIDE_ASK_NAME;
       next = { ...g, name, ward: g.ward ?? f.ward, district: f.district ?? g.district };
       break;
@@ -1331,14 +1373,20 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       const opts = g.options ?? [];
       const k = readPick(text, opts.length);
       if (k === "none") {
-        return { state: null, replies: [`ठीक है, अंदाज़े से गाइडलाइन नहीं बताई जा रही। ${GUIDE_PDF_HINT}`], outcome: "not-found" };
+        return { state: null, replies: [`ठीक है, अंदाज़े से गाइडलाइन नहीं बताई जा रही। जगह का नाम दूसरी तरह से या ज़िले के साथ लिखें। ${GUIDE_PDF_HINT}`], outcome: "not-found", missed: placeless(g) };
       }
       // A ward number instead of a row number ("60"), or "ward 60": the rows of that ward.
       const w = f.ward ?? (k == null && /^\d{1,3}$/.test(bare(text)) && Number(bare(text)) > opts.length ? String(Number(bare(text))) : null);
       if (w && g.name && !g.ward && guideRows(g.name, w, data).length) return guideNext({ ...g, ward: w, options: undefined, step: "NAME" }, fees, given);
       if (k == null) {
+        // "1500 वर्गफुट प्लॉट" instead of the number: kept; with a single row listed, that is the row.
+        const told = !f.name && !f.ward && (f.area || f.type || f.agriArea || f.corner != null || f.road != null || f.nearRoad);
+        if (told && opts.length === 1) {
+          next = { ...g, sno: opts[0]! };
+          break;
+        }
         const shown = opts.map((sno) => data.find((e) => e.sno === sno)!).filter(Boolean);
-        return { state: g, replies: [`कृपया सूची में से नंबर लिखें।\n${pickText(shown)}`] };
+        return { state: told ? mergeFacts(g, f) : g, replies: [`${told ? "✅ नोट कर लिया। " : ""}कृपया सूची में से नंबर लिखें।\n${pickText(shown)}`] };
       }
       next = { ...g, sno: opts[k]! };
       break;
@@ -1469,9 +1517,10 @@ export function guideReply(g: GuideState, text: string, fees: WaOfficeFees, give
       break;
     }
     case "LEASE_RENT": {
-      const r = readRent(text);
+      const l = leaseFacts(text);
+      const r = l.rent ? l : readRent(text);
       if (!r) unclear = GUIDE_ASK_LEASE_RENT;
-      next = { ...g, lease: { ...g.lease, ...(r ?? {}) } };
+      next = { ...g, lease: { ...g.lease, ...(r ?? {}), months: g.lease?.months } };
       break;
     }
     case "LIFT": {

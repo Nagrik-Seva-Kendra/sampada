@@ -22,6 +22,9 @@ export const menuText = (callOn: boolean) => (callOn ? `${MENU_TEXT}\n${MENU_CAL
 
 export type MenuChoice = 1 | 2 | 3 | 4 | 5;
 
+/** "रजिस्ट्री कितने में होगी", "vasiyat kitne ki banti hai": the cost asked without saying "खर्च". */
+export const HOW_MUCH = /कितने\s*(?:में|मे|की|का|के)(?![\u0900-\u097f])|kitne\s*(?:me|mein|mai|ki|ka|ke)(?![a-z])/i;
+
 /**
  * "registri", "rajistri", "rjstri", "रजिस्टी", "makan bechna hai", "बैनामा":
  * how people actually write about a registry / selling / buying property.
@@ -35,7 +38,7 @@ export function parseMenuChoice(text: string, callOn = false): MenuChoice | null
   const n = s.match(callOn ? /^([1-5])(?:\s*[.)।]?\s*)$/ : /^([1-4])(?:\s*[.)।]?\s*)$/);
   if (n) return Number(n[1]) as MenuChoice;
   if (callOn && /कॉल|call|फ़ोन|फोन|phone|बात करवा/.test(s)) return 5;
-  if (/खर्च|खर्चा|kharch|kharcha|गाइडलाइन|guideline|स्टाम्प|stamp|फीस|fees?\b|शुल्क|कितना लगेगा|kitna lagega|cost|charges?\b|चार्ज|पैसा|पैसे|paisa|paise|कितने का|kitne ka|rate kya/.test(s)) return 2;
+  if (/खर्च|खर्चा|kharch|kharcha|गाइडलाइन|guideline|स्टाम्प|stamp|फीस|fees?\b|शुल्क|कितना लगेगा|kitna lagega|cost|charges?\b|चार्ज|पैसा|पैसे|paisa|paise|rate kya/.test(s) || HOW_MUCH.test(s)) return 2;
   if (/कहाँ पहुँचा|कहां पहुंचा|kahan pahuncha|स्थिति|status|मेरा काम|mera kaam|mera kam\b|काम कब|kaam kab|kam kab|कब होगा|kab hoga|कब तक होगा|kab tak hoga|अनुरोध नंबर|request (no|number)/.test(s)) return 3;
   if (/स्टाफ|staff|बात करनी|बात करना|baat karni|baat karna|^बात$|^baat$|speak|talk to|call|कॉल|फोन करें|phone karo|इंसान|human|आदमी से|aadmi se/.test(s)) return 4;
   if (/नई रजिस्ट्री|ड्राफ्ट|draft|nayi registry|new registry|बंधक का ड्राफ्ट/.test(s) || REGISTRY_WORD.test(s)) return 1;

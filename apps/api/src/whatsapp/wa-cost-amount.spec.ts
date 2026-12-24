@@ -117,7 +117,7 @@ describe("cost flow: the 7:09 PM conversation", () => {
     expect(r.replies[0]).toContain("33,47,000");
     expect(r.replies[1]).toContain("पंक्ति नहीं मिली");
     expect(r.replies[1]).toContain("PDF");
-    expect(w.contacts.get(PHONE).state).toEqual({ mode: "cost", step: "AMOUNT", guideline: null, amount: 3_347_000, guideTried: true });
+    expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "cost", step: "AMOUNT", guideline: null, amount: 3_347_000, guideTried: true, missed: { name: null, ward: null, forCost: true } });
     const doc = await w.front.handleDocument(PHONE, { key: "k", buf: Buffer.from("x"), mime: "application/pdf" } as any);
     expect(doc!.replies).toHaveLength(1);
     expect(doc!.replies[0]).toContain("33,47,000");

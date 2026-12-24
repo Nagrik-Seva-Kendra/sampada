@@ -47,7 +47,7 @@ const ID_ASK = /ज़रूरी|जरूरी|zaroori|jaruri|zaruri|chahiye
 /** "क्या-क्या कागज़ लगेंगे", "documents kya chahiye", "kagaj list". */
 const PAPERS_ASKED =
   /(?:कागज़?ात|काग(?:ज|ज़)|दस्तावेज|दस्तावेज़|डॉक्यूमेंट|डाक्यूमेंट|kaga[jz](?:aat|at)?|kaga[jz]|dastave[jz]|documents?|docs?|papers?)(?![a-z]).{0,30}(?:लग|चाहि|ज़रूरी|जरूरी|कौन|क्या|कितन|सूची|लिस्ट|lag|chah|chai|zaroor|jaroor|jaruri|kaun|kon|kya|kitn|list|need|required)|(?:क्या[\s-]*क्या|कौन[\s-]*(?:कौन|से)|kya[\s-]*kya|kaun[\s-]*(?:kaun|se)|kon[\s-]*(?:kon|se)|what|which|list\s*of)\s.{0,20}(?:कागज|कागज़|दस्तावेज|दस्तावेज़|डॉक्यूमेंट|kaga[jz]|dastave[jz]|documents?|docs?|papers?)/i;
-const PAYMENT = /payment|पेमेंट|भुगतान|bhugtan|cheque|चेक से|चैक|\bcash\b|कैश|नकद|nakad|\bupi\b|यूपीआई|online pay|पैसे कैसे|paise kaise|कैसे जमा|kaise jama|डीडी|\bdd\b|draft se pay/i;
+const PAYMENT = /payment|पेमेंट|भुगतान|bhugtan|cheque|चेक से|चैक|\bcash\b|कैश|नकद|nakad|\bupi\b|यूपीआई|online pay|पैसे कैसे|paise kaise|कैसे जमा|kaise jama|डीडी(?!\s*नगर)|\bdd\b(?!\s*(?:nagar|ngr|नगर))|draft se pay/i;
 const SLOT = /स्लॉट|slot|appointment|अपॉइंटमेंट|ऑनलाइन रजिस्ट्री|online registry|online registri|संपदा|sampada|e-?registry|ई-रजिस्ट्री/i;
 const CANCEL_DONE = /धोखा|dhokha|dhoka|fraud|फ्रॉड|(रजिस्ट्री|registry|registri|बैनामा|bainama).*(रद्द|radd|cancel|निरस्त|nirast|वापस|wapas|vapas)|(रद्द|radd|cancel|निरस्त|nirast|वापस|wapas|vapas).*(रजिस्ट्री|registry|registri|बैनामा|bainama)/i;
 const QUESTION_HINT = /\?|क्या|\bkya|\bkyaa|सकत|sakt|होगा|hoga|होगी|hogi|कैसे|kaise|\bkese|\bcan\b|\bis\b/i;

@@ -19,12 +19,13 @@ import { type AiToolbox, AiChatService } from "./ai-chat.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type AppMessage, readAppMessage } from "./app-link.js";
-import { COST_DOC_HI, type CostDoc, costDocOf, docCostAsked, DONE_MS, fixedDocText, isGuideDeed, LOAN_ASK, loanAmountAsk, loanText, readCostDoc, readLoanAmount, readLoanDeed, wantsThisOne, withoutDoc } from "./cost-docs.js";
+import { COST_DOC_HI, type CostDoc, costDocOf, costAsked, docCostAsked, DONE_MS, fixedDocText, isGuideDeed, LOAN_ASK, loanAmountAsk, loanText, readCostDoc, readLoanAmount, readLoanDeed, wantsThisOne, withoutDoc } from "./cost-docs.js";
 import type { LoanDeed } from "./guideline/deed-duty.js";
-import { type GuideDeed, type GuideState, type GuideTurn, guideAgain, guideFacts, guideNext, guideReply, leaseFacts, leaseHi, mergeFacts, placeNamed, propertyHi, rowLabel, VILLAGE_GIFT_NOTE } from "./guideline-chat.js";
+import { GUIDE_ASK_NAME, type GuideDeed, type GuideState, type GuideTurn, guideAgain, guideFacts, guideNext, guideReply, kinFacts, leaseFacts, leaseHi, mergeFacts, placeNamed, propertyHi, rowLabel, VILLAGE_GIFT_NOTE } from "./guideline-chat.js";
 import { isNigamArea } from "./guideline/calculator.js";
 import { districtByKey } from "./guideline/districts.js";
 import { inr, normDigits } from "./intake-rules.js";
+import { quickSum } from "./quick-sums.js";
 import { requestLink } from "./wa-alerts.js";
 import { deleteMedia } from "./wa-media.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
@@ -34,6 +35,7 @@ import {
   asksGuideline,
   COST_AMOUNT_UNCLEAR,
   COST_KIND_ASK,
+  flatFeeText,
   isAbusive,
   isGibberish,
   isGreeting,
@@ -100,7 +102,7 @@ export interface FrontReply {
 }
 
 type State =
-  | { mode: "cost"; step: "KIND" | "AMOUNT"; guideline?: { value: number; sdPct: number } | null; amount?: number | null; guideTried?: boolean }
+  | { mode: "cost"; step: "KIND" | "AMOUNT"; guideline?: { value: number; sdPct: number } | null; amount?: number | null; guideTried?: boolean; missed?: GuideState | null }
   | GuideState
   /** A mortgage's cost: which one, then the amount. */
   | { mode: "loan"; deed: LoanDeed | null; amount: number | null }
@@ -127,6 +129,9 @@ const COST_WORDS = /खर्च|kharch|kharcha|cost|फीस|fees?\b|शुल
 
 /** The rate of a place ("रेट", "भाव", "सरकारी कीमत") -- not a fee's rate, which COST_WORDS tells. */
 const RATE_ASKED = /रेट|(?<![a-z])rates?(?![a-z])|भाव|(?<![a-z])bha[av]{1,2}(?![a-z])|सरकारी\s*(?:दर|कीमत|मूल्य)|sarkari\s*(?:dar|keemat|kimat|price)|circle\s*rate|सर्किल\s*रेट|collector\s*rate|कलेक्टर\s*(?:रेट|दर)/i;
+
+/** "बेटे के नाम मकान करना है कितना खर्च": a gift, a release or a sale -- asked, not taken for a registry. */
+const FAMILY_NAMED = /के\s*नाम|ke\s*na+m|बेट|(?<![a-z])bet[aei]|पत्नी|patni|wife|पापा|papa|पिता|pita|मम्मी|mummy|माँ|मां|(?<![a-z])maa|भाई|(?<![a-z])bhai\s*(?:ko|ke|ne)|बहन|bah[ae]n|beh[ae]n/i;
 
 export const CALL_CHOICE_TEXT = "1. मैं अभी ऑफिस को कॉल करूँगा\n2. ऑफिस मुझे कॉल करे (कॉल बैक)";
 export const CALLBACK_WHEN_ASK = 'आपको कब कॉल करें? जैसे "आज 4 बजे", "कल सुबह" — या "अभी" लिखें।';
@@ -272,9 +277,14 @@ export class FrontDoorService {
     if (papersFor) state = null;
     // The place was not found and only an amount is awaited: anything that is not an amount
     // ("Hy", "thanks", "2", a question) is a new message, not a wrong amount.
-    if (state?.mode === "cost" && state.step === "AMOUNT" && state.guideTried && !this.amountLike(text) && !this.wantsGuideline(text)) {
-      await this.setContact(phone, { state: null });
-      state = null;
+    if (state?.mode === "cost" && state.step === "AMOUNT" && state.guideTried) {
+      // Its other spelling, ward or district: the same property goes on from there, nothing asked twice.
+      const again = state.missed ? this.placeAgain(state.missed, text) : null;
+      if (again) return this.guideTurn(phone, guideNext(again, await this.fees()), again.amount, again.deed ?? null);
+      if (state.missed?.deed || (!this.amountLike(text) && !this.wantsGuideline(text))) {
+        await this.setContact(phone, { state: null });
+        state = null;
+      }
     }
 
     // "rjstri ka kharch" has few vowels but is a known word: never treated as keyboard mash.
@@ -324,6 +334,9 @@ export class FrontDoorService {
         return { replies: ["नोट कर लिया ✅ अब पुरानी रजिस्ट्री की PDF या सभी पन्नों की फ़ोटो भेज दें।"], route: "draft-howto", force: true };
       }
     }
+    // "1 एकड़ में कितने वर्गफुट", "20 लाख, 9%, 20 साल की किस्त": the app's small tools; an open question stays open.
+    const small = quickSum(text);
+    if (small && !(state?.mode === "guide" && guideFacts(text).area)) return { replies: [small], route: "faq-sum", force: true };
     // "दान पत्र का खर्च कितना लगेगा", "EM par stamp duty kitni hai": that document's own cost, worked out.
     const costOf = !state || state.mode === "cost" || state.mode === "guide" ? docCostAsked(text) : null;
     if (costOf) return this.startDoc(phone, costOf, text, parseMoney(text), state?.mode === "guide" ? state : null);
@@ -334,6 +347,8 @@ export class FrontDoorService {
         const g: GuideState = { mode: "guide", step: "NAME", amount: null, ...at, type: guideFacts(text).type, rates: true };
         return this.guideTurn(phone, guideNext(g, await this.fees()), null);
       }
+      // "rate list", "सर्किल रेट बताओ": of which place?
+      if (choice === null) return this.guideTurn(phone, { state: { mode: "guide", step: "NAME", amount: null, district: guideFacts(text).district, rates: true }, replies: [GUIDE_ASK_NAME] }, null);
     }
     // The assistant that talks like a person (WA_AI_CHAT): anything with no question open,
     // except a bare menu number. If it has no answer, the usual flow below answers.
@@ -361,7 +376,9 @@ export class FrontDoorService {
       const faq = faqAnswer(text);
       if (faq) {
         if (faq.alert) await this.outbox.alertOwners(`📞 WhatsApp नंबर ${fullPhone(phone)} ${faq.alert}।`).catch(() => undefined);
-        return { replies: [faq.text], route: `faq-${faq.topic}`, force: true };
+        // Its cost asked too ("मुख्तारनामे का खर्च", "papa mere naam karna chahte hai kitna lagega").
+        const cost = faq.topic !== "other-doc" || !costAsked(text) ? null : costDocOf(text) === "other" ? flatFeeText("other", await this.fees()).split("\n").slice(1, 3).join("\n") : 'पूरा खर्च जानना हो तो लिखें: "दान पत्र का खर्च"।';
+        return { replies: [cost ? `${faq.text}\n\n${cost}` : faq.text], route: `faq-${faq.topic}`, force: true };
       }
       if (!state && asksToAsk(text)) return { replies: [ASK_AWAY], route: "ask-away", force: true };
     }
@@ -423,12 +440,14 @@ export class FrontDoorService {
         const amount = /^\s*2\s*[.)।]?\s*$/.test(normDigits(text)) ? null : parseMoney(text);
         if (amount) return this.costEstimate(phone, { mode: "cost", step: "AMOUNT" }, amount, text, await this.fees());
         if (this.wantsGuideline(text)) {
-          const g = await this.guideStart(phone, null, text, /खर्च|kharch|शुल्क|stamp|स्टा(?:म्|ं)प|fees|फीस/i.test(text));
+          const g = await this.guideStart(phone, null, text, costAsked(text));
           if (isGuideMeaning(text) && g.replies.length) g.replies[0] = `${GUIDE_MEANING_TEXT}\n\n${g.replies[0]}`;
           return g;
         }
         // "रजिस्ट्री का खर्च": which document is already said.
         if (costDocOf(text) === "registry") return this.guideStart(phone, null, text, true);
+        // "मुरार में 800 फुट का मकान, खर्च?": a property and its place, no document named -- its registry.
+        if (!costDocOf(text) && !FAMILY_NAMED.test(text) && guideFacts(text).type && placeNamed(text)) return this.guideStart(phone, null, text, true);
         await this.setContact(phone, { state: { mode: "cost", step: "KIND" } });
         return { replies: [COST_KIND_ASK], route: "cost" };
       }
@@ -660,6 +679,15 @@ export class FrontDoorService {
     return !!bare && Number(bare[1]) > 4;
   }
 
+  /** After "not found": the property already described, with the place this message names; null = it names none. */
+  private placeAgain(missed: GuideState, text: string): GuideState | null {
+    const choice = parseMenuChoice(text, !!this.callNumber());
+    if ((choice !== null && choice !== 2) || isGreeting(text) || isThanks(text) || isClose(text) || isOfficeInfo(text) || docCostAsked(text) || wantsDeedMade(text) || faqAnswer(text)) return null;
+    const f = guideFacts(text);
+    const at = placeNamed(text) ?? (f.name && (f.ward || f.district) ? { name: f.name, ward: f.ward, district: f.district } : null);
+    return at && mergeFacts({ ...missed, ...at, step: "NAME" }, f);
+  }
+
   private async cost(phone: string, state: Extract<NonNullable<State>, { mode: "cost" }>, text: string): Promise<FrontReply> {
     const fees = await this.fees();
     const amount = parseMoney(text);
@@ -716,7 +744,7 @@ export class FrontDoorService {
   }
 
   private async guideStart(phone: string, amount: number | null, text: string, forCost = false, deed: GuideDeed | null = null): Promise<FrontReply> {
-    const own = deed ? { deed, ...(deed === "lease" ? { lease: leaseFacts(text) } : {}) } : {};
+    const own = deed ? { deed, ...(deed === "lease" ? { lease: leaseFacts(text) } : { kin: kinFacts(text) }) } : {};
     const g = mergeFacts({ mode: "guide", step: "NAME", amount, forCost, amountAsked: amount != null, ...own }, guideFacts(deed ? withoutDoc(text) : text));
     const turn = guideNext(g, await this.fees());
     // "33 लाख की रजिस्ट्री": say the amount was noted before asking the place.
@@ -738,7 +766,7 @@ export class FrontDoorService {
     if (doc === "loan") return this.loan(phone, { mode: "loan", deed: readLoanDeed(text, false), amount }, null);
     if (isGuideDeed(doc)) {
       if (!open) return this.guideStart(phone, null, text, true, doc);
-      const g: GuideState = { ...open, deed: doc, kin: null, amount: null, lease: doc === "lease" ? leaseFacts(text) : null };
+      const g: GuideState = { ...open, deed: doc, kin: kinFacts(text), amount: null, lease: doc === "lease" ? leaseFacts(text) : null };
       return this.guideTurn(phone, guideNext(g, await this.fees()), null, doc);
     }
     const reply = fixedDocText(doc, await this.fees());
@@ -801,7 +829,7 @@ export class FrontDoorService {
       const f = guideFacts(withoutDoc(text));
       if (f.name || f.ward || f.district) return null;
       const deed = named === "registry" ? null : named;
-      const next: GuideState = { ...g, deed, kin: null, forCost: true, amount: parseMoney(text), amountAsked: parseMoney(text) != null, lease: deed === "lease" ? leaseFacts(text) : null };
+      const next: GuideState = { ...g, deed, kin: kinFacts(text), forCost: true, amount: parseMoney(text), amountAsked: parseMoney(text) != null, lease: deed === "lease" ? leaseFacts(text) : null };
       return this.guideTurn(phone, guideNext(next, fees), next.amount, deed);
     }
     const turn = faqAnswer(text) ? null : guideAgain(g, text, fees);
@@ -873,11 +901,11 @@ export class FrontDoorService {
     let replies = turn.replies;
     if (turn.state) await this.setContact(phone, { state: turn.state });
     else if (turn.outcome === "answered") await this.answered(phone, turn.done?.deed ?? "registry", turn.replies.at(-1)!, { guide: turn.done ?? null });
-    else if (deed) await this.setContact(phone, { state: null });
+    else if (deed && !turn.missed) await this.setContact(phone, { state: null });
     else {
-      // The place was not found: only a rough figure on the amount from here (no second round of place questions).
-      await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT", guideline: null, amount, guideTried: true } });
-      if (amount) replies = [registryCostText({ amount, guideline: null }, await this.fees()), ...replies];
+      // The place was not found: its other spelling goes on with the same property, an amount gives only a rough figure.
+      await this.setContact(phone, { state: { mode: "cost", step: "AMOUNT", guideline: null, amount, guideTried: true, ...(turn.missed ? { missed: turn.missed } : {}) } });
+      if (amount && !deed) replies = [registryCostText({ amount, guideline: null }, await this.fees()), ...replies];
     }
     this.log.log(`guideline chat step=${turn.state?.step ?? "-"} outcome=${turn.outcome ?? "asking"}`);
     return { replies, route: "cost", force: true };
