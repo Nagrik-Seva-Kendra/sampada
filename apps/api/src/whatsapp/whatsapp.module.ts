@@ -24,6 +24,8 @@ import { BotDraftService } from "./bot-draft.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { FrontDoorService } from "./front-door.service.js";
 import { AiChatService } from "./ai-chat.service.js";
+import { AnswerAllService } from "./answer-all.service.js";
+import { TongueService } from "./tongue.service.js";
 import { IntentClassifierService } from "./intent-classifier.service.js";
 import { WaAdminController, WaAdminService } from "./wa-admin.controller.js";
 import { GuidelineLookupService } from "./guideline-lookup.service.js";
@@ -55,6 +57,8 @@ import { WhatsappService } from "./whatsapp.service.js";
     DraftReviewService,
     FrontDoorService,
     AiChatService,
+    AnswerAllService,
+    TongueService,
     StaffModeService,
     RegistryJobsService,
     CallbackService,

@@ -16,6 +16,9 @@ import type { IncomingFile } from "./draft-intake.service.js";
 import { GuidelineLookupService } from "./guideline-lookup.service.js";
 import { aiChatFor } from "./ai-chat.js";
 import { type AiToolbox, AiChatService } from "./ai-chat.service.js";
+import { AnswerAllService } from "./answer-all.service.js";
+import { answerAllFor, lawAsk, type Tongue } from "./law-answer.js";
+import { TongueService } from "./tongue.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type AppMessage, readAppMessage } from "./app-link.js";
@@ -56,6 +59,9 @@ export const GIBBERISH_NOTICE = "लगता है संदेश गलत�
 export { DRAFT_HOWTO };
 /** "registry karwani hai", "बेचना है": wants a deed made (not asking about one). */
 const WANTS_ONE = /करवान|करवानी|करानी|कराना|बनवान|बनवानी|करनी है|करना है|चाहिए|बेचना|बेचनी|खरीदना|खरीदनी|karwan|karan[ai]|banwan|karni hai|karna hai|chahiye|chahie|bechn|kharidn|want|need|make/i;
+/** After an answer given in the middle of other questions. */
+export const GO_ON = "👉 ऊपर पूछी गई बात का जवाब भी लिख दें, काम वहीं से आगे बढ़ेगा।";
+export const NOT_SURE = "🙏 इसका पक्का जवाब ऑफिस देख कर यहीं भेजेगा।";
 const QUESTION_NOTED = "🙏 आपका सवाल हमारे स्टाफ को भेज दिया है — जल्द ही यहीं जवाब मिलेगा।";
 export const STAFF_REPLY = "ठीक है, हमारा स्टाफ जल्द आपसे संपर्क करेगा। कार्यालय फ़ोन: 78984 75648";
 
@@ -92,7 +98,8 @@ export type FrontRoute =
   | "thanks"
   | "office-info"
   | "mutation"
-  | "ai-chat";
+  | "ai-chat"
+  | "law";
 export interface FrontReply {
   replies: string[];
   route: FrontRoute;
@@ -146,6 +153,7 @@ const noteOf = (from: string, reply: string, now: Date) =>
   `${from} (${new Date(now.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10).split("-").reverse().join("-")}):\n${reply.split("\n\n")[0]!.replace(/[*📋]/gu, "").trim()}`.slice(0, 1200);
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
+const MUTATION = /नामांतरण|नामान्तरण|namantaran|mutation|दाखिल\s*खारिज|dakhil\s*kharij|नाम\s*(कब\s*)?चढ़|naam\s*(kab\s*)?chadh/i;
 const DONT_KNOW_WORDS = /पता\s*(नहीं|नही)|नहीं\s*पता|pata\s*(nahi|nhi|nahin|na)\b|nahi\s*pata|मालूम\s*नहीं|malum\s*nahi/i;
 
 /**
@@ -173,6 +181,8 @@ export class FrontDoorService {
     @Optional() private readonly satisfaction?: SatisfactionService,
     @Optional() private readonly questions?: CustomerQuestionsService,
     @Optional() private readonly ai?: AiChatService,
+    @Optional() private readonly all?: AnswerAllService,
+    @Optional() private readonly tongues?: TongueService,
   ) {}
 
   private callNumber(): string | null {
@@ -272,6 +282,13 @@ export class FrontDoorService {
     // From the calculator app's button: the place, size and name are in its code -- nothing is asked again.
     const app = readAppMessage(text);
     if (app) return this.fromApp(phone, app, now);
+    // "दान पत्र पर इनकम टैक्स कितना लगेगा" is not the deed's cost, and a question in the middle of others is a
+    // question: answered from the law book, and what was asked before stays open.
+    const law = answerAllFor(phone) ? lawAsk(text) : null;
+    if (law === "strong" || (law === "soft" && state)) {
+      const a = await this.answerAll(phone, text, now);
+      if (a) return state && state.mode !== "done" && (a.route === "law" || a.route === "learned") ? { ...a, replies: [...a.replies, GO_ON] } : a;
+    }
     if (state?.mode === "done") {
       const again = await this.afterAnswer(phone, state, text, now);
       if (again) return again;
@@ -355,6 +372,13 @@ export class FrontDoorService {
       // "rate list", "सर्किल रेट बताओ": of which place?
       if (choice === null) return this.guideTurn(phone, { state: { mode: "guide", step: "NAME", amount: null, district: guideFacts(text).district, rates: true }, replies: [GUIDE_ASK_NAME] }, null);
     }
+    // Every other question (WA_ANSWER_ALL); a greeting or "thanks" keeps its own short reply.
+    // So do the menu's own words ("ड्राफ्ट", "मेरा काम"), a deed's cost (the calculator's) and "नामांतरण करवाना है" (the staff's).
+    const ownReply = isGreeting(text) || isThanks(text) || choice === 3 || (choice === 2 && !law) || (choice !== null && text.trim().split(/\s+/).length <= 3) || (MUTATION.test(text) && !looksLikeQuestion(text));
+    if (!state && answerAllFor(phone) && !ownReply) {
+      const a = await this.answerAll(phone, text, now);
+      if (a) return a;
+    }
     // The assistant that talks like a person (WA_AI_CHAT): anything with no question open,
     // except a bare menu number. If it has no answer, the usual flow below answers.
     if (!state && this.ai && aiChatFor(phone) && !/^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text))) {
@@ -370,7 +394,7 @@ export class FrontDoorService {
       if (s) return { replies: [officeInfoText(s, "78984 75648")], route: "office-info", force: true };
     }
     // "नामांतरण करवाना है": not a draft the bot makes -- staff calls back.
-    if (!state && /नामांतरण|नामान्तरण|namantaran|mutation|दाखिल\s*खारिज|dakhil\s*kharij|नाम\s*(कब\s*)?चढ़|naam\s*(kab\s*)?chadh/i.test(text)) {
+    if (!state && MUTATION.test(text)) {
       await this.outbox.alertOwners(`📞 WhatsApp नंबर ${fullPhone(phone)} नामांतरण के लिए बात करना चाहते हैं।`).catch(() => undefined);
       return { replies: ["नामांतरण के लिए हमारा स्टाफ जल्द आपसे संपर्क करेगा। नामांतरण में लगभग 30-40 दिन लगते हैं। चाहें तो रजिस्ट्री की PDF या फ़ोटो यहीं भेज दें। कार्यालय फ़ोन: 78984 75648"], route: "mutation" };
     }
@@ -489,6 +513,35 @@ export class FrontDoorService {
       return { replies: [QUESTION_FORWARDED], route: "question-forwarded", force: true };
     }
     return { replies: [menuText(callOn)], route: isGreeting(text) ? "greeting" : "menu" };
+  }
+
+  /**
+   * The customer's question answered from the law book, in his language. null = not switched on for this number,
+   * or the assistant was not reached: the usual flow answers. The owner asking on his own number (`owner`) gets
+   * the same answer, but nothing is sent to the office for him.
+   */
+  async answerAll(phone: string, text: string, now = new Date(), owner = false): Promise<FrontReply | null> {
+    if (!this.all || !answerAllFor(phone)) return null;
+    const learned = await this.questions?.learnedAnswer(text).catch(() => null);
+    if (learned) return { replies: [learned], route: "learned", force: true };
+    const tongue: Tongue = this.tongues?.of(phone) ?? "hi";
+    const a = await this.all.answer(phone, text, tongue, now.getTime());
+    if (!a) return null;
+    const said = a.text ? [a.text] : [];
+    const box = this.toolbox(phone, now);
+    // The office still hears of those it can help (somebody abroad, a child's property, a loan to be cleared ...).
+    const lead = owner || a.act === "ask" || a.act === "staff" ? null : faqAnswer(text)?.alert;
+    if (lead) await this.outbox.alertOwners(`📞 WhatsApp नंबर ${fullPhone(phone)} ${lead}।`).catch(() => undefined);
+    if (a.act === "none") return said.length ? { replies: said, route: "law", force: true } : null;
+    if (a.act === "ask" || owner) {
+      if (!owner) await this.forwardQuestion(phone, text, now);
+      return { replies: said.length ? said : [NOT_SURE], route: "law", force: true };
+    }
+    if (a.act === "cost" || a.act === "draft" || a.act === "staff") {
+      const h = a.act === "cost" ? await box.startGuideline(text) : a.act === "draft" ? await box.startDraft() : await box.talkToStaff("बात करना चाहते हैं");
+      return { replies: [...said, ...h.replies], route: h.route as FrontRoute, force: true };
+    }
+    return { replies: [...said, a.act === "status" ? await box.myRequests() : await box.officeInfo()], route: a.act === "status" ? "status" : "office-info", force: true };
   }
 
   /** The front door's own answers, as the assistant's tools (ai-chat.ts). */

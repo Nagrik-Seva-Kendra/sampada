@@ -5,6 +5,8 @@
  * before, and typing still works. Pure.
  */
 
+import type { Tongue } from "./law-answer.js";
+
 export interface Choice {
   /** The number the customer would type. */
   id: string;
@@ -92,19 +94,21 @@ const cut = (s: string, n: number) => {
   return a.length <= n ? s : `${a.slice(0, n - 1).join("")}…`;
 };
 const BODY_MAX = 1024;
+/** The list's own button and heading for those who do not write Hindi. */
+const LIST_WORDS: Partial<Record<Tongue, [string, string]>> = { mr: ["पर्याय निवडा", "पर्याय"], hinglish: ["Option chunein", "Option"] };
 
 /**
  * The Cloud API payload: up to 3 short options → reply buttons (title ≤ 20),
  * else a list (row title ≤ 24, the full option in the description ≤ 72).
  * null when the body is too long for an interactive message.
  */
-export function interactivePayload(m: ChoiceMessage): Record<string, unknown> | null {
+export function interactivePayload(m: ChoiceMessage, tongue: Tongue = "hi"): Record<string, unknown> | null {
   const len = (x: string) => [...x].length;
   const titleOf = (c: Choice) => (c.plain ? c.label : `${c.id}. ${c.label}`);
   const asButtons = m.choices.length <= 3 && m.choices.every((c) => len(titleOf(c)) <= 20 || len(c.label) <= 20);
   // An option cut short (a guideline row with its rate): the full text stays in the body.
   const cutShort = asButtons ? false : m.choices.some((c) => len(titleOf(c)) > 24 && len(c.label) > 72);
-  const body = ((cutShort && m.text) || m.body || "👇 नीचे से चुनें:").replace(/नंबर लिखें/, "नीचे से चुनें या नंबर लिखें");
+  const body = ((cutShort && m.text) || m.body || (tongue === "hi" ? "👇 नीचे से चुनें:" : "👇")).replace(/नंबर लिखें/, "नीचे से चुनें या नंबर लिखें");
   if (len(body) > BODY_MAX) return null;
   if (asButtons) {
     return {
@@ -124,10 +128,10 @@ export function interactivePayload(m: ChoiceMessage): Record<string, unknown> | 
       type: "list",
       body: { text: body },
       action: {
-        button: "विकल्प चुनें",
+        button: LIST_WORDS[tongue]?.[0] ?? (tongue === "hi" ? "विकल्प चुनें" : "Choose"),
         sections: [
           {
-            title: "विकल्प",
+            title: LIST_WORDS[tongue]?.[1] ?? (tongue === "hi" ? "विकल्प" : "Options"),
             rows: m.choices.map((c) => {
               const title = titleOf(c);
               return len(title) <= 24

@@ -10,12 +10,15 @@ import { DraftIntakeService, type IncomingFile } from "./draft-intake.service.js
 import { Debouncer, type DebouncedBatch } from "./debouncer.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
-import { FrontDoorService } from "./front-door.service.js";
+import { FrontDoorService, GO_ON } from "./front-door.service.js";
 import { OwnerAssistantService } from "./owner-assistant.service.js";
 import { StaffModeService } from "./staff-mode.service.js";
 import { ColonyService } from "../colony/colony.service.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { choicesOf, interactivePayload, tappedText } from "./wa-choices.js";
+import { hasTaskInstruction } from "../tasks/task-rules.js";
+import { answerAllFor, lawAsk, type Tongue } from "./law-answer.js";
+import { TongueService } from "./tongue.service.js";
 import {
   checkSignature,
   graphBase as graph,
@@ -47,6 +50,7 @@ export class WhatsappService {
     private readonly staffMode: StaffModeService,
     @Optional() private readonly colony?: ColonyService,
     @Optional() private readonly speech?: SpeechService,
+    @Optional() private readonly tongues?: TongueService,
   ) {}
 
   /** Texts from one number within WA_DEBOUNCE_MS (default 10 s) are handled together. */
@@ -187,6 +191,16 @@ export class WhatsappService {
         this.log.log(`message ${msg.id} from owner type=${msg.type} route=owner-file replies=${replies.length}`);
         return;
       }
+      // The owner asks about a law or tax himself: the same answer his customers get, never a new task.
+      if (!testing && msg.type === "text" && answerAllFor(from) && lawAsk(body) && !hasTaskInstruction(body, new Date())) {
+        this.tongues?.hear(from, body);
+        const a = await this.front.answerAll(from, body, new Date(), true);
+        if (a) {
+          await this.send(from, a.replies, this.tongueFor(from));
+          this.log.log(`message ${msg.id} from owner route=law`);
+          return;
+        }
+      }
       if (!testing && (msg.type === "text" || msg.type === "audio")) {
         const audio = msg.type === "audio" ? await this.downloadMedia(msg.audio.id) : undefined;
         const replies = await this.owner.handle(from, { type: msg.type, text: body, audio });
@@ -254,7 +268,7 @@ export class WhatsappService {
         const viaCost = (await this.intake.hasActive(from)) ? null : await this.front.handleDocument(from, file);
         const replies = viaCost ? viaCost.replies : await this.intake.handleDocument(ctx, file);
         if (!viaCost) await this.linkTask(from);
-        await this.send(from, replies);
+        await this.send(from, replies, this.tongueFor(from));
         await this.afterReply(from);
         this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=${viaCost ? "cost" : "flow"} replies=${replies.length}`);
         return;
@@ -366,8 +380,10 @@ export class WhatsappService {
 
   /** One debounced batch of texts from a number: draft review → draft flow → front door (menu ...). */
   async handleTexts(from: string, batch: DebouncedBatch): Promise<void> {
-    const text = batch.texts.map((t) => t.trim()).filter(Boolean).join("\n");
+    let text = batch.texts.map((t) => t.trim()).filter(Boolean).join("\n");
     const ctx = { phone: from, name: batch.name };
+    const every = answerAllFor(from);
+    if (every && this.tongues) text = await this.tongues.read(this.tongues.hear(from, text), text);
     let route: string;
     let replies: string[];
     let silent = "no-reply"; // why nothing was sent, for the log
@@ -379,8 +395,14 @@ export class WhatsappService {
       route = "abuse";
       replies = [];
     } else {
-      const review = await this.drafts.handleReply(from, text);
-      if (review) {
+      // A question in the middle of a draft request or its checking is a question, not the answer that was asked.
+      const aside = every && /[?？]|क्या|कितन|कैसे|(?<![a-z])(?:kya|kitn[a-z]*|kaise|kese|what|how|can|is|do)(?![a-z])/i.test(text) ? lawAsk(text) : null;
+      const answered = (aside === "strong" || (aside === "soft" && /[?？]/.test(text))) && ((await this.intake.hasActive(from)) || (await this.drafts.awaiting?.(from))) ? await this.front.answerAll(from, text) : null;
+      const review = answered ? null : await this.drafts.handleReply(from, text);
+      if (answered) {
+        route = answered.route;
+        replies = answered.route === "law" || answered.route === "learned" ? [...answered.replies, GO_ON] : answered.replies;
+      } else if (review) {
         route = "draft-review";
         replies = review;
       } else if (await this.intake.hasActive(from)) {
@@ -399,7 +421,7 @@ export class WhatsappService {
         }
       }
     }
-    await this.send(from, replies);
+    await this.send(from, replies, this.tongueFor(from));
     if (route !== "abuse" && route !== "blocked") await this.afterReply(from);
     this.log.log(`text batch from ${maskPhone(from)} messages=${batch.texts.length} route=${route} replies=${replies.length}${replies.length ? "" : ` silent=${silent}`}`);
   }
@@ -412,17 +434,29 @@ export class WhatsappService {
     if (req) await this.owner.linkRequest(from, req.id).catch(() => undefined);
   }
 
-  private async send(to: string, replies: string[]): Promise<void> {
+  /** The language this customer writes, while every question is answered (WA_ANSWER_ALL); else Hindi as always. */
+  private tongueFor(phone: string): Tongue {
+    return this.tongues && answerAllFor(phone) ? this.tongues.of(phone) : "hi";
+  }
+
+  private async send(to: string, replies: string[], tongue: Tongue = "hi"): Promise<void> {
     const tap = this.tapChoices();
     for (const r of replies.filter(Boolean)) {
-      const choice = tap ? choicesOf(r) : null;
-      const payload = choice ? interactivePayload(choice) : null;
+      let choice = tap ? choicesOf(r) : null;
+      let text = r;
+      if (tongue !== "hi" && this.tongues) {
+        // The buttons are read from the Hindi text; then the text, the body and each label are said in his language.
+        const said = await this.tongues.say(tongue, [r, ...(choice ? [choice.body, ...choice.choices.map((c) => c.label)] : [])]);
+        text = said[0]!;
+        if (choice) choice = text === r ? choice : { ...choice, text, body: said[1]!, choices: choice.choices.map((c, i) => ({ ...c, label: said[i + 2]! })) };
+      }
+      const payload = choice ? interactivePayload(choice, tongue) : null;
       const wamid = payload ? await this.post(to, payload, "choices").catch(() => null) : null;
       if (wamid) {
-        this.rememberChoice(wamid, to, r);
+        this.rememberChoice(wamid, to, text);
         continue;
       }
-      await this.sendText(to, r);
+      await this.sendText(to, text);
     }
   }
 

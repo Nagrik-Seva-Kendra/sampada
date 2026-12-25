@@ -100,6 +100,16 @@ export class DraftReviewService {
     }
   }
 
+  /** Is a draft of this number waiting for "सही है" or a correction? */
+  async awaiting(phone: string): Promise<boolean> {
+    const row = await this.prisma.draftIntake.findFirst({
+      where: { ...(process.env.WA_DEFAULT_ORG_ID ? { organizationId: process.env.WA_DEFAULT_ORG_ID } : {}), phone, status: "SUBMITTED", workStatus: "DRAFT_READY" },
+      orderBy: { updatedAt: "desc" },
+      select: { data: true },
+    });
+    return !!(row?.data as any)?.draftReview?.awaiting;
+  }
+
   /**
    * A text from a customer whose draft is waiting for their answer: "SAHI HAI" →
    * CUSTOMER_APPROVED; anything else → CORRECTION_REQUESTED, a DeedCorrectionRequest
