@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { type Act, ANSWER_ALL_SYSTEM, askAgain, asked, fillSums, lawTail, lawText, parseAnswer, strayFigures, type Tongue } from "./law-answer.js";
+import { type Act, ANSWER_ALL_SYSTEM, answerFromBook, type Said, type Tongue } from "./law-answer.js";
 import { keepAmounts } from "./tongue.js";
 import { maskPhone } from "./webhook-diagnostics.js";
 
@@ -40,36 +40,19 @@ export class AnswerAllService {
     const key = process.env.ANTHROPIC_API_KEY;
     if (!key || !this.allowed(phone, now)) return null;
     const said = keepAmounts(text);
-    const history = this.recent(phone, now);
-    const messages = [...history.map((t) => ({ role: t.role, content: t.text })), { role: "user" as const, content: asked(said, tongue) }];
-    const known = [...history.map((t) => t.text), said];
-
     try {
-      for (let round = 0; round < 2; round++) {
-        const raw = await this.ask(key, messages);
-        if (raw === null) return null;
-        const p = parseAnswer(raw);
-        const sums = fillSums(p.text);
-        const allowed = [...known, lawText(p.law)];
-        // The figures a sum is made of must be real too; 100 turns a percentage.
-        const stray = [...strayFigures(sums.inputs.map((x) => `${x} ;`).join(" "), [...allowed, "100"]), ...strayFigures(sums.text, [...allowed, sums.results.join(" ; ")])];
-        if (!stray.length && !sums.bad) {
-          if (!sums.text && p.act === "none") return null;
-          this.remember(phone, said, sums.text, now);
-          this.log.log(`${maskPhone(phone)} act=${p.act} law=${p.law.join("+") || "-"} tries=${round + 1}`);
-          return { text: sums.text ? sums.text + lawTail(p.law, tongue) : "", act: p.act };
-        }
-        this.log.warn(`figures not in the book (${stray.length}${sums.bad ? ", bad sum" : ""}), try ${round + 1}`);
-        messages.push({ role: "assistant", content: raw }, { role: "user", content: askAgain(stray, sums.bad) });
-      }
-      return { text: "", act: "ask" };
+      const a = await answerFromBook((m) => this.ask(key, m), this.recent(phone, now).map((t) => ({ role: t.role, content: t.text })), said, tongue);
+      if (!a) return null;
+      this.remember(phone, said, a.plain, now);
+      this.log.log(`${maskPhone(phone)} act=${a.act} law=${a.law.join("+") || "-"} tries=${a.tries}${a.text || a.tries < 2 ? "" : " not-sure"}`);
+      return { text: a.text, act: a.act };
     } catch (e: any) {
       this.log.warn(`assistant not reached: ${e?.name ?? "error"}`);
       return null;
     }
   }
 
-  private async ask(key: string, messages: { role: "user" | "assistant"; content: string }[]): Promise<string | null> {
+  private async ask(key: string, messages: Said[]): Promise<string | null> {
     const res = await this.fetchImpl("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },

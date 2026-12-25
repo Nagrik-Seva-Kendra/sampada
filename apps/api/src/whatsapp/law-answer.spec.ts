@@ -54,6 +54,12 @@ describe("a question for the law book", () => {
 });
 
 describe("the reply in its parts", () => {
+  it("the form's own words never reach the customer", () => {
+    expect(parseAnswer("<message>\nहाँ, लगेगा।\n</message>\n===\nlaw: TDS\ndo: none").text).toBe("हाँ, लगेगा।");
+    expect(parseAnswer("<the message to the customer>\nYes.\n===\nlaw: none\ndo: none").text).toBe("Yes.");
+    expect(parseAnswer("दूरी < 2 किमी हो तो टैक्स लगेगा।\n===\nlaw: none\ndo: none").text).toBe("दूरी < 2 किमी हो तो टैक्स लगेगा।");
+  });
+
   it("words, law, what to do", () => {
     expect(parseAnswer("हाँ, बराबर हिस्सा है।\n===\nlaw: DAUGHTER, HEIRS\ndo: none")).toEqual({ text: "हाँ, बराबर हिस्सा है।", law: ["DAUGHTER", "HEIRS"], act: "none" });
   });

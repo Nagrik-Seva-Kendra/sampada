@@ -148,8 +148,8 @@ WHAT THE PROGRAM CAN DO AFTER YOUR WORDS ("do:")
 none = nothing more. ask = send the question to the office, which answers here. cost = start the calculator's questions. draft = tell which papers to send for a draft. status = show how far this customer's work is. office = office hours and address. staff = have the staff call or write.
 With cost, draft, status or office the program sends its own message right after yours: write nothing, or one line only if he also asked something else.
 
-FORM OF YOUR REPLY, always:
-<the message to the customer>
+FORM OF YOUR REPLY, always these parts and nothing before or after them:
+the message to the customer, as he will read it
 ===
 law: IDS separated by commas, or none
 do: one word
@@ -190,6 +190,8 @@ export function parseAnswer(raw: string): Parsed {
 /** For WhatsApp: no headings, single asterisks, no runs of empty lines. */
 const tidy = (t: string): string =>
   t
+    // The form's own words, copied along with the answer.
+    .replace(/^\s*<\/?[a-z][a-z ]{0,40}>\s*$/gim, "")
     .replace(/^#+\s*/gm, "")
     .replace(/\*\*(.+?)\*\*/g, "*$1*")
     .replace(/^\s*[-*]\s+/gm, "• ")
@@ -374,3 +376,43 @@ export const askAgain = (stray: string[], badSum: boolean): string =>
   ]
     .filter(Boolean)
     .join(" ");
+
+// ---------------------------------------------------------------- the whole way of one answer
+
+export interface Said {
+  role: "user" | "assistant";
+  content: string;
+}
+export interface FromBook {
+  /** As it goes to the customer, with the names of the laws; "" = nothing of it may go. */
+  text: string;
+  /** Without them, for the memory of the talk. */
+  plain: string;
+  law: LawId[];
+  act: Act;
+  tries: number;
+}
+
+/**
+ * Asks with `ask` (the API in the bot, the page's own Claude on the test page), at most twice: the second time when a
+ * figure came from nowhere. Still wrong → act "ask" and no text. null = no reply came.
+ */
+export async function answerFromBook(ask: (messages: Said[]) => Promise<string | null>, history: Said[], said: string, tongue: Tongue): Promise<FromBook | null> {
+  const messages: Said[] = [...history, { role: "user", content: asked(said, tongue) }];
+  const known = [...history.map((t) => t.content), said];
+  for (let round = 1; round <= 2; round++) {
+    const raw = await ask(messages);
+    if (raw === null) return null;
+    const p = parseAnswer(raw);
+    const sums = fillSums(p.text);
+    const allowed = [...known, lawText(p.law)];
+    // The figures a sum is made of must be real too; 100 turns a percentage.
+    const stray = [...strayFigures(sums.inputs.map((x) => `${x} ;`).join(" "), [...allowed, "100"]), ...strayFigures(sums.text, [...allowed, sums.results.join(" ; ")])];
+    if (!stray.length && !sums.bad) {
+      if (!sums.text && p.act === "none") return null;
+      return { text: sums.text ? sums.text + lawTail(p.law, tongue) : "", plain: sums.text, law: p.law, act: p.act, tries: round };
+    }
+    messages.push({ role: "assistant", content: raw }, { role: "user", content: askAgain([...new Set(stray)], sums.bad) });
+  }
+  return { text: "", plain: "", law: [], act: "ask", tries: 2 };
+}
