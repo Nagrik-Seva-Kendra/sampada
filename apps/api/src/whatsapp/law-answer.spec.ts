@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANSWER_ALL_SYSTEM, answerAllFor, askAgain, commas, fillSums, lawAsk, lawTail, lawText, linesWith, parseAnswer, plainDigits, strayFigures, tongueAsked, tongueOf, workOut } from "./law-answer.js";
+import { ANSWER_ALL_SYSTEM, answerAllFor, answerFromBook, askAgain, commas, fillSums, lawAsk, lawTail, lawText, linesWith, parseAnswer, plainDigits, strayFigures, tongueAsked, tongueOf, workOut } from "./law-answer.js";
 import { LAW_BOOK, type LawId, lawNote } from "./law-book.js";
 
 const IDS = Object.keys(LAW_BOOK) as LawId[];
@@ -116,6 +116,13 @@ describe("no figure from nowhere", () => {
 });
 
 describe("the law book", () => {
+  it("no PAN: the customer hears the form's name as SAMPADA has it", async () => {
+    expect(lawNote("PAN").says).toContain("Form 60 (फ़ॉर्म 60) is filled for him on SAMPADA");
+    const say = async (text: string) => answerFromBook(async () => `${text}\n===\nlaw: PAN\ndo: none`, [], "PAN नहीं है, रजिस्ट्री हो जाएगी?", "hi");
+    expect(await say("हाँ, हो जाएगी। PAN न हो तो SAMPADA पर फ़ॉर्म 60 भरा जाता है। सौदा ₹45 लाख से ऊपर हो तो PAN के लिए आवेदन भी करना होगा।")).toMatchObject({ tries: 1, law: ["PAN"] });
+    expect(await say("हाँ, फ़ॉर्म 69 भर दीजिए।")).toMatchObject({ text: "", act: "ask" });
+  });
+
   it("names of laws: Hindi for Hindi, English for the rest", () => {
     expect(lawTail(["TDS"], "hi")).toBe("\n\n📖 आयकर अधिनियम, 2025 की धारा 393(1)");
     expect(lawTail(["TDS", "TDSRENT"], "hinglish")).toBe("\n\n📖 Income-tax Act, 2025, s. 393(1)");
