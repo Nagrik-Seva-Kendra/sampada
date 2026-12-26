@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { type Act, ANSWER_ALL_SYSTEM, answerFromBook, CHECK_SYSTEM, type Said, type Tongue } from "./law-answer.js";
-import { LOOK_SITES, LOOK_SITES_NAMED, LOOK_SYSTEM, type Looked, lookAgain, lookAsk, lookTail, lookTool, readLook } from "./look-up.js";
+import { LOOK_FIRST, LOOK_SYSTEM, type Looked, lookAgain, lookAsk, lookOtherwise, lookTail, lookTool, readLook, refusal } from "./look-up.js";
 import { keepAmounts } from "./tongue.js";
 import { maskPhone } from "./webhook-diagnostics.js";
 
@@ -41,7 +41,7 @@ export interface HowAsked {
 
 export const ANSWER_MODEL = (env: NodeJS.ProcessEnv = process.env) => env.WA_ANSWER_MODEL || env.WA_AI_MODEL || "claude-haiku-5-5";
 
-/** The look-up as the health page tells it: never used, working, or refused by the API (its HTTP status). */
+/** The look-up as the health page tells it: never used, working, or refused by the API (its HTTP status and why, in a word). */
 let lookState = "not used yet";
 export const lookUpState = (): string => lookState;
 
@@ -57,9 +57,9 @@ export class AnswerAllService {
   private readonly memory = new Map<string, Turn[]>();
   private readonly calls = new Map<string, number[]>();
   private day = { n: 0, answers: 0, looks: 0 };
-  /** Until when no look-up is tried after the API refused one; the short list of sites once "gov.in" was refused. */
+  /** Until when no look-up is tried after the API refused every way to ask; the way that it took last. */
   private lookRest = 0;
-  private sites = LOOK_SITES;
+  private lookWith = LOOK_FIRST;
   private readonly found = new Map<string, { text: string; plain: string; at: number }>();
   /** Replaced in tests. */
   fetchImpl: typeof fetch = (...a) => fetch(...a);
@@ -127,22 +127,22 @@ export class AnswerAllService {
     const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: lookAsk(question, find, tongue, now) }];
     let before: any[] = []; // earlier tries of this look-up
     let current: any[] = []; // this reply, also when it came in pieces
-    let refused = false;
+    let refused: string | null = null; // the API's own words
     // Two answers at most; a long search may pause in between ("pause_turn") and is taken up where it stopped.
-    for (let turn = 0, pauses = 0; turn < 2; ) {
-      const body = { model: process.env.WA_LOOK_MODEL || ANSWER_MODEL(), max_tokens: 4000, output_config: { effort: "medium" }, system: LOOK_SYSTEM, tools: [lookTool(this.sites)], messages };
-      const json = await this.post(key, body, 45_000, (status) => {
-        refused = true;
-        lookState = `refused (${status})`;
+    for (let turn = 0, pauses = 0, refusals = 0; turn < 2; ) {
+      const body = { model: process.env.WA_LOOK_MODEL || ANSWER_MODEL(), max_tokens: 4000, output_config: { effort: "medium" }, system: LOOK_SYSTEM, tools: [lookTool(this.lookWith)], messages };
+      refused = null;
+      const json = await this.post(key, body, 45_000, (status, why) => {
+        refused = why;
+        lookState = `refused (${status}, ${refusal(why)})`;
       }).catch(() => null);
       if (!json) {
-        // The API did not take the list with "gov.in" and "nic.in": once more with the sites by name.
-        if (refused && this.sites === LOOK_SITES) {
-          this.sites = LOOK_SITES_NAMED;
-          refused = false;
-          continue;
-        }
-        if (refused) this.lookRest = now + LOOK_REST_MS;
+        // Not reached, or refused only after it had answered: another list of sites would not help.
+        if (refused === null || messages.length > 1) return null;
+        const other = lookOtherwise(this.lookWith, refused);
+        this.lookWith = other ?? LOOK_FIRST;
+        if (other && ++refusals < 6) continue;
+        this.lookRest = now + LOOK_REST_MS;
         return null;
       }
       lookState = "ok";
@@ -166,7 +166,7 @@ export class AnswerAllService {
     return null;
   }
 
-  private async post(key: string, body: Record<string, unknown>, timeout = 30_000, onRefused?: (status: number) => void): Promise<any | null> {
+  private async post(key: string, body: Record<string, unknown>, timeout = 30_000, onRefused?: (status: number, why: string) => void): Promise<any | null> {
     const send = () =>
       this.fetchImpl("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -182,8 +182,10 @@ export class AnswerAllService {
       res = await send();
     }
     if (!res.ok) {
-      this.log.warn(`assistant failed: HTTP ${res.status}${body.tools ? " (look-up)" : ""}`);
-      if (res.status === 400 || res.status === 403) onRefused?.(res.status);
+      const told: any = onRefused ? await res.json().catch(() => null) : null;
+      const why = String(told?.error?.message ?? "");
+      this.log.warn(`assistant failed: HTTP ${res.status}${body.tools ? ` (look-up) ${why.replace(/\d{6,}/g, "…").slice(0, 300)}` : ""}`);
+      if (res.status === 400 || res.status === 403) onRefused?.(res.status, why);
       return null;
     }
     return res.json();

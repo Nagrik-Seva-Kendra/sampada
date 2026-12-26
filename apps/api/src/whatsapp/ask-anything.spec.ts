@@ -11,7 +11,7 @@ import { CustomerQuestionsService } from "./customer-questions.service.js";
 import { matchLearned, questionKeys } from "./customer-questions.js";
 import { FrontDoorService, GO_ON, LOOKING, NOT_FOUND, NOT_SURE, WRONG_NOTED } from "./front-door.service.js";
 import { asksWho, CHECK_SYSTEM, nowInIndia, plainTalk, readCheck, strayFigures, tongueOf, whoIAm, withoutToday, wrongScript } from "./law-answer.js";
-import { isOfficial, LOOK_SITES, LOOK_SITES_NAMED, lookTail, readLook } from "./look-up.js";
+import { isOfficial, LOOK_FIRST, LOOK_SITES, LOOK_SITES_NAMED, lookOtherwise, lookTail, lookTool, type LookWith, OFFICIAL_SITES, readLook } from "./look-up.js";
 import { OWNER_DRAFT_HELP, OWNER_NOT_NOTED, OwnerAssistantService } from "./owner-assistant.service.js";
 import { asksOffice, forAssistant, forCalculator } from "./rule-or-ask.js";
 import { parseMenuChoice } from "./wa-smart.js";
@@ -41,6 +41,8 @@ afterEach(() => {
 });
 
 const said = (t: string) => ({ ok: true, status: 200, json: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: t }] }) }) as Response;
+/** The API says no, in its own words. */
+const refused = (why: string, status = 400) => ({ status, why });
 /** Claude: `book` answers from the law book in order, `check` the second reader (OK when empty), `look` the web search. */
 function claude(book: string[], check: string[] = [], look: (any | number)[] = []) {
   const asks: any[] = [];
@@ -56,7 +58,9 @@ function claude(book: string[], check: string[] = [], look: (any | number)[] = [
     if (body.tools) {
       looks.push(body);
       const r = look.shift() ?? { stop_reason: "end_turn", content: [{ type: "text", text: "NOTHING" }] };
-      return typeof r === "number" ? ({ ok: false, status: r } as Response) : ({ ok: true, status: 200, json: async () => r } as Response);
+      if (typeof r === "number") return new Response("", { status: r });
+      if (r.why) return { ok: false, status: r.status, json: async () => ({ type: "error", error: { type: "invalid_request_error", message: r.why } }) } as Response;
+      return { ok: true, status: 200, json: async () => r } as Response;
     }
     asks.push(body);
     return said(book[Math.min(b++, book.length - 1)] ?? "");
@@ -225,17 +229,50 @@ describe("what the book does not hold: government websites", () => {
     ])
       expect(await service([LOOK], [], [r]).s.answer(P, "khasre ki fees?", "hinglish", NOW)).toMatchObject({ act: "ask", missed: true });
   });
-  it("the wide list refused: once more with the sites by name; refused again: rest for half an hour", async () => {
-    const a = service([LOOK], [], [400, found("₹30 hai.", "30 रुपये")]);
-    expect((await a.s.answer(P, "khasre ki fees?", "hinglish", NOW))?.act).toBe("none");
-    expect(a.looks[1].tools[0].allowed_domains).toEqual(LOOK_SITES_NAMED);
-    const b = service([LOOK], [], [400, 400]);
-    await b.s.answer(P, "khasre ki fees?", "hinglish", NOW);
-    expect(lookUpState()).toBe("refused (400)");
-    await b.s.answer(P, "khasre ki fees kya hai?", "hinglish", NOW + 60_000);
-    expect(b.looks).toHaveLength(2);
-    await b.s.answer(P, "khasre ki fees kya hai?", "hinglish", NOW + 31 * 60_000);
-    expect(b.looks).toHaveLength(3);
+  it("a site that does not let Claude read it: asked again without it, and from then on", async () => {
+    const no = refused("The following domains are not accessible to our user agent: ['aajtak.in', 'livelaw.in']. Read more at https://support.claude.com/x.");
+    const { s, looks } = service([LOOK, LOOK.replace("खसरा", "नक्शा")], [], [no, found("₹30 hai.", "30 रुपये"), found("₹40 hai.", "40 रुपये")]);
+    expect((await s.answer(P, "khasre ki fees?", "hinglish", NOW))?.text).toContain("₹30 hai.");
+    const left = LOOK_SITES.filter((x) => x !== "aajtak.in" && x !== "livelaw.in");
+    expect(looks.map((l) => l.tools[0].allowed_domains)).toEqual([LOOK_SITES, left]);
+    expect(looks[1].messages).toHaveLength(1);
+    await s.answer(P, "nakshe ki fees?", "hinglish", NOW);
+    expect(looks[2].tools[0].allowed_domains).toEqual(left);
+    expect(lookUpState()).toBe("ok");
+  });
+  it("refused without a word why: the government's sites, by name, without the place; then rest for half an hour", async () => {
+    const { s, looks } = service([LOOK], [], [400, 400, 400, 400]);
+    expect(await s.answer(P, "khasre ki fees?", "hinglish", NOW)).toMatchObject({ act: "ask", missed: true });
+    expect(looks.map((l) => l.tools[0].allowed_domains)).toEqual([LOOK_SITES, OFFICIAL_SITES, LOOK_SITES_NAMED, LOOK_SITES_NAMED]);
+    expect(looks.map((l) => !!l.tools[0].user_location)).toEqual([true, true, true, false]);
+    expect(lookUpState()).toBe("refused (400, other)");
+    await s.answer(P, "khasre ki fees kya hai?", "hinglish", NOW + 60_000);
+    expect(looks).toHaveLength(4);
+    await s.answer(P, "khasre ki fees kya hai?", "hinglish", NOW + 31 * 60_000);
+    expect(looks[4].tools[0]).toMatchObject(lookTool(LOOK_FIRST));
+  });
+  it("search not switched on for the account: not asked again and again, and the health page says why", async () => {
+    const { s, looks } = service([LOOK], [], [refused("Web search is not enabled for this organization.")]);
+    expect(await s.answer(P, "khasre ki fees?", "hinglish", NOW)).toMatchObject({ act: "ask", missed: true });
+    expect(looks).toHaveLength(1);
+    expect(lookUpState()).toBe("refused (400, not enabled)");
+  });
+  it("what the API says no to is what changes; every way comes to an end", () => {
+    expect(lookOtherwise(LOOK_FIRST, "tools.0.web_search_20250305.user_location.country: unsupported")).toEqual({ ...LOOK_FIRST, place: false });
+    expect(lookOtherwise(LOOK_FIRST, 'does not support programmatic tool calling: set "allowed_callers": ["direct"]')).toEqual({ ...LOOK_FIRST, direct: true });
+    expect(lookTool({ ...LOOK_FIRST, place: false, direct: true })).toEqual({ type: "web_search_20250305", name: "web_search", max_uses: 3, allowed_domains: LOOK_SITES, allowed_callers: ["direct"] });
+    expect(lookOtherwise(LOOK_FIRST, "Your credit balance is too low to access the Claude API.")).toBeNull();
+    // "mp.gov.in" is not "gov.in"
+    expect(lookOtherwise({ sites: LOOK_SITES_NAMED, place: true }, "not accessible: ['mp.gov.in']")?.sites).toEqual(LOOK_SITES_NAMED.filter((x) => x !== "mp.gov.in"));
+    for (const why of ["", "invalid domain", "gov.in, nic.in", "country", "allowed_callers", "x"]) {
+      let w: LookWith | null = LOOK_FIRST;
+      let n = 0;
+      while (w && n < 20) (w = lookOtherwise(w, why)), n++;
+      expect(n, why).toBeLessThan(7);
+    }
+  });
+  it("no newspaper on the list that the API is known to refuse (tried on 26-12-2026)", () => {
+    for (const site of ["patrika.com", "naidunia.com", "bhaskar.com", "amarujala.com", "jagran.com"]) expect([...LOOK_SITES, ...LOOK_SITES_NAMED]).not.toContain(site);
   });
   it("a long search that pauses is taken up where it stopped", async () => {
     const whole = found("₹30 hai.", "30 रुपये").content;

@@ -5,26 +5,66 @@
  */
 import { nowInIndia, plainDigits, strayFigures, tidy, type Tongue, TONGUE_NAME, withoutToday } from "./law-answer.js";
 
-/** Government and court sites (gov.in and nic.in with all below them), the RBI, the State's press office, then newspapers. */
-export const LOOK_SITES = [
-  "gov.in", "nic.in", "rbi.org.in", "mpinfo.org", "npci.org.in",
-  "patrika.com", "bhaskar.com", "naidunia.com", "amarujala.com", "jagran.com", "freepressjournal.in", "livelaw.in",
-];
+/** Government and court sites (gov.in and nic.in with all below them), the RBI and the State's press office. */
+export const OFFICIAL_SITES = ["gov.in", "nic.in", "rbi.org.in", "mpinfo.org", "npci.org.in"];
+/**
+ * With newspapers for what is new. The API refuses the whole request when one site of the list does not let Claude
+ * read it (26-12-2026: patrika.com, naidunia.com, bhaskar.com, amarujala.com, jagran.com), so only those that do.
+ */
+export const LOOK_SITES = [...OFFICIAL_SITES, "freepressjournal.in", "livelaw.in", "aajtak.in", "theprint.in", "vistaarnews.com"];
 /** Tried when the API does not take "gov.in" and "nic.in" as they stand. */
 export const LOOK_SITES_NAMED = [
   "mp.gov.in", "mpigr.gov.in", "mpbhulekh.gov.in", "mponline.gov.in", "mpedistrict.gov.in", "mpenagarpalika.gov.in", "samagra.gov.in", "incometax.gov.in", "incometaxindia.gov.in",
   "indiacode.nic.in", "gwalior.nic.in", "mphc.gov.in", "sci.gov.in", "uidai.gov.in", "pmkisan.gov.in", "pib.gov.in", "myscheme.gov.in", "india.gov.in", "nalsa.gov.in",
-  ...LOOK_SITES.slice(2),
+  ...OFFICIAL_SITES.slice(2),
 ];
 export const LOOK_SEARCHES = 3;
 
-export const lookTool = (sites: string[]) => ({
+/** What a look-up is asked with; changed when the API refuses it (lookOtherwise). */
+export interface LookWith {
+  sites: string[];
+  /** Tell the API that the customer is in Gwalior. */
+  place: boolean;
+  /** Only for a model that asks for it. */
+  direct?: boolean;
+}
+export const LOOK_FIRST: LookWith = { sites: LOOK_SITES, place: true };
+
+export const lookTool = (w: LookWith) => ({
   type: "web_search_20250305",
   name: "web_search",
   max_uses: LOOK_SEARCHES,
-  allowed_domains: sites,
-  user_location: { type: "approximate", city: "Gwalior", region: "Madhya Pradesh", country: "IN", timezone: "Asia/Kolkata" },
+  allowed_domains: w.sites,
+  ...(w.place ? { user_location: { type: "approximate", city: "Gwalior", region: "Madhya Pradesh", country: "IN", timezone: "Asia/Kolkata" } } : {}),
+  ...(w.direct ? { allowed_callers: ["direct"] } : {}),
 });
+
+/** Why the API refused, in one word for the health page and the log; `why` = its own message. */
+export function refusal(why: string): "not enabled" | "credit" | "sites" | "place" | "callers" | "other" {
+  if (/not (?:been )?enabled|disabled/i.test(why)) return "not enabled";
+  if (/credit balance|billing/i.test(why)) return "credit";
+  if (/allowed_callers/i.test(why)) return "callers";
+  if (/user_location|\bcountry\b|timezone/i.test(why)) return "place";
+  if (/domain|user agent/i.test(why)) return "sites";
+  return "other";
+}
+
+const names = (why: string, site: string): boolean => new RegExp(`(?<![\\w.-])${site.replace(/\./g, "\\.")}(?![\\w-]|\\.\\w)`, "i").test(why);
+/**
+ * The next way to ask after the API refused one: without the sites it names, else with the government's only, then
+ * those by name, then without the place. null = asking otherwise is of no use (search not switched on, no credit, all tried).
+ */
+export function lookOtherwise(was: LookWith, why: string): LookWith | null {
+  const r = refusal(why);
+  if (r === "not enabled" || r === "credit") return null;
+  if (r === "callers" && !was.direct) return { ...was, direct: true };
+  if (r === "place" && was.place) return { ...was, place: false };
+  const left = was.sites.filter((s) => !names(why, s));
+  if (left.length && left.length < was.sites.length) return { ...was, sites: left };
+  if (was.sites.some((s) => !OFFICIAL_SITES.includes(s) && !LOOK_SITES_NAMED.includes(s))) return { ...was, sites: OFFICIAL_SITES };
+  if (was.sites.includes("gov.in")) return { ...was, sites: LOOK_SITES_NAMED };
+  return was.place ? { ...was, place: false } : null;
+}
 
 export const LOOK_SYSTEM = `You are Munshi ji (मुंशी जी), the WhatsApp assistant of Nagrik Seva Kendra (NSK), Gwalior, a property registration office. A customer asked something that the office's own book does not hold. Find it with the web search tool and answer from what you find.
 
