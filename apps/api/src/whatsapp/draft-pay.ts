@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import qrcode from "qrcode-generator";
 import { maskIdNumbers } from "@sampada/shared";
+import { OFFICE_ADDRESS } from "./chat-words.js";
 import { normDigits } from "./intake-rules.js";
 
 export interface DraftPay {
@@ -196,7 +197,7 @@ export function askMoneyText(p: DraftPay, ref: string, kind: string, qr = true):
   ];
   return [
     `✅ अनुरोध ${ref}: आपका ड्राफ्ट तैयार है (${kind.slice(0, 60)})।`,
-    `शुल्क: *₹${p.price}*`,
+    `शुल्क: *₹${p.price}* (नागरिक सेवा केन्द्र कार्यालय का, सरकारी फीस नहीं)`,
     "",
     "इनमें से कोई एक तरीका:",
     ...ways.map((w, i) => `${i + 1}. ${w}`),
@@ -325,6 +326,9 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export const isPayRef = (s: string): boolean => /^[A-Za-z0-9]{6}$/.test(s);
 
 const COPY = 'document.querySelectorAll("[data-c]").forEach(function(b){b.hidden=false;b.onclick=function(){navigator.clipboard.writeText(b.dataset.c).then(function(){b.textContent="कॉपी हो गई ✓"})}})';
+/** The name sounds like a government centre: whoever pays is told that it is a private office, and where it is. */
+const PRIVATE_FEE = "नागरिक सेवा केन्द्र के निजी कार्यालय का शुल्क है, सरकारी फीस नहीं।";
+const OFFICE_PHONE = "7898475648";
 /** Only this one small script and the page's own styles may run on it. */
 export const PAGE_POLICY = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${createHash("sha256").update(COPY).digest("base64")}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
@@ -346,6 +350,7 @@ export function payPage(p: DraftPay, ref: string, state: PayState | null, bot = 
 <p class="soft">${p.payee ? "यही नाम दिखे तभी भेजें।" : "भेजने से पहले UPI ऐप में नाम देख लें।"} फिर स्क्रीनशॉट WhatsApp पर भेज दें, ड्राफ्ट वहीं आएगा।</p>
 ${wa("WhatsApp पर बताएँ", `अनुरोध ${ref}: ₹${pay.price} भेज दिए हैं`)}`;
   }
+  const office = `<footer>यह ${PRIVATE_FEE}<br>${OFFICE_ADDRESS}<br><a href="tel:+91${OFFICE_PHONE}">फ़ोन: ${OFFICE_PHONE}</a></footer>`;
   return `<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>NSK: ड्राफ्ट का शुल्क</title><style>
 :root{color-scheme:light dark;--ink:#10233f;--soft:#51627c;--line:#d8e1ec;--bg:#f4f8fc;--card:#fff}
 @media(prefers-color-scheme:dark){:root{--ink:#f1f5ff;--soft:#aebbda;--line:#2c3a66;--bg:#0b1330;--card:#111a38}}
@@ -359,6 +364,8 @@ a,button{display:block;width:100%;text-decoration:none;font-family:inherit;font-
 button{background:none;color:inherit;border:1px solid var(--line);margin-top:10px;padding:12px;cursor:pointer}[hidden]{display:none}
 .qr{width:230px;margin:22px auto 0;border-radius:14px;overflow:hidden;border:1px solid var(--line)}.qr svg{display:block;width:100%}
 dl{text-align:left;margin:18px 0 0;border-top:1px solid var(--line)}dt{color:var(--soft);font-size:14px;margin-top:12px}
+footer{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);color:var(--soft);font-size:14px}
+footer a{display:inline-block;width:auto;margin:0;padding:10px 4px 0;color:inherit;font-size:15px;text-decoration:underline}
 dd{margin:0;font-weight:700;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
-</style></head><body><main><p class="by">नागरिक सेवा केन्द्र, ग्वालियर</p>${body}</main><script>${COPY}</script></body></html>`;
+</style></head><body><main><p class="by">नागरिक सेवा केन्द्र, ग्वालियर</p>${body}${office}</main><script>${COPY}</script></body></html>`;
 }

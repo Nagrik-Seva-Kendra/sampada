@@ -219,6 +219,14 @@ describe("the QR and the page", () => {
     expect(payPage({ ...PAY, payee: "Ramesh Kumar S/o Mohan" }, "AB12CD", { status: "ASKED", price: 99 })).toContain("pn=Ramesh%20Kumar%20S%2Fo%20Mohan");
     expect(readDraftPay({ upi: UPI, payee: "रमेश कुमार" }).payee).toBe("रमेश कुमार");
   });
+  it("says that it is a private office's fee and where the office is, in the message and on every page", () => {
+    expect(askMoneyText(PAY, "AB12CD", "विक्रय पत्र")).toContain("कार्यालय का, सरकारी फीस नहीं");
+    for (const s of [null, { status: "ASKED", price: 99 }, { status: "PAID", price: 99 }] as any[]) {
+      const html = payPage(PAY, "AB12CD", s);
+      expect(html).toContain("निजी कार्यालय का शुल्क है, सरकारी फीस नहीं");
+      expect(html).toContain('href="tel:+917898475648"');
+    }
+  });
   it("paid or unknown: nothing to pay is shown", () => {
     expect(payPage(PAY, "AB12CD", { status: "PAID", price: 99 })).toContain("पैसा मिल चुका है");
     for (const s of [null, { status: "PAID", price: 99 }, { status: "FREE", price: 0 }] as any[]) expect(payPage(PAY, "AB12CD", s)).not.toContain("upi://");
