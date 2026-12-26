@@ -10,12 +10,12 @@ import { AnswerAllService, lookUpState } from "./answer-all.service.js";
 import { CustomerQuestionsService } from "./customer-questions.service.js";
 import { matchLearned, questionKeys } from "./customer-questions.js";
 import { FrontDoorService, GO_ON, LOOKING, NOT_FOUND, NOT_SURE, WRONG_NOTED } from "./front-door.service.js";
-import { asksWho, CHECK_SYSTEM, nowInIndia, plainTalk, readCheck, strayFigures, tongueOf, whoIAm, withoutToday, wrongScript } from "./law-answer.js";
+import { ANSWER_ALL_SYSTEM, asksWho, CHECK_SYSTEM, checkAsk, nearLines, nowInIndia, plainTalk, readCheck, strayFigures, tongueOf, whoIAm, withoutToday, wrongScript } from "./law-answer.js";
 import { isOfficial, LOOK_FIRST, LOOK_SITES, LOOK_SITES_NAMED, lookOtherwise, lookTail, lookTool, type LookWith, OFFICIAL_SITES, readLook } from "./look-up.js";
 import { OWNER_DRAFT_HELP, OWNER_NOT_NOTED, OwnerAssistantService } from "./owner-assistant.service.js";
 import { asksOffice, forAssistant, forCalculator } from "./rule-or-ask.js";
 import { parseMenuChoice } from "./wa-smart.js";
-import { isOwnersQuestion, isOwnersWork, OWNER_HELP, OWNER_WAITING, QUESTION_HELP, TASK_OR_QUESTION } from "../tasks/task-rules.js";
+import { asksAround, hasTaskInstruction, isOwnersQuestion, isOwnersWork, OWNER_HELP, OWNER_WAITING, QUESTION_HELP, TASK_OR_QUESTION } from "../tasks/task-rules.js";
 import { TongueService } from "./tongue.service.js";
 import { WhatsappService } from "./whatsapp.service.js";
 
@@ -534,6 +534,76 @@ describe("the owner on his own number", () => {
     const b = bot(["x"]);
     expect(await b.say("Apka naam kya hai ...??", OWNER)).toEqual([TASK_OR_QUESTION]);
     expect(await b.say("2", OWNER)).toEqual([QUESTION_HELP]);
+  });
+});
+
+/** 26-12-2026, 3:40 pm: three answers that were not good enough. */
+const COURT = "न्यायालय के आदेश पर डिग्री के पालन में विक्रय पत्र का पंजीयन करने हेतु डीड का ड्राफ्ट है किसी के पास जिसमें न्यायालय की ओर से एक आर्बिट्रेटर नियुक्त होता है";
+describe("what was asked is what is answered", () => {
+  const COURT_SAID = "हाँ, ऐसा विक्रय पत्र बनता है। विक्रेता की जगह न्यायालय का नियुक्त अधिकारी हस्ताक्षर करता है।\n===\nlaw: DECREEDEED\ndo: none";
+  it("a deed writers' question passed on by the owner is answered, not noted as work", async () => {
+    const b = bot([COURT_SAID]);
+    const r = await b.say(COURT, OWNER);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toContain("न्यायालय का नियुक्त अधिकारी");
+    expect(r[0]).toContain("आदेश 21 नियम 34");
+    expect(b.extractor.extract).not.toHaveBeenCalled();
+    expect(b.contacts.get(OWNER)?.state ?? null).toBeNull();
+  });
+  it("a customer who asks it gets the answer too, not the list of papers of a usual sale", async () => {
+    const b = bot([COURT_SAID]);
+    expect((await b.say(COURT)).join("\n")).toContain("न्यायालय का नियुक्त अधिकारी");
+    expect(b.asks).toHaveLength(1);
+  });
+  it("words like it that name no party and no day are read by the assistant before they are noted", async () => {
+    const b = bot(["Registry radd nahi hoti, civil court jaana hota hai.\n===\nlaw: CANCEL\ndo: none"]);
+    const r = await b.say("purani registry nirast karna ho aur doosra paksh na maane", OWNER);
+    expect(r).toEqual([expect.stringContaining("civil court"), OWNER_NOT_NOTED]);
+    expect(b.contacts.get(OWNER)?.state ?? null).toBeNull();
+  });
+  it("work without party and day comes back from it and is noted; it is asked once only", async () => {
+    const b = bot(["===\nlaw: none\ndo: staff"]);
+    expect((await b.say("बैंक से सैंक्शन लेटर लाना", OWNER)).at(-1)).toContain("ठीक?");
+    expect(b.asks).toHaveLength(1);
+  });
+  it("a party or a day in it: noted at once, without the assistant", async () => {
+    const b = bot(["x"]);
+    b.extractor.extract.mockResolvedValue({ title: "फोन", partyName: "रमेश", partyPhone: null, workType: "other", place: null, dueAt: null, note: null } as any);
+    expect((await b.say("रमेश को फोन करना", OWNER)).at(-1)).toContain("ठीक?");
+    expect(b.asks).toHaveLength(0);
+  });
+  it("'करने हेतु', 'banane ke liye' order nothing; 'करने हैं', 'banane hai' do", () => {
+    const at = new Date(NOW);
+    for (const t of [COURT, "ड्राफ्ट बनाने के लिए क्या लगता है", "deed register karne ke liye kaun aata hai"]) expect(hasTaskInstruction(t, at), t).toBe(false);
+    for (const t of ["तीन ड्राफ्ट बनाने हैं", "do registry karne hain", "रमेश को फोन करना है", "stamp lana"]) expect(hasTaskInstruction(t, at), t).toBe(true);
+  });
+  it.each([COURT, "kisi ke pass trust deed ka format hai", "कोई भाई बता दे सोसाइटी की जमीन कैसे बिकती है", "koi bata sakta hai kya", "किसी को पता है नजूल का एनओसी कहाँ मिलता है", "इसकी जानकारी चाहिए", "anyone has a will format"])("asked around: %s", (t) => {
+    expect(asksAround(t)).toBe(true);
+    expect(isOwnersQuestion(t, new Date(NOW))).toBe(true);
+  });
+  it.each(["रमेश की फाइल किसके पास है", "किसी ने फोन किया था", "sabko bata do kal chhutti hai", "Suresh ko bolo"])("not asked around: %s", (t) => expect(asksAround(t)).toBe(false));
+  it("'रेट' inside another word asks for no rate", () => {
+    for (const t of [COURT, "मजिस्ट्रेट के सामने शपथ पत्र होता है", "इस डिक्री का प्रभाव क्या होता है"]) {
+      expect(forCalculator(t), t).toBe(false);
+      expect(forAssistant(t, parseMenuChoice(t, false)) || parseMenuChoice(t, false) === null, t).toBe(true);
+    }
+    expect(forCalculator("मुरार का सरकारी रेट क्या है")).toBe(true);
+    expect(forCalculator("सिटी सेंटर में भाव क्या चल रहा है")).toBe(true);
+  });
+  it("how long a mutation takes stands first in its line, and the second reader sees it whichever line was named", () => {
+    const ask = checkAsk("रजिस्ट्री के बाद नामांतरण कितने दिन में होता है?", "6 महीने के अंदर सूचना देनी होती है।", ["MUTATEHOW"]);
+    expect(ask).toMatch(/LINES NEAR THEM[\s\S]*MUTATE \| How long mutation \(नामांतरण\) takes: .{0,60}decides within 30 days/);
+    expect(nearLines(["TDS"])).toContain("TDSNRI");
+    expect(nearLines(["SPECIFIC"])).toEqual(["DECREEDEED"]);
+    expect(CHECK_SYSTEM).toContain("leaves out just that although a line holds it");
+    expect(ANSWER_ALL_SYSTEM).toContain("that figure stands in the first line");
+  });
+  it("told only by when to apply: sent back, and the days come", async () => {
+    const b = bot(["Mutation ki soochna 6 mahine ke andar deni hoti hai, der par ₹5,000 tak lag sakta hai.\n===\nlaw: MUTATE\ndo: none", "Koi aapatti na ho to 30 din mein, aapatti ho to 5 mahine mein.\n===\nlaw: MUTATE\ndo: none"], ["FIX: He asks how long it takes; line MUTATE has 30 days, 5 months with an objection."]);
+    const r = await b.say("registry ke baad namantaran kitne din me hota hai?");
+    expect(r[0]).toContain("30 din");
+    expect(b.asks).toHaveLength(2);
+    expect(b.asks[1].messages.at(-1).content).toContain("line MUTATE has 30 days");
   });
 });
 

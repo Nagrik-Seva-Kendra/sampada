@@ -417,9 +417,12 @@ export function isAttendanceQuestion(text: string): boolean {
   return CAME.test(s) && QUESTION.test(s);
 }
 
-/** A clear instruction to note work down: a due date, a mobile number or a "do this" verb. */
+/**
+ * A clear instruction to note work down: a due date, a mobile number or a "do this" verb. "पंजीयन करने हेतु", "draft
+ * banane ke liye" only say what something is for ("... डीड का ड्राफ्ट है किसी के पास": 26-12-2026, noted as work).
+ */
 const DO_WORDS =
-  /बनाना|बनानी|बनाने|बनाओ|banana|banani|banane|banao|करना|करनी|करने|करवाना|करवानी|करो|karna|karni|karne|karwana|karo|भेजना|भेजनी|भेजो|bhejna|bhejni|bhejo|याद|yaad|remind|लाना|लाओ|lana|lao|देना|देनी|dena|deni|लेना|लेनी|lena|leni|जाना|jana|मिलना|milna|बुलाना|bulana|दर्ज|darj|note/i;
+  /बनाना|बनानी|बनाओ|banana|banani|banao|करना|करनी|करवाना|करवानी|करो|karna|karni|karwana|karo|(?:बनाने|करने)\s*(?:है|हैं|होंगे|बाकी)(?![\u0900-\u097f])|(?<![a-z])(?:banane|karne)\s*(?:hai|hain|h|he|honge|baa?ki)(?![a-z])|भेजना|भेजनी|भेजो|bhejna|bhejni|bhejo|याद|yaad|remind|लाना|लाओ|lana|lao|देना|देनी|dena|deni|लेना|लेनी|lena|leni|जाना|jana|मिलना|milna|बुलाना|bulana|दर्ज|darj|note/i;
 export function hasTaskInstruction(text: string, now: Date): boolean {
   if (DO_WORDS.test(norm(text))) return true;
   // A date alone does not make a question work: "aaj kitne customer aaye?" (आज) is still a question.
@@ -435,13 +438,17 @@ const ORDER =
   /(?:बनाओ|करो|करवाओ|भेजो|लाओ|बुलाओ)(?![\u0900-\u097f])|(?:बना|कर|करवा|भेज|ला|बुला|लिख)\s*(?:दो|देना|दीजि\S*)(?![\u0900-\u097f])|याद\s*(?:दिला|रख)|नोट\s*कर|दर्ज\s*कर|सौंप|(?<![a-z])(?:banao|karo|karwao|karvao|bhejo|lao|bulao)(?![a-z])|(?<![a-z])(?:bana|kar|karwa|karva|bhej|la|bula|likh)\s*(?:do|dena|dijiye|dijie)(?![a-z])|(?<![a-z])ya+d\s*(?:dila|rakh)|(?<![a-z])(?:remind|note\s*kar|darj\s*kar|assign)/i;
 const ASKED =
   /[?？]|(?:कितन|कैस|सकत|मिलेग|लगेगा|लगता)|(?:बताओ|बताइए|बताएं|बताए|समझाओ|समझाइए)|(?<![a-z])(?:kitn[a-z]*|kaise|kese|kaisa|kaisi|sakt[aei]|skt[aei]|milega|milegi|lagega|lagta|batao|btao|bataiye|bataye|samjhao|samjhaiye|what|how|when|where|which|who|why|can|could|should|does|tell\s+me)(?![a-z])/i;
+/** Asked around, without a question mark: "डीड का ड्राफ्ट है किसी के पास", "koi bata sakta hai", "jankari chahiye". */
+const ASKED_AROUND =
+  /किसी\s*(?:भी\s*)?(?:(?:भाई|सर|साथी|मित्र|वकील)\s*)?(?:के\s*पास|को\s*(?:पता|मालूम|जानकारी))|(?:कोई|कोइ)\s*(?:(?:भाई|सर|साथी|मित्र|वकील)\s*)?(?:बता|जानत)|जानकारी\s*(?:चाहिए|दें|दीजि|दे\s*दो)|(?<![a-z])(?:kisi\s*(?:bhi\s*)?(?:(?:bhai|sir|sathi)\s*)?(?:ke\s*pa+s+|ko\s*(?:pata|malu+m|maloom|jaa?nkari))|koi\s*(?:(?:bhai|sir|sathi)\s*)?(?:bata|jaanta|janta)[a-z]*|jaa?nkari\s*(?:chahiye|chaiye|de|dijiye)|any\s*(?:one|body)\s*(?:have|has|knows?))(?![a-z])/i;
+export const asksAround = (text: string): boolean => ASKED_AROUND.test(norm(text));
 /**
  * The owner asks something himself ("bete ko makan dena ho to kharcha?", "TDS kab katta hai", "tum kaun ho"):
  * for the assistant, not a task. An order, a mobile number or work with a day ("सोमवार तक बनानी है?") is work.
  */
 export function isOwnersQuestion(text: string, now: Date): boolean {
   if (isSmallTalk(text) || isOwnersWork(text, now)) return false;
-  return QUESTION.test(norm(text)) || ASKED.test(norm(text));
+  return QUESTION.test(norm(text)) || ASKED.test(norm(text)) || asksAround(text);
 }
 /** A command, or something to note down for the office. */
 export function isOwnersWork(text: string, now: Date): boolean {

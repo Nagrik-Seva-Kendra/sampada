@@ -152,7 +152,7 @@ type State =
 const COST_WORDS = /खर्च|kharch|kharcha|cost|फीस|fees?\b|शुल्क|shulk|स्टाम्प|स्टांप|stamp|duty|ड्यूटी|कितना लगेगा|kitna lagega/i;
 
 /** The rate of a place ("रेट", "भाव", "सरकारी कीमत") -- not a fee's rate, which COST_WORDS tells. */
-const RATE_ASKED = /रेट|(?<![a-z])rates?(?![a-z])|भाव|(?<![a-z])bha[av]{1,2}(?![a-z])|सरकारी\s*(?:दर|कीमत|मूल्य)|sarkari\s*(?:dar|keemat|kimat|price)|circle\s*rate|सर्किल\s*रेट|collector\s*rate|कलेक्टर\s*(?:रेट|दर)/i;
+const RATE_ASKED = /(?<![\u0900-\u097f])(?:रेट|भाव(?!न))|(?<![a-z])rates?(?![a-z])|(?<![a-z])bha[av]{1,2}(?![a-z])|सरकारी\s*(?:दर|कीमत|मूल्य)|sarkari\s*(?:dar|keemat|kimat|price)|circle\s*rate|सर्किल\s*रेट|collector\s*rate|कलेक्टर\s*(?:रेट|दर)/i;
 
 /** "बेटे के नाम मकान करना है कितना खर्च": a gift, a release or a sale -- asked, not taken for a registry. */
 const FAMILY_NAMED = /के\s*नाम|ke\s*na+m|बेट|(?<![a-z])bet[aei]|पत्नी|patni|wife|पापा|papa|पिता|pita|मम्मी|mummy|माँ|मां|(?<![a-z])maa|भाई|(?<![a-z])bhai\s*(?:ko|ke|ne)|बहन|bah[ae]n|beh[ae]n/i;

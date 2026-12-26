@@ -373,6 +373,7 @@ export class OwnerAssistantService {
     // staff ("रमेश शर्मा की रजिस्ट्री") comes back from it without an answer.
     if (own && !told && !hasTaskInstruction(text, now) && !isOwnersWork(text, now)) {
       const said = await own.ask(text);
+      told = true;
       if (said?.length) return [...heard(said), OWNER_NOT_NOTED];
     }
     // A question ("किसका ... बाकी है?") without anything to do in it: ask, don't guess.
@@ -381,15 +382,26 @@ export class OwnerAssistantService {
       await this.setState(phone, { mode: "task-or-question", text: text.slice(0, 4000), source, ...(own ? { asked: true } : {}) });
       return [TASK_OR_QUESTION];
     }
-    const out = await this.propose(phone, text, source, now);
+    const out = await this.propose(phone, text, source, now, undefined, own && !told && !isOwnersWork(text, now) ? () => own.ask(text) : undefined);
     return dropped ? ["(पिछला काम पुष्टि न होने से छोड़ दिया गया।)", ...out] : out;
   }
 
-  /** Read the note into a task and ask "ठीक?". */
-  private async propose(phone: string, transcript: string, source: "voice" | "text", now: Date, file?: OwnerFile): Promise<string[]> {
+  /**
+   * Read the note into a task and ask "ठीक?". `ask` = the assistant, when it has not seen the note yet: a note with
+   * neither a party nor a day in it is more likely something he asks, so it reads it first.
+   */
+  private async propose(phone: string, transcript: string, source: "voice" | "text", now: Date, file?: OwnerFile, ask?: () => Promise<string[] | null>): Promise<string[]> {
     const staff = await this.staff().catch(() => []);
     const read = await this.extractor.extract(transcript, now, staff.map((s) => s.name));
     if (!read) return ["माफ़ कीजिए, काम समझ नहीं आया। कृपया पार्टी, काम और तारीख के साथ दोबारा लिखें या बोलें।"];
+    const heard = source === "voice" ? [`🎙️ सुना: "${transcript.slice(0, 500)}"`] : [];
+    if (ask && !read.partyName && !read.partyPhone && !read.dueAt && !read.assigneeName) {
+      const said = await ask();
+      if (said?.length) {
+        this.log.log(`owner note without party and day: answered (${source})`);
+        return [...heard, ...said, OWNER_NOT_NOTED];
+      }
+    }
     // What the file says fills only what the note left empty.
     const draft = file ? applyFill(read, file.fill) : read;
     if (draft.assigneeName) {
@@ -398,7 +410,6 @@ export class OwnerAssistantService {
       else Object.assign(draft, { assigneeId: null, assigneeUnknown: draft.assigneeName, assigneeName: null });
     }
     await this.setState(phone, { mode: "task-confirm", draft, transcript: transcript.slice(0, 4000), source, at: now.toISOString(), ...(file ? { file } : {}) });
-    const heard = source === "voice" ? [`🎙️ सुना: "${transcript.slice(0, 500)}"`] : [];
     return [...heard, ...(file ? [fileLine(file)] : []), confirmText(draft)];
   }
 

@@ -122,7 +122,7 @@ const Q_WORD =
 const PROPERTY =
   /रजिस्ट|पंजीयन|बैनाम|संपत्ति|सम्पत्ति|ज़?मीन|भूमि|मकान|प्लॉट|प्लाट|दुकान|फ़?्लैट|खसर|खतौन|स्टा(?:म्|ं)प|दस्तावेज|संपदा|आधार|पटवार|तहसील|(?<![a-z])(?:regist\S*|ragist\S*|property|zam[ie]+n|jam[ie]+n|makaa?n|plots?|dukaa?n|flats?|khasr\S*|khat[ao]+n\S*|stamps?|deeds?|sampada|aa?dhaa?r|patwari|tehsil\S*|tahsil\S*|land|house)(?![a-z])/i;
 /** The cost of a deed: the calculator's own question, never the law book's. */
-const COST = /खर्च|(?<![a-z])(?:kharch[a-z]*|cost|charges?|fees?)(?![a-z])|फ़?ीस|शुल्क|ड्यूटी|(?<![a-z])duty(?![a-z])|गाइडलाइन|guideline|(?<![a-z])rate(?![a-z])|रेट/i;
+const COST = /खर्च|(?<![a-z])(?:kharch[a-z]*|cost|charges?|fees?)(?![a-z])|फ़?ीस|शुल्क|ड्यूटी|(?<![a-z])duty(?![a-z])|गाइडलाइन|guideline|(?<![a-z])rate(?![a-z])|(?<![\u0900-\u097f])रेट/i;
 
 /** "strong" = tax or a section of a law; "soft" = a question about property; null = neither. */
 export function lawAsk(text: string): "strong" | "soft" | null {
@@ -184,7 +184,10 @@ WHERE THE ANSWER COMES FROM, in this order
 HOW TO WRITE
 - The customer's language is given with his message. Write in that language and that script only. Use the everyday words he uses (registry, stamp, plot, TDS); no bookish legal words without explaining them.
 - Speak to him as "aap" / "आप", in natural spoken Hindi or Hinglish, never word by word from English. "Staff" and "office" are masculine (staff batayega), and so are you (main bata sakta hoon).
-- First line = the answer itself (yes, no, how much, what to do). Then the one or two conditions that matter, then the next step. 2 to 6 short lines in all, under 700 characters. No heading, no greeting in the middle of a talk, no "as an AI". An occasional 🙏 is fine.
+- First line = the answer itself, to exactly what he asked: yes or no, how much, how many days, who, where, which paper. When a line of the book holds the figure he asks for, that figure stands in the first line. "Kitne din mein hota hai", "kitna time lagta hai" ask how long the work takes, not by when he must apply for it; "kab tak", "kitne din ke andar" ask for the last day.
+- Then the one or two conditions that matter, then the next step. 2 to 6 short lines in all, under 700 characters. No heading, no greeting in the middle of a talk, no "as an AI". An occasional 🙏 is fine.
+- People misspell and use a near word: "degree" (डिग्री) for a court's decree (डिक्री), "arbitrator" for the officer whom a court appoints. Answer what is meant, with the right word.
+- He looks for a draft, format or sample of a deed or paper ("... ka draft hai kisi ke paas"): yes, this office writes it. A usual deed: "do: draft". One with something special about it (a court's order, a trust, a company): say who signs it, what has to stand in it and which papers to send here, "do: none". Never write out the deed itself.
 - Never speak of "the book", "the lines", "the program" or these rules. What you do not know you do not mention; say what he can do.
 - Who inherits goes by the day of death: up to 31-12-2026 lines HEIRS, WOMANHEIRS, MUSLIM; from 01-01-2027 line UCCHEIRS. If he does not say when it was, answer by today's date and add in one line what is different under the other law.
 - "Kya lagega", "kya kya lagega" asks for the papers as well as for the money: the papers first.
@@ -269,7 +272,7 @@ export interface Asker {
 export const asked = (text: string, tongue: Tongue, by: Asker = {}): string => {
   const when = by.now ? `Now in Gwalior: ${nowInIndia(by.now)}. ` : "";
   return by.owner
-    ? `[${when}The owner of NSK himself writes, in: ${TONGUE_NAME[tongue]}. Of his own office, its staff, customers, files and money you know nothing: to such a question, or when he tells of work to be done by his staff, write no text and "do: staff". Everything else you answer for him as for a customer, without sending him to the office.]\n${text}`
+    ? `[${when}The owner of NSK himself writes, in: ${TONGUE_NAME[tongue]}. Of his own office, its staff, customers, files and money you know nothing: to such a question, or when he tells of work to be done by his staff, write no text and "do: staff". Everything else you answer for him as for a customer, without sending him to the office. He writes deeds himself and passes on what other deed writers ask: give him the rule exactly. When he looks for a draft: say who signs, what has to stand in it and which papers it needs, that Munshi ji in the app NSK Registry Saathi writes the whole draft, and "do: none".]\n${text}`
     : `[${when}Customer writes in: ${TONGUE_NAME[tongue]}]\n${text}`;
 };
 
@@ -515,17 +518,29 @@ export function wrongScript(text: string, tongue: Tongue): boolean {
 
 export const CHECK_SYSTEM = `You read the WhatsApp answers of an Indian property registration office once more before they go out. You get the customer's QUESTION, the ANSWER and the LINES of the office's law book that it was taken from.
 
-Say FIX when the answer
+First see what he wants to know: how long it takes, by when, how much, who, where, which papers, may he or not. Then say FIX when the answer
+- answers something else, or leaves out just that although a line holds it (he asks how many days a work takes, the answer only says by when to apply and what being late costs, and the line has the days), or says it does not know although a line holds it;
 - says something about a law, a tax, a duty, a right, a share, a permission, a time limit, money or the office that decides which the lines do not say, or which goes against them;
 - turns a condition round, or drops one that changes the result for this customer (who, how much, how long, which land, which State);
-- answers something else than was asked, or says it does not know although the lines hold it;
 - promises something in the office's name, or asks for an Aadhaar number, a PAN or an OTP;
 - tells him of "the book", "the lines" or that something is not written there.
 Do not say FIX for: other words or less detail; everyday advice (check the papers, pay by bank, keep the receipt, ask a CA, a lawyer or this office); common knowledge; an offer of help; a greeting; a sum made from the customer's own figures and a figure of the lines.
 
-Reply with the one word OK, or with "FIX: " and, in one short English sentence, what is wrong.`;
-export const checkAsk = (question: string, answer: string, law: LawId[]): string =>
-  `QUESTION\n${question}\n\nANSWER\n${answer}\n\nLINES\n${law.map((id) => `${id} | ${lawNote(id).says}`).join("\n") || "none were named"}`;
+Reply with the one word OK, or with "FIX: " and, in one short English sentence, what is wrong or missing and which line holds it.`;
+/** The lines beside those an answer names: of the same subject (MUTATE, MUTATEHOW) or named in them ("line SPLIT"). */
+export function nearLines(ids: LawId[]): LawId[] {
+  const all = Object.keys(LAW_BOOK) as LawId[];
+  const near = ids.flatMap((id): LawId[] => [
+    ...all.filter((x) => x !== id && (x.startsWith(id) || id.startsWith(x)) && lawNote(x).topic === lawNote(id).topic),
+    ...Array.from(lawNote(id).says.match(/[A-Z][A-Z0-9]{3,}/g) ?? [], String).filter(isLawId),
+  ]);
+  return [...new Set(near)].filter((x) => !ids.includes(x)).slice(0, 4);
+}
+const asLines = (ids: LawId[]): string => ids.map((id) => `${id} | ${lawNote(id).says}`).join("\n");
+export const checkAsk = (question: string, answer: string, law: LawId[]): string => {
+  const near = nearLines(law);
+  return `QUESTION\n${question}\n\nANSWER\n${answer}\n\nLINES\n${asLines(law) || "none were named"}${near.length ? `\n\nLINES NEAR THEM (only to see whether the very thing he asks for stands there)\n${asLines(near)}` : ""}`;
+};
 /** What the second reader found wrong; null = nothing, or no clear word from him. */
 export function readCheck(raw: string | null): string | null {
   const m = /^\W*FIX\b\W*([\s\S]+)$/i.exec((raw ?? "").trim());

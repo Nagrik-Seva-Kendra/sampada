@@ -39,7 +39,7 @@ const WITNESS = /गवाह|gawah|gavah|gwah|gawaah|witness/i;
 const WOMAN = /महिला|mahila|पत्नी|patni|wife|बेटी|beti|पुत्री|मां के नाम|माँ के नाम|maa ke naam|mother|women|woman|lady|ladies|female|औरत|aurat|स्त्री/i;
 const CHEAPER = /छूट|chhoot|chhut|chut|choot|सस्त|sast|कम\s*(लग|पड|होत)|kam\s*(lag|pad|hot)|less|discount|concession|फ़ायदा|फायदा|fayda|faida|benefit|cheap|फीस|fees?\b|शुल्क|shulk|खर्च|kharch|stamp|स्टाम्प|स्टांप|duty|ड्यूटी|registration|पंजीयन/i;
 const RATE_WORD = /स्टाम्प|स्टांप|stamp|ड्यूटी|duty|पंजीयन शुल्क|panjiyan|registration (fee|charge)|रजिस्ट्रेशन फीस/i;
-const RATE_ASK = /कितन|kitn|प्रतिशत|percent|%|rate|रेट|how much|kya hai|क्या है|kitni|lagti|लगती|लगता|lagta/i;
+const RATE_ASK = /कितन|kitn|प्रतिशत|percent|%|(?<![a-z])rate|(?<![\u0900-\u097f])रेट|how much|kya hai|क्या है|kitni|lagti|लगती|लगता|lagta/i;
 const HOW_LONG = /कितने दिन|kitne din|कितना समय|kitna samay|कितना टाइम|kitna time|time lag|टाइम लग|samay lag|समय लग|how long|how many days|कितनी देर|kitni der|जल्दी हो|jaldi ho/i;
 const IN_PERSON = /ऑफिस आना|ऑफ़िस आना|office aana|office ana|आना पड़ेगा|आना पडेगा|aana padega|ana padega|aana hoga|आना होगा|घर से|ghar se|घर बैठे|ghar baithe|in person|खुद आना|khud aana|khud ana|जाना पड़ेगा|jana padega|हाज़िर|हाजिर|उपस्थित|without (coming|visit)|बिना आए|bina aaye/i;
 const GEO = /जियो|जिओ|geo\s*-?\s*tag|geotag|जियोटैग/i;
@@ -121,7 +121,7 @@ const LEGAL: { topic: string; test: (s: string) => boolean; text: string; alert?
     topic: "agri-land",
     // "खेती की ज़मीन की गाइडलाइन": the guideline questions, not this.
     test: (s) =>
-      !/guide\s*line|गाइड\s*लाइन|\brate\b|रेट|कीमत|keemat|kimat|value|मूल्य|खर्च|kharch/i.test(s) &&
+      !/guide\s*line|गाइड\s*लाइन|\brate\b|(?<![\u0900-\u097f])रेट|कीमत|keemat|kimat|value|मूल्य|खर्च|kharch/i.test(s) &&
       (/डायवर्सन|डायवर्जन|व्यपवर्तन|diversion|diversan|divarsan/i.test(s) ||
         /खेती|kheti|कृषि|krishi|agricultur|farm|खेत|\bkhet\b/i.test(s) && /ज़मीन|जमीन|zameen|jameen|zamin|jamin|land|भूमि|bhumi|खरीद|kharid|buy/i.test(s)),
     text: "खेती की ज़मीन कोई भी ख़रीद सकता है। उपयोग के अनुसार (मकान, दुकान आदि) उसका डायवर्सन भी करवाया जा सकता है।",

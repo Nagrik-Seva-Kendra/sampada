@@ -183,7 +183,7 @@ export function parseMoney(text: string): number | null {
 
 /** The customer also asks for the guideline (colony / ward / area / rate). */
 export const asksGuideline = (text: string): boolean =>
-  /guide\s*line|गाइड\s*लाइन|\brate\b|रेट|sq\.?\s*ft|sqft|वर्ग\s*फ़?ुट|ward|वार्ड|colony|कॉलोनी|कालोनी/i.test(normDigits(text));
+  /guide\s*line|गाइड\s*लाइन|\brate\b|(?<![\u0900-\u097f])रेट|sq\.?\s*ft|sqft|वर्ग\s*फ़?ुट|ward|वार्ड|colony|कॉलोनी|कालोनी/i.test(normDigits(text));
 
 export const COST_AMOUNT_UNCLEAR =
   "राशि समझ नहीं आई, कृपया जैसे 33,47,000 या 33 लाख 47 हज़ार लिखें।\n" +

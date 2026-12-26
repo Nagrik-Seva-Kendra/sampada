@@ -22,7 +22,7 @@ const UNITS: { id: string; hi: string; sqft: number; words: string }[] = [
 const LOCAL_UNIT = new RegExp(`${START}(?:बीघ[ाे]|बिस्व[ाे]|big?ha|beegha|bisw[ae])${END}`);
 const ASKS_HOW_MANY = new RegExp(`कितन[ाेी]|kitn[aei]|बराबर|barabar|=|बदल|badal|badl|convert|how\\s*many`);
 /** A price, a rate or a deed is asked: not a change of units. */
-const MONEY_ASKED = /रेट|(?<![a-z])rates?(?![a-z])|भाव|bhav|कीमत|k[ie]{1,2}mat|price|खर्च|kharch|cost|रजिस्ट्री|registry|ragistry|स्टा(?:म्|ं)प|stamp|शुल्क|फ\u093c?ीस|fees?|रुपय|रुपए|rupa|rupee|₹|लाख|lakh|lac|पैस|paisa|paise|दान|पट्टा|का\s*(?:है|होगा|मिल)|(?<![a-z])ka\s*(?:hai|hoga|mil)/;
+const MONEY_ASKED = /(?<![\u0900-\u097f])(?:रेट|भाव(?!न))|(?<![a-z])rates?(?![a-z])|bhav|कीमत|k[ie]{1,2}mat|price|खर्च|kharch|cost|रजिस्ट्री|registry|ragistry|स्टा(?:म्|ं)प|stamp|शुल्क|फ\u093c?ीस|fees?|रुपय|रुपए|rupa|rupee|₹|लाख|lakh|lac|पैस|paisa|paise|दान|पट्टा|का\s*(?:है|होगा|मिल)|(?<![a-z])ka\s*(?:hai|hoga|mil)/;
 const num = (v: number) => {
   const places = v >= 1000 ? 0 : v >= 10 ? 2 : v >= 1 ? 3 : 4;
   const [whole, part] = (+v.toFixed(places)).toString().split(".");
