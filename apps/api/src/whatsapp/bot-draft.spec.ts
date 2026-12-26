@@ -242,6 +242,9 @@ describe("pieces", () => {
     expect(a.deed.startsWith("संशोधन विलेख")).toBe(true);
     expect(a.fill).toEqual(["निष्पादन की तारीख", "दोनों गवाहों के नाम"]);
     expect(parseDraftAnswer("no deed")).toBeNull();
+    // the mark of a list goes, a number of the line itself stays
+    const b = parseDraftAnswer(ANSWER.replace(/<FILL>[\s\S]*?<\/FILL>/, "<FILL>\n- 11 माह का किराया\n1. पिता का नाम\n2) 2 गवाहों के नाम\n• 12.5% ब्याज\n</FILL>"))!;
+    expect(b.fill).toEqual(["11 माह का किराया", "पिता का नाम", "2 गवाहों के नाम", "12.5% ब्याज"]);
     const f = factsForModel({ buyerName: "दिनेश", buyerAadhaar: "1234 5678 9012", docs: { registry: "k" }, idFiles: ["x"] });
     expect(f).toContain("XXXX XXXX 9012");
     expect(f).not.toContain("1234 5678");

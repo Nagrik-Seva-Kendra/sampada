@@ -116,7 +116,7 @@ export function parseDraftAnswer(text: string): DraftAnswer | null {
   const lines = (s: string) =>
     s
       .split("\n")
-      .map((l) => l.replace(/^[-•*\d.)\s]+/, "").trim())
+      .map((l) => l.replace(/^\s*(?:[-–•*]+\s*|\d{1,2}[.)]\s+)+/, "").trim()) // the mark of the list, never a number of the line itself ("11 माह")
       .filter((l) => l.length > 1);
   const notes = lines(block("NOTES")).slice(0, 6);
   if (!written && !(notes.length && text.includes("<DEED>"))) return null;
