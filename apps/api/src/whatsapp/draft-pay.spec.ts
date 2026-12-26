@@ -75,6 +75,7 @@ describe("the owner's words", () => {
     ["UPI naam Ramesh Kumar", { kind: "payee", payee: "Ramesh Kumar" }],
     ["UPI नाम: रमेश कुमार है", { kind: "payee", payee: "रमेश कुमार" }],
     ["upi me naam RAMESH KUMAR dikhega", { kind: "payee", payee: "RAMESH KUMAR" }],
+    ["UPI naam Ramesh Kumar S/o Shri Mohan Lal", { kind: "payee", payee: "Ramesh Kumar S/o Shri Mohan Lal" }],
     ["ड्राफ्ट फीस 99", { kind: "price", price: 99 }],
     ["ड्राफ़्ट की फ़ीस ₹१४९ कर दो", { kind: "price", price: 149 }],
     ["draft fees 99 rs", { kind: "price", price: 99 }],
@@ -215,6 +216,7 @@ describe("the QR and the page", () => {
     expect(html).toContain("यही नाम दिखे तभी भेजें");
     expect(upiUrl(p, "AB12CD")).toContain("pn=Ramesh%20Kumar");
     expect(readDraftPay({ upi: UPI, payee: "<b>x" }).payee).toBeNull();
+    expect(payPage({ ...PAY, payee: "Ramesh Kumar S/o Mohan" }, "AB12CD", { status: "ASKED", price: 99 })).toContain("pn=Ramesh%20Kumar%20S%2Fo%20Mohan");
     expect(readDraftPay({ upi: UPI, payee: "रमेश कुमार" }).payee).toBe("रमेश कुमार");
   });
   it("paid or unknown: nothing to pay is shown", () => {

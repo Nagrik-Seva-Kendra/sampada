@@ -48,7 +48,7 @@ const UPI_ID = /^[a-z0-9][a-z0-9._-]{1,99}@[a-z][a-z0-9]{1,30}$/i;
 /** "name@bank": an e-mail address has a dot after the @ and is none. */
 export const isUpiId = (s: string): boolean => UPI_ID.test(s);
 
-const PAYEE = /^[\p{L}\p{M}][\p{L}\p{M}\d .&'-]{1,58}$/u;
+const PAYEE = /^[\p{L}\p{M}][\p{L}\p{M}\d .,&'()/-]{1,78}$/u; // "RAMESH KUMAR S/O MOHAN LAL" is how some banks keep it
 /** Settings as stored; anything odd falls back to "nothing is asked". */
 export function readDraftPay(raw: unknown): DraftPay {
   const r = (raw ?? {}) as Record<string, unknown>;
@@ -90,7 +90,7 @@ export function parsePayCommand(text: string): PayCommand | null {
   if (isUpiId(t)) return { kind: "upi", upi: t };
   const upi = /^(?:मेरी\s*|मेरा\s*|meri\s*|mera\s*|my\s*)?(?:upi|यूपीआई|यू\.?पी\.?आई\.?)\s*(?:id|आईडी|आई\.?डी\.?)?\s*(?:है|hai|is)?\s*[:：=\-]?\s*(\S+@\S+?)(?:\s*(?:है|hai|h))?\.?$/i.exec(t);
   if (upi) return isUpiId(upi[1]!) ? { kind: "upi", upi: upi[1]! } : { kind: "badUpi" };
-  const payee = /^(?:upi|यूपीआई|यू\.?पी\.?आई\.?)\s*(?:में\s*|मे\s*|का\s*|mein\s*|me\s*|ka\s*)?(?:नाम|naam|name)\s*(?:है\s*|hai\s*)?[:：=\-]?\s*(.{2,60}?)(?:\s*(?:है|hai|दिखेगा|dikhega|आएगा|aayega|aata\s*hai))?\.?$/i.exec(t);
+  const payee = /^(?:upi|यूपीआई|यू\.?पी\.?आई\.?)\s*(?:में\s*|मे\s*|का\s*|mein\s*|me\s*|ka\s*)?(?:नाम|naam|name)\s*(?:है\s*|hai\s*)?[:：=\-]?\s*(.{2,80}?)(?:\s*(?:है|hai|दिखेगा|dikhega|आएगा|aayega|aata\s*hai))?\.?$/i.exec(t);
   if (payee && PAYEE.test(payee[1]!) && !ASKS.test(payee[1]!)) return { kind: "payee", payee: payee[1]!.trim() };
   const fee = new RegExp(`^${D}\\s*(?:की\\s*|का\\s*|ki\\s*|ka\\s*)?${FEE}\\s*(.*)$`, "i").exec(t);
   if (fee) {
