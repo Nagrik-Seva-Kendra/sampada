@@ -372,7 +372,7 @@ describe("ColonyService", () => {
           { hasActive: async () => false, handleText: async () => null } as any,
           outbox,
           { handleReply: async () => null, flushPending: async () => undefined } as any,
-          { allowInbound: async () => true, withoutRepeats: async (_p: string, r: string[]) => r } as any,
+          { allowInbound: async () => true, withoutRepeats: async (_p: string, r: string[]) => r, openMode: async () => null } as any,
           owner,
           { ownerText: async () => null, ownerButton: async () => null, handle: async () => null } as any,
           colony,

@@ -271,12 +271,13 @@ describe("at the front door", () => {
     expect(w.outbox.alertOwners).toHaveBeenCalledWith(expect.stringContaining("NRI"));
   });
 
-  it("other customers: nothing changes until it is switched on for all", async () => {
+  it("everybody gets it; with WA_ANSWER_ALL=test only the owner and the test numbers", async () => {
+    vi.stubEnv("WA_ANSWER_ALL", "test");
     const w = world(["x"]);
     const r = await w.say("नामांतरण कितने दिन में होता है?", "919000009999");
     expect(r.route).toBe("mutation");
     expect(w.asks).toHaveLength(0);
-    vi.stubEnv("WA_ANSWER_ALL", "on");
+    vi.stubEnv("WA_ANSWER_ALL", "");
     const on = world(["30 दिन में, कोई आपत्ति न हो तो।\n===\nlaw: MUTATE\ndo: none"]);
     expect((await on.say("नामांतरण कितने दिन में होता है?", "919000009999")).route).toBe("law");
   });

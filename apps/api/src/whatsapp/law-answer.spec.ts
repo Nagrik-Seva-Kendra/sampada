@@ -8,13 +8,17 @@ const IDS = Object.keys(LAW_BOOK) as LawId[];
 
 describe("who gets it", () => {
   const key = { ANTHROPIC_API_KEY: "k" };
-  it("unset = only the owner and the test numbers", () => {
-    expect(answerAllFor("919000001111", key)).toBe(false);
-    expect(answerAllFor("919000001111", { ...key, WA_AI_TEST_NUMBERS: "90000 01111" })).toBe(true);
-    expect(answerAllFor("919000002222", { ...key, WA_OWNER_NUMBERS: "+91 90000 02222" })).toBe(true);
-    expect(answerAllFor("919000002222", { ...key, WA_ALERT_NUMBERS: "9000002222" })).toBe(true);
+  it("test (or a word it does not know) = only the owner and the test numbers", () => {
+    const test = { ...key, WA_ANSWER_ALL: "test" };
+    expect(answerAllFor("919000001111", test)).toBe(false);
+    expect(answerAllFor("919000001111", { ...key, WA_ANSWER_ALL: "onn" })).toBe(false);
+    expect(answerAllFor("919000001111", { ...test, WA_AI_TEST_NUMBERS: "90000 01111" })).toBe(true);
+    expect(answerAllFor("919000002222", { ...test, WA_OWNER_NUMBERS: "+91 90000 02222" })).toBe(true);
+    expect(answerAllFor("919000002222", { ...test, WA_ALERT_NUMBERS: "9000002222" })).toBe(true);
   });
-  it("on = everybody, off = nobody, no key = nobody", () => {
+  it("unset or on = everybody, off = nobody, no key = nobody", () => {
+    expect(answerAllFor("919000001111", key)).toBe(true);
+    expect(answerAllFor("919000001111", {})).toBe(false);
     expect(answerAllFor("919000001111", { ...key, WA_ANSWER_ALL: "on" })).toBe(true);
     expect(answerAllFor("919000001111", { ...key, WA_ANSWER_ALL: "off", WA_AI_TEST_NUMBERS: "9000001111" })).toBe(false);
     expect(answerAllFor("919000001111", { WA_ANSWER_ALL: "on" })).toBe(false);

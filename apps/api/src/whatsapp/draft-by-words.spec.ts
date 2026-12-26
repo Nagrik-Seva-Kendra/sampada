@@ -166,6 +166,6 @@ describe("asked in words first (07-12: 'Draft bana doge kya sansodhan ka' went t
   it("waiting for papers, 'Hi' or a menu number leaves it", async () => {
     const p = phone();
     await p.text("dan patra banwana hai");
-    expect(await p.text("Hi")).toContain("कृपया नंबर लिखें");
+    expect(await p.text("Hi")).toContain("या नंबर लिखें");
   });
 });

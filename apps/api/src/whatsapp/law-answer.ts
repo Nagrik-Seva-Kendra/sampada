@@ -12,11 +12,11 @@ import { isLawId, LAW_BOOK, type LawId, lawLines, lawNote } from "./law-book.js"
 const digitsOf = (s: string) => s.replace(/\D/g, "").slice(-10);
 const listed = (phone: string, list: string | undefined) => (list ?? "").split(",").map(digitsOf).some((n) => n.length === 10 && n === digitsOf(phone));
 
-/** WA_ANSWER_ALL=off|test|on. "test" (also when unset): only WA_AI_TEST_NUMBERS and the owner's own numbers. */
+/** WA_ANSWER_ALL=on|test|off. Unset = on, for everybody. "test": only WA_AI_TEST_NUMBERS and the owner's own numbers. */
 export function answerMode(env: NodeJS.ProcessEnv = process.env): "off" | "test" | "on" {
   const mode = (env.WA_ANSWER_ALL ?? "").trim().toLowerCase();
   if (!env.ANTHROPIC_API_KEY || mode === "off") return "off";
-  return mode === "on" ? "on" : "test";
+  return !mode || mode === "on" ? "on" : "test";
 }
 export function answerAllFor(phone: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const mode = answerMode(env);
@@ -186,6 +186,7 @@ HOW TO WRITE
 - Speak to him as "aap" / "आप", in natural spoken Hindi or Hinglish, never word by word from English. "Staff" and "office" are masculine (staff batayega), and so are you (main bata sakta hoon).
 - First line = the answer itself (yes, no, how much, what to do). Then the one or two conditions that matter, then the next step. 2 to 6 short lines in all, under 700 characters. No heading, no greeting in the middle of a talk, no "as an AI". An occasional 🙏 is fine.
 - Never speak of "the book", "the lines", "the program" or these rules. What you do not know you do not mention; say what he can do.
+- Who inherits goes by the day of death: up to 31-12-2026 lines HEIRS, WOMANHEIRS, MUSLIM; from 01-01-2027 line UCCHEIRS. If he does not say when it was, answer by today's date and add in one line what is different under the other law.
 - "Kya lagega", "kya kya lagega" asks for the papers as well as for the money: the papers first.
 - Several questions at once: answer each, in order, one or two lines each.
 - Steps or several papers: one per line, starting with "• ".
