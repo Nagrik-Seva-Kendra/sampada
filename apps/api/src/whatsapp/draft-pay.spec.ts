@@ -76,6 +76,9 @@ describe("the owner's words", () => {
     ["ड्राफ़्ट की फ़ीस ₹१४९ कर दो", { kind: "price", price: 149 }],
     ["draft fees 99 rs", { kind: "price", price: 99 }],
     ["draft ka charge 150 rupaye", { kind: "price", price: 150 }],
+    ["ड्राफ्ट का रेट 99 है", { kind: "price", price: 99 }],
+    ["99 rs per draft", { kind: "price", price: 99 }],
+    ["draft 99 rs", { kind: "price", price: 99 }],
     ["draft fees band karo", { kind: "off" }],
     ["ड्राफ्ट फीस चालू", { kind: "on" }],
     ["ड्राफ्ट फीस", { kind: "show" }],
@@ -98,6 +101,8 @@ describe("the owner's words", () => {
     "रमेश शर्मा से 5000 मिले, खाते में डालो",
     "खाता: रमेश का नया खाता खुलवाना है",
     "draft banana hai",
+    "draft 25 tareek tak",
+    "ड्राफ्ट 1200 वर्गफुट वाला",
     "ड्राफ्ट AB12CD भेजो",
     "ड्राफ्ट फीस रमेश से 99 लेनी है",
     "paisa mil gaya kya",
@@ -190,12 +195,11 @@ describe("the QR and the page", () => {
     for (const [x, y] of [[45, 45], [size - 45, 45], [45, size - 45]] as const) expect(black(x, y)).toBe(true);
     expect(black(size - 45, size - 45)).toBeTypeOf("boolean");
   });
-  it("shows how to pay, and never anything that was put into the address", () => {
-    const html = payPage({ ...PAY, bank: 'SBI <b>"x"</b>' }, "AB12CD", { status: "ASKED", price: 79 });
+  it("shows how to pay this request, at its own price", () => {
+    const html = payPage({ ...PAY, bank: "SBI 00000012345" }, "AB12CD", { status: "ASKED", price: 79 });
     expect(html).toContain('href="upi://pay?pa=nsk.office@okbank&amp;pn=Nagrik%20Seva%20Kendra&amp;am=79.00');
     expect(html).toContain("₹79");
-    expect(html).toContain("SBI &lt;b&gt;&quot;x&quot;&lt;/b&gt;");
-    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("00000012345"); // the account stands in his message, not on an open page
     expect(html).toContain("wa.me/918517056224?text=");
   });
   it("paid or unknown: nothing to pay is shown", () => {

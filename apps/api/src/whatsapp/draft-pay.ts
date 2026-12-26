@@ -72,7 +72,7 @@ export type PayCommand =
 const D = "(?:ड्राफ्ट|ड्राफ़्ट|draft|drafat|drft)";
 const FEE = "(?:फीस|फ़ीस|शुल्क|चार्ज|रेट|का\\s*पैसा|fees?|charges?|shulk|rate|price|ka\\s*paisa)";
 const REF = "#?([A-Za-z0-9]{6})";
-const DO = "(?:\\s*(?:कर\\s*दो|कर\\s*दें|करो|करें|kar\\s*do|karo|kr\\s*do|kro|रखो|rakho))?";
+const DO = "(?:\\s*(?:है|hai|कर\\s*दो|कर\\s*दें|करो|करें|kar\\s*do|karo|kr\\s*do|kro|रखो|rakho))?";
 const MONEY = "(?:(?:₹\\s*|rs\\.?\\s*)?\\d{2,4}\\s*(?:/-|रुपय[ेा]|रुपए|rs\\.?|rupay[ea]?|rupees?)?|पैसा|पैसे|पेमेंट|भुगतान|paisa|paise|pese|pesa|payment)";
 const HAS = "(?:\\s*(?:है|हैं|hai|he|h))?";
 
@@ -94,6 +94,8 @@ export function parsePayCommand(text: string): PayCommand | null {
     const n = new RegExp(`^[:=\\-]?\\s*(?:₹|rs\\.?|रु\\.?)?\\s*(\\d{1,4})\\s*(?:/-|rs\\.?|रुपय[ेा]|रुपए|rupay[ea]?|rupees?)?${DO}$`, "i").exec(rest);
     return n && Number(n[1]) > 0 ? { kind: "price", price: Number(n[1]) } : null;
   }
+  const per = new RegExp(`^(?:(?:₹\\s*|rs\\.?\\s*)?(\\d{2,4})\\s*(?:/-|rs\\.?|रुपय[ेा]|रुपए|rupay[ea]?|rupees?)?\\s*(?:per|प्रति|हर|har)\\s*${D}|(?:(?:per|प्रति|हर|har)\\s*)?${D}\\s*(?:का\\s*|ka\\s*)?(?:₹\\s*(\\d{2,4})|(\\d{2,4})\\s*(?:/-|rs\\.?|रुपय[ेा]|रुपए|rupay[ea]?|rupees?)))${DO}$`, "i").exec(t);
+  if (per) return { kind: "price", price: Number(per[1] ?? per[2] ?? per[3]) };
   const ACCOUNT = "(?:बैंक\\s*|bank\\s*)?(?:खाता|खाते\\s*की\\s*जानकारी|khata|account(?:\\s*(?:details?|number|no\\.?))?|a/c)";
   if (new RegExp(`^${ACCOUNT}\\s*(?:हटाओ|हटा\\s*दो|hatao|hata\\s*do)$`, "i").test(t)) return { kind: "bank", bank: null };
   const bank = new RegExp(`^${ACCOUNT}\\s*[:：\\-]\\s*(.{8,300})$`, "i").exec(t);
@@ -319,8 +321,8 @@ const COPY = 'document.querySelectorAll("[data-c]").forEach(function(b){b.hidden
 export const PAGE_POLICY = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${createHash("sha256").update(COPY).digest("base64")}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 /**
- * The page behind the link: how to pay for this request, and nothing of the customer. `state` is the request's
- * (null = no such request, or nothing asked). Without a script everything but the copy button works.
+ * The page behind the link: how to pay for this request by UPI. Nothing of the customer is on it, and not the bank
+ * account either (that is in his WhatsApp message). `state` is the request's (null = no such request, or nothing asked). Without a script everything but the copy button works.
  */
 export function payPage(p: DraftPay, ref: string, state: PayState | null, bot = "918517056224"): string {
   const wa = (label: string, says?: string) => `<a class="wa" href="https://wa.me/${bot}${says ? `?text=${encodeURIComponent(says)}` : ""}">${label}</a>`;
@@ -333,7 +335,6 @@ export function payPage(p: DraftPay, ref: string, state: PayState | null, bot = 
 <a class="go" href="${esc(url)}">UPI ऐप से ₹${pay.price} भेजें</a>
 <div class="qr">${qrSvg(url)}</div><p class="soft">दूसरे फ़ोन से देना हो तो यह QR स्कैन करें</p>
 <dl><dt>UPI ID</dt><dd>${esc(p.upi)}</dd></dl><button data-c="${esc(p.upi)}" hidden>UPI ID कॉपी करें</button>
-${p.bank ? `<dl><dt>बैंक खाता</dt><dd>${esc(p.bank)}</dd></dl>` : ""}
 <p class="soft">भेजने से पहले UPI ऐप में नाम देख लें। फिर स्क्रीनशॉट WhatsApp पर भेज दें, ड्राफ्ट वहीं आएगा।</p>
 ${wa("WhatsApp पर बताएँ", `अनुरोध ${ref}: ₹${pay.price} भेज दिए हैं`)}`;
   }

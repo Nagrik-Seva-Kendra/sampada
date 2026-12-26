@@ -8,7 +8,7 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { r2Configured, r2Put } from "../guideline/r2.js";
 import { DraftIntakeService, type IncomingFile } from "./draft-intake.service.js";
 import { Debouncer, type DebouncedBatch } from "./debouncer.js";
-import { asksDraftPrice, feeLine } from "./draft-pay.js";
+import { asksDraftPrice, feeLine, readsPaid } from "./draft-pay.js";
 import { DraftPayService } from "./draft-pay.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
@@ -276,7 +276,8 @@ export class WhatsappService {
         const busy = await this.intake.hasActive(from);
         const viaCost = busy ? null : await this.front.handleDocument(from, file);
         // Asked for his draft's fee and nothing else open: the picture is most likely the payment's screenshot.
-        const viaPay = busy || viaCost ? null : ((await this.pay?.customerFile(from, file, String(media.caption ?? ""))) ?? null);
+        const says = String(media.caption ?? "");
+        const viaPay = viaCost || (busy && !readsPaid(says, new Date())) ? null : ((await this.pay?.customerFile(from, file, says)) ?? null);
         let replies = viaCost ? viaCost.replies : (viaPay ?? (await this.intake.handleDocument(ctx, file)));
         if (!viaCost && !viaPay) await this.linkTask(from);
         if (this.pay) replies = await this.pay.priced(replies);
