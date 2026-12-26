@@ -8,6 +8,8 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { r2Configured, r2Put } from "../guideline/r2.js";
 import { DraftIntakeService, type IncomingFile } from "./draft-intake.service.js";
 import { Debouncer, type DebouncedBatch } from "./debouncer.js";
+import { asksDraftPrice, feeLine } from "./draft-pay.js";
+import { DraftPayService } from "./draft-pay.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
@@ -56,6 +58,7 @@ export class WhatsappService {
     @Optional() private readonly colony?: ColonyService,
     @Optional() private readonly speech?: SpeechService,
     @Optional() private readonly tongues?: TongueService,
+    @Optional() private readonly pay?: DraftPayService,
   ) {
     // An answer that has to be looked up takes some seconds: he is told at once.
     this.front.looking = async (phone) => this.send(phone, [LOOKING], this.tongueFor(phone));
@@ -270,12 +273,16 @@ export class WhatsappService {
         await this.debouncer.flushNow(from); // texts sent just before the file come first
         const media = msg[msg.type]; // { id, mime_type, filename?, caption? }
         const file = await this.downloadMedia(media.id, media.filename);
-        const viaCost = (await this.intake.hasActive(from)) ? null : await this.front.handleDocument(from, file);
-        const replies = viaCost ? viaCost.replies : await this.intake.handleDocument(ctx, file);
-        if (!viaCost) await this.linkTask(from);
+        const busy = await this.intake.hasActive(from);
+        const viaCost = busy ? null : await this.front.handleDocument(from, file);
+        // Asked for his draft's fee and nothing else open: the picture is most likely the payment's screenshot.
+        const viaPay = busy || viaCost ? null : ((await this.pay?.customerFile(from, file, String(media.caption ?? ""))) ?? null);
+        let replies = viaCost ? viaCost.replies : (viaPay ?? (await this.intake.handleDocument(ctx, file)));
+        if (!viaCost && !viaPay) await this.linkTask(from);
+        if (this.pay) replies = await this.pay.priced(replies);
         await this.send(from, replies, this.tongueFor(from));
         await this.afterReply(from);
-        this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=${viaCost ? "cost" : "flow"} replies=${replies.length}`);
+        this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=${viaCost ? "cost" : viaPay ? "draft-pay" : "flow"} replies=${replies.length}`);
         return;
       }
       case "audio": {
@@ -416,6 +423,7 @@ export class WhatsappService {
     let route: string;
     let replies: string[];
     let silent = "no-reply"; // why nothing was sent, for the log
+    let money: { route: string; replies: string[] } | null = null;
     if (await this.front.isBlocked(from)) {
       // Blocked while these texts were waiting (spam burst): stay silent.
       route = "blocked";
@@ -423,6 +431,9 @@ export class WhatsappService {
     } else if (await this.front.checkAbuse(from, text)) {
       route = "abuse";
       replies = [];
+    } else if ((money = await this.draftMoney(from, text))) {
+      route = money.route;
+      replies = money.replies;
     } else {
       // A question in the middle of a draft request or its checking is a question, not the answer that was asked.
       const aside = every && /[?？]|क्या|कितन|कैसे|(?<![a-z])(?:kya|kitn[a-z]*|kaise|kese|what|how|can|is|do)(?![a-z])/i.test(text) ? lawAsk(text) : null;
@@ -453,9 +464,23 @@ export class WhatsappService {
         }
       }
     }
+    if (this.pay) replies = await this.pay.priced(replies);
     await this.send(from, replies, this.tongueFor(from));
     if (route !== "abuse" && route !== "blocked") await this.afterReply(from);
     this.log.log(`text batch from ${maskPhone(from)} messages=${batch.texts.length} route=${route} replies=${replies.length}${replies.length ? "" : ` silent=${silent}`}`);
+  }
+
+  /**
+   * The fee of a draft: "पैसे भेज दिए" or "QR फिर भेजो" from somebody who is asked for it, and what a draft costs from
+   * anybody. null = not about that, or no fee is set.
+   */
+  private async draftMoney(from: string, text: string): Promise<{ route: string; replies: string[] } | null> {
+    if (!this.pay) return null;
+    const busy = await this.intake.hasActive(from);
+    const said = await this.pay.customerText(from, text, busy);
+    if (said) return { route: "draft-pay", replies: said };
+    const price = asksDraftPrice(text) ? await this.pay.priceNow() : null;
+    return price && { route: "draft-price", replies: busy ? [feeLine(price), GO_ON] : [`${feeLine(price)}\nड्राफ्ट बनवाना हो तो "1" लिखें।`] };
   }
 
   /** Papers from a party the owner asked for (task outreach): link the request to that task. */
@@ -522,6 +547,7 @@ export class WhatsappService {
   /** The window is open now: a draft PDF that could not go out earlier is sent after this reply. */
   private async afterReply(from: string): Promise<void> {
     await this.drafts.flushPending(from).catch((e) => this.log.warn(`pending draft not sent: ${e?.code ?? e?.name ?? "error"}`));
+    await this.pay?.flush(from).catch((e) => this.log.warn(`draft fee not asked: ${e?.code ?? e?.name ?? "error"}`));
   }
 
   /**

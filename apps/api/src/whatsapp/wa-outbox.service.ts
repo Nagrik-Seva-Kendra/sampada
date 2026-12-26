@@ -8,6 +8,8 @@ import { cleanMetaText, graphBase, maskPhone, metaErrorOf, recordOutbound } from
 
 /** WhatsApp's customer-service window: free-form text only within 24h of the customer's last message. */
 export const WINDOW_MS = 24 * 3600 * 1000;
+/** WhatsApp's limit for the words under a picture. */
+const CAPTION_MAX = 1024;
 
 export interface TemplateCall {
   name: string;
@@ -30,8 +32,16 @@ export interface OutboundMessage {
    * document stays PENDING until the customer writes (flushPendingDocuments).
    */
   document?: DocumentRef | null;
+  /** Goes above the text inside the window (the text is its caption); if WhatsApp does not take it, `textAlone` goes. */
+  picture?: PictureFile | null;
+  textAlone?: string;
 }
 
+export interface PictureFile {
+  buf: Buffer;
+  mime: string;
+  fileName: string;
+}
 export interface DocumentRef {
   key: string;
   fileName: string;
@@ -94,7 +104,7 @@ export class WaOutboxService {
   }
 
   async send(m: OutboundMessage): Promise<WaNotification> {
-    const d = await this.deliver(m.to, m.text, m.template ?? null, m.document ?? null);
+    const d = await this.deliver(m.to, m.text, m.template ?? null, m.document ?? null, m.picture ? { file: m.picture, alone: m.textAlone ?? m.text } : null);
     const row = await this.prisma.waNotification.create({
       data: {
         organizationId: m.organizationId,
@@ -151,14 +161,16 @@ export class WaOutboxService {
     return sent;
   }
 
-  private async deliver(to: string, text: string, template: TemplateCall | null, document: DocumentRef | null = null): Promise<Delivery> {
+  private async deliver(to: string, text: string, template: TemplateCall | null, document: DocumentRef | null = null, picture: { file: PictureFile; alone: string } | null = null): Promise<Delivery> {
     if (!process.env.WA_ACCESS_TOKEN || !process.env.WA_PHONE_NUMBER_ID) {
       return { status: "PENDING", via: null, wamid: null, reason: "WhatsApp कॉन्फ़िगर नहीं (WA_ACCESS_TOKEN)" };
     }
     if (document) return this.deliverDocument(to, text, template, document);
     let reason: string | null = null;
     if (await this.inWindow(to)) {
-      const r = await this.post(to, { type: "text", text: { body: text } });
+      const pic = picture ? await this.postPicture(to, picture.file, text) : null;
+      if (pic?.ok) return { status: "SENT", via: "text", wamid: pic.wamid, reason: null };
+      const r = await this.post(to, { type: "text", text: { body: picture ? picture.alone : text } });
       if (r.ok) return { status: "SENT", via: "text", wamid: r.wamid, reason: null };
       reason = reasonFor(r.code, "text");
     }
@@ -198,6 +210,21 @@ export class WaOutboxService {
     const r = await this.post(to, { type: "document", document: { id: mediaId, filename: fileName, caption } });
     this.log.log(`direct document to ${maskPhone(to)}: ${r.ok ? "SENT" : "PENDING"}`);
     return r.ok ? { status: "SENT", reason: null } : { status: "PENDING", reason: reasonFor(r.code, "text") };
+  }
+
+  /** A picture with its words under it; null when WhatsApp did not take the file. */
+  private async postPicture(to: string, p: PictureFile, caption: string): Promise<{ ok: boolean; wamid: string | null; code: number | null } | null> {
+    const id = await this.uploadMedia(p.buf, p.mime, p.fileName);
+    if (!id) return null;
+    const long = [...caption].length > CAPTION_MAX;
+    const r = await this.post(to, { type: "image", image: { id, ...(long ? {} : { caption }) } });
+    return r.ok && long ? this.post(to, { type: "text", text: { body: caption } }) : r;
+  }
+
+  /** A picture that belongs to no request (the owner's own look at his QR): only inside the 24h window. */
+  async sendPicture(to: string, buf: Buffer, mime: string, fileName: string, caption: string): Promise<boolean> {
+    if (!process.env.WA_ACCESS_TOKEN || !process.env.WA_PHONE_NUMBER_ID || !(await this.inWindow(to))) return false;
+    return !!(await this.postPicture(to, { buf, mime, fileName }, caption))?.ok;
   }
 
   /** Graph media upload (the document to send); returns the media id or null. */

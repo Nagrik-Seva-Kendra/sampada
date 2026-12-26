@@ -87,6 +87,7 @@ function world(answer: string | ((n: number) => string) = ANSWER) {
     membership: { findFirst: vi.fn(async () => ({ userId: "u-owner" })), findMany: vi.fn(async () => []) },
     waContact: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({})) },
   };
+  prisma.$unscoped = prisma; // the archive is read without a signed-in user
   const outbox: any = {
     ownerNumbers: vi.fn(async () => [OWNER]),
     alertOwners: vi.fn(async () => 1),

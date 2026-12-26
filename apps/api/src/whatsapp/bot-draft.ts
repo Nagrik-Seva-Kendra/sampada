@@ -112,17 +112,18 @@ export function parseDraftAnswer(text: string): DraftAnswer | null {
 }
 
 export type DraftCommand =
-  | { kind: "send"; ref: string | null }
+  | { kind: "send"; ref: string | null; free?: boolean }
   | { kind: "change"; ref: string | null; change: string }
   | { kind: "cancel"; ref: string | null };
 
 /**
- * The owner on a bot draft: "ड्राफ्ट AB12CD भेजो" / "draft ok" → to the customer;
+ * The owner on a bot draft: "ड्राफ्ट AB12CD भेजो" / "draft ok" → to the customer (who is asked for the fee first, see
+ * draft-pay.ts); "ड्राफ्ट AB12CD मुफ़्त भेजो" → without the fee;
  * "ड्राफ्ट AB12CD बदलो पिता का नाम ..." → redrafted; "ड्राफ्ट AB12CD रद्द" → dropped.
  * The ref may be left out when only one draft waits.
  */
 export function parseDraftCommand(text: string): DraftCommand | null {
-  const t = normDigits(text).trim();
+  const t = normDigits(text).normalize("NFC").trim();
   const m = t.match(/^(?:ड्राफ्ट|ड्राफ़्ट|draft|drafat|drft)\b\s*([\s\S]*)$/i) ?? t.match(/^(?:ड्राफ्ट|ड्राफ़्ट)\s*([\s\S]*)$/);
   if (!m) return null;
   let rest = m[1]!.trim();
@@ -130,7 +131,10 @@ export function parseDraftCommand(text: string): DraftCommand | null {
   const COMMAND = /^(cancel|change|sudhar|bhejdo|okayyy)$/i;
   const ref = first && (/\d/.test(first[1]!) || !COMMAND.test(first[1]!)) ? first[1]!.toUpperCase() : null;
   if (ref) rest = rest.slice(first![0].length).trim();
-  if (/^(भेजो|भेज\s*दो|bhejo|bhej\s*do|send|ok|okay|ठीक(\s*है)?|thik(\s*hai)?|theek(\s*hai)?|हाँ|हां|haan|han|ha|yes|sahi|सही)[\s.।!]*$/i.test(rest)) return { kind: "send", ref };
+  const free = rest.match(/^(?:मुफ़?्त|फ्री|free|muft|mufat|बिना\s*(?:पैस[ाेों]*|फ़?ीस|शुल्क)|bina\s*(?:pais[ae]|fees?|shulk))\s*(?:में|मे|के|लिए|mein|me|ke|liye)?\s*([\s\S]*)$/i);
+  if (free) rest = free[1]!.trim() || "भेजो";
+  if (/^(भेजो|भेज\s*दो|bhejo|bhej\s*do|send|ok|okay|ठीक(\s*है)?|thik(\s*hai)?|theek(\s*hai)?|हाँ|हां|haan|han|ha|yes|sahi|सही)[\s.।!]*$/i.test(rest)) return { kind: "send", ref, ...(free ? { free: true } : {}) };
+  if (free) return null;
   if (/^(रद्द|radd|cancel|हटाओ|hatao|मत\s*भेजो|mat\s*bhejo)[\s.।!]*$/i.test(rest)) return { kind: "cancel", ref };
   const c = rest.match(/^(?:बदलो|बदलें|बदल\s*दो|badlo|badal\s*do|change|सुधारो|sudharo|ठीक\s*करो|thik\s*karo)\s*[:：\-–]?\s*([\s\S]{3,})$/i);
   if (c) return { kind: "change", ref, change: c[1]!.trim() };
@@ -181,11 +185,11 @@ export async function deedDocx(text: string): Promise<Buffer> {
 }
 
 /** The message to the owner with the draft. */
-export function ownerDraftText(ref: string, kindHindi: string, a: DraftAnswer, customer: string): string {
+export function ownerDraftText(ref: string, kindHindi: string, a: DraftAnswer, customer: string, send: string[] = [`ग्राहक को भेजना हो: ड्राफ्ट ${ref} भेजो`]): string {
   const out = [`📝 बॉट ने ड्राफ्ट बनाया — अनुरोध ${ref} (${kindHindi}), ग्राहक ${customer}`];
   if (a.fill.length) out.push("", "भरना बाकी:", ...a.fill.slice(0, 8).map((f) => `• ${f}`));
   if (a.notes.length) out.push("", "ध्यान दें:", ...a.notes.map((n) => `• ${n}`));
-  out.push("", `ग्राहक को भेजना हो: ड्राफ्ट ${ref} भेजो`, `बदलना हो: ड्राफ्ट ${ref} बदलो <क्या बदलना है>`, `न भेजना हो: ड्राफ्ट ${ref} रद्द`);
+  out.push("", ...send, `बदलना हो: ड्राफ्ट ${ref} बदलो <क्या बदलना है>`, `न भेजना हो: ड्राफ्ट ${ref} रद्द`);
   return out.join("\n");
 }
 

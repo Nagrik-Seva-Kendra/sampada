@@ -32,6 +32,7 @@ import { quickSum } from "./quick-sums.js";
 import { requestLink } from "./wa-alerts.js";
 import { deleteMedia } from "./wa-media.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
+import { type PayState, waitingLine, waitsForMoney } from "./draft-pay.js";
 import { APP_PAPERS, DRAFT_HOWTO, LOAN_PAPERS } from "./papers.js";
 import {
   advocateFees,
@@ -1072,11 +1073,14 @@ export class FrontDoorService {
       where: { ...(this.orgId ? { organizationId: this.orgId } : {}), phone, status: "SUBMITTED" },
       orderBy: { createdAt: "desc" },
       take: ref ? 50 : 3,
-      select: { id: true, workStatus: true, phone: true },
+      select: { id: true, workStatus: true, phone: true, data: true },
     });
     const mine = rows.filter((r) => r.phone === phone);
-    const line = (r: { id: string; workStatus: string | null }) =>
-      `अनुरोध ${r.id.slice(-6).toUpperCase()} — ${STATUS_PHRASE[r.workStatus ?? "NEW"] ?? STATUS_PHRASE.NEW}`;
+    const line = (r: { id: string; workStatus: string | null; data?: unknown }) => {
+      const pay = (r.data as { draftPay?: PayState } | null | undefined)?.draftPay;
+      if (pay && waitsForMoney(pay)) return waitingLine(r.id.slice(-6).toUpperCase(), pay.price);
+      return `अनुरोध ${r.id.slice(-6).toUpperCase()} — ${STATUS_PHRASE[r.workStatus ?? "NEW"] ?? STATUS_PHRASE.NEW}`;
+    };
     if (ref) {
       const hit = mine.find((r) => r.id.slice(-6).toUpperCase() === ref.toUpperCase());
       return hit ? line(hit) : "";

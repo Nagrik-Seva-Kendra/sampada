@@ -71,6 +71,7 @@ function phone() {
     membership: { findFirst: async () => ({ userId: "u" }), findMany: async () => [] },
     waOfficeFeeConfig: { findUnique: async () => null },
   };
+  prisma.$unscoped = prisma; // the archive is read without a signed-in user
   const outbox: any = {
     ownerNumbers: async () => [OWNER],
     alertOwners: vi.fn(async () => 1),

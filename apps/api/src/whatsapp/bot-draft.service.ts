@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { AI_DRAFT_MODEL, readStream } from "../ai-draft/claude.js";
-import { maskArchive } from "../ai-draft/archive-text.js";
+import { type AiPropertyType, aiPropertyTypeOf, classifyPropertyType, leakCount, maskArchive } from "../ai-draft/archive-text.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { BOT_DRAFT_SYSTEM, type DraftAnswer, type DraftCommand, deedDocx, draftKind, ownerDraftText, parseDraftAnswer } from "./bot-draft.js";
 import { fullPhone } from "./chat-words.js";
+import { askedOwnerText, asksMoney, type PayCommand, type PayState, sendLines, stillWaitingText, waitsForMoney } from "./draft-pay.js";
+import { DraftPayService } from "./draft-pay.service.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { readMedia, putMedia } from "./wa-media.js";
 import { requestRef } from "./wa-requests.mapper.js";
@@ -19,7 +21,7 @@ const DRAFT_ASK_CUSTOMER = 'कृपया पढ़कर बताएं — 
 
 /** Request data the model may see: no file keys, no ID card files, Aadhaar to the last 4 digits. */
 export function factsForModel(data: Record<string, unknown>): string {
-  const skip = /^(docs|extraDocs|idFiles|draftReview|botDraft|tapChoices|lastPrompt|geo)/;
+  const skip = /^(docs|extraDocs|idFiles|draftReview|draftPay|botDraft|tapChoices|lastPrompt|geo)/;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data ?? {})) {
     if (skip.test(k) || v == null || v === "") continue;
@@ -32,7 +34,11 @@ export function factsForModel(data: Record<string, unknown>): string {
  * The bot drafts the deed itself when a request is submitted (all deed
  * types): the customer's papers + the request data + the instruction, with
  * the office's own archive deeds as examples. The draft goes to the owner as
- * a Word file; only "ड्राफ्ट <ref> भेजो" sends it to the customer.
+ * a Word file; only "ड्राफ्ट <ref> भेजो" sends it to the customer, who is asked
+ * for the fee first when the owner has set one (draft-pay.service.ts).
+ *
+ * WhatsApp has no signed-in user, so the archive is read and written with the
+ * audited unscoped client, the organization always named.
  * Logs carry request refs only -- never names, numbers or deed text.
  */
 @Injectable()
@@ -43,7 +49,12 @@ export class BotDraftService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: WaOutboxService,
+    @Optional() private readonly pay?: DraftPayService,
   ) {}
+
+  private get archive() {
+    return this.prisma.$unscoped.deedTemplate;
+  }
 
   enabled(): boolean {
     return !!process.env.ANTHROPIC_API_KEY && process.env.BOT_DRAFT !== "off";
@@ -67,10 +78,14 @@ export class BotDraftService {
     const prev: string | null = change ? await this.currentText(row) : null;
 
     const content: any[] = [];
+    const old: string[] = []; // names and numbers of the examples: none of them may come out in the new deed
     if (!prev) {
       for (const f of await this.files(row, data)) content.push(f);
-      const examples = await this.examples(row.organizationId, kind.archiveType);
-      examples.forEach((e, i) => content.push({ type: "text", text: `ARCHIVE EXAMPLE ${i + 1} (${kind.archiveType}, personal details masked):\n${e}` }));
+      const example = await this.example(row.organizationId, kind.archiveType, aiPropertyTypeOf(row.deed?.property?.propertyType));
+      if (example) {
+        content.push({ type: "text", text: `ARCHIVE EXAMPLE (${kind.archiveType}, personal details masked):\n${example.text}` });
+        old.push(...example.originals);
+      }
     }
     const ask = prev
       ? `Here is the current draft of a ${kind.hindi}. The owner asks for this change: "${change}". Apply only that change (and anything it necessarily affects), keep everything else as it is, and answer in the same three-block format.\n\nCURRENT DRAFT:\n${prev}`
@@ -78,6 +93,7 @@ export class BotDraftService {
           `Draft a ${kind.hindi} (${kind.archiveType}) for this request.`,
           data.requestedDeed ? `Customer asked for: "${String(data.requestedDeed).slice(0, 300)}"` : "",
           data.otherDetail ? `Customer's instruction (what the deed must do / what to correct): "${String(data.otherDetail).slice(0, 1500)}"` : "",
+          change ? `The office's owner has seen an earlier draft and asks for this: "${change.slice(0, 1500)}". It comes before everything else.` : "",
           row.deed ? `Details already read from the customer's old registry: ${JSON.stringify(row.deed).slice(0, 4000)}` : "",
           `Request data (from the WhatsApp questions): ${factsForModel(data)}`,
           content.length ? "The customer's papers are attached above." : "No papers were attached: leave every unknown fact as ________.",
@@ -93,6 +109,7 @@ export class BotDraftService {
       await this.outbox.alertOwners(`⚠️ अनुरोध ${ref} का ड्राफ्ट बॉट नहीं बना सका — स्टाफ बनाए।`).catch(() => undefined);
       return false;
     }
+    if (old.length && leakCount(answer.deed, old, [JSON.stringify([row.deed ?? {}, data])]) > 0) answer.notes.unshift("पुराने ड्राफ्ट का कोई नाम या नंबर इसमें आ गया हो सकता है, भेजने से पहले पूरा पढ़ लें।");
     await this.deliverToOwner(row, ref, kind.hindi, kind.archiveType, answer);
     this.log.log(`bot draft ${ref}: ok (${kind.archiveType}) in=${res.inputTokens} out=${res.outputTokens}${change ? " (changed)" : ""}`);
     return true;
@@ -107,7 +124,7 @@ export class BotDraftService {
     let deedId: string | null = null;
     if (owner?.userId) {
       deedId = randomUUID();
-      await this.prisma.deedTemplate
+      await this.archive
         .create({
           data: {
             id: deedId,
@@ -128,10 +145,13 @@ export class BotDraftService {
           this.log.warn(`bot draft ${ref}: deed not saved (${e?.message ?? "error"})`);
         });
     }
-    const data: any = { ...(row.data ?? {}) };
+    // Drafting takes minutes: the request as it stands now (he may have paid, or changed something, meanwhile).
+    const fresh: any = (await this.prisma.draftIntake.findFirst({ where: { id: row.id } })) ?? row;
+    const data: any = { ...(fresh.data ?? {}) };
     data.botDraft = { key, deedId, kind: kindHindi, status: "AWAITING_OWNER", at: new Date().toISOString(), fill: a.fill, notes: a.notes };
-    await this.prisma.draftIntake.update({ where: { id: row.id }, data: { data, ...(deedId && !row.deedTemplateId ? { deedTemplateId: deedId } : {}) } });
-    const text = ownerDraftText(ref, kindHindi, a, fullPhone(row.phone));
+    await this.prisma.draftIntake.update({ where: { id: row.id }, data: { data, ...(deedId && !fresh.deedTemplateId ? { deedTemplateId: deedId } : {}) } });
+    const pay = (await this.pay?.settings(row.organizationId).catch(() => null)) ?? null;
+    const text = ownerDraftText(ref, kindHindi, a, fullPhone(row.phone), sendLines(pay, ref, data.draftPay));
     for (const to of await this.outbox.ownerNumbers(row.organizationId)) {
       await this.outbox
         .send({ organizationId: row.organizationId, draftIntakeId: row.id, kind: "ALERT", to, text, document: { key, fileName: `draft-${ref}.docx`, mime: DOCX_MIME } })
@@ -162,6 +182,23 @@ export class BotDraftService {
       return [`🔄 अनुरोध ${ref} का ड्राफ्ट बदल रहा हूँ — 2-3 मिनट में नया ड्राफ्ट आएगा।`];
     }
     if (bd.status === "SENT") return [`अनुरोध ${ref} का ड्राफ्ट पहले ही ग्राहक को भेजा जा चुका है।`];
+    const money: PayState | undefined = row.data?.draftPay;
+    if (this.pay && !cmd.free && money?.status !== "PAID" && money?.status !== "FREE") {
+      if (money && waitsForMoney(money)) return [stillWaitingText(ref, money)];
+      if (asksMoney(await this.pay.settings(row.organizationId))) {
+        const { reached, price } = await this.pay.ask(row, now);
+        await this.prisma.draftIntake.update({ where: { id: row.id }, data: { workStatus: "DRAFT_READY" } });
+        return [askedOwnerText(ref, price, reached, fullPhone(row.phone))];
+      }
+    }
+    if (this.pay && cmd.free && money?.status !== "PAID") await this.pay.mark(row, { ...(money ?? { price: 0 }), status: "FREE", at: now.toISOString() });
+    return this.release(row, now);
+  }
+
+  /** The Word file to the customer. */
+  private async release(row: any, now: Date): Promise<string[]> {
+    const ref = requestRef(row.id);
+    const bd = row.data.botDraft;
     const n = await this.outbox.send({
       organizationId: row.organizationId,
       draftIntakeId: row.id,
@@ -181,16 +218,50 @@ export class BotDraftService {
       : [`⏳ ग्राहक का 24 घंटे का WhatsApp समय निकल गया है — सूचना भेज दी, ग्राहक के लिखते ही ड्राफ्ट चला जाएगा। फ़ोन: ${fullPhone(row.phone)}`];
   }
 
+  /**
+   * The owner about money: "पैसा मिला AB12CD" sends the draft, "पैसा नहीं मिला AB12CD" asks the customer for the
+   * payment's number, the rest are the settings. null = his words were not about a draft's fee after all.
+   */
+  async payCommand(cmd: PayCommand, phone: string, now = new Date()): Promise<string[] | null> {
+    if (!this.pay) return null;
+    if (cmd.kind !== "paid" && cmd.kind !== "unpaid") return this.pay.set(cmd, phone, now);
+    const org = process.env.WA_DEFAULT_ORG_ID;
+    const rows: any[] = await this.prisma.draftIntake.findMany({ where: { status: "SUBMITTED", ...(org ? { organizationId: org } : {}) }, orderBy: { createdAt: "desc" }, take: 300 });
+    const waiting = rows.filter((r) => waitsForMoney(r.data?.draftPay));
+    const row = cmd.ref ? rows.find((r) => requestRef(r.id) === cmd.ref) : waiting.length === 1 ? waiting[0] : null;
+    if (!row) {
+      // "paisa mil gaya bhaiya": six letters, but no request's number.
+      if (cmd.ref && /\d/.test(cmd.ref)) return [`अनुरोध ${cmd.ref} नहीं मिला।`];
+      if (!waiting.length) return null;
+      const word = cmd.kind === "paid" ? "पैसा मिला" : "पैसा नहीं मिला";
+      return [`किस अनुरोध का? नंबर भी लिखें, जैसे: ${word} ${requestRef(waiting[0].id)}\n${waiting.slice(0, 15).map((r) => `• ${requestRef(r.id)} — ${r.data.botDraft?.kind ?? "ड्राफ्ट"}, ${fullPhone(r.phone)}`).join("\n")}`];
+    }
+    const ref = requestRef(row.id);
+    const money: PayState | undefined = row.data?.draftPay;
+    if (cmd.kind === "unpaid") {
+      if (!money || !waitsForMoney(money)) return [`अनुरोध ${ref} का पैसा माँगा नहीं गया है।`];
+      return [(await this.pay.notSeen(row)) ? `ठीक है। अनुरोध ${ref} के ग्राहक से UTR नंबर या स्क्रीनशॉट माँग लिया।` : `अनुरोध ${ref} के ग्राहक तक संदेश नहीं पहुँचा। फ़ोन: ${fullPhone(row.phone)}`];
+    }
+    if (money?.status === "PAID") return [`अनुरोध ${ref} का पैसा पहले ही दर्ज है।`];
+    const price = money?.price ?? (await this.pay.settings(row.organizationId)).price;
+    await this.pay.mark(row, { ...(money ?? {}), price, status: "PAID", at: now.toISOString() });
+    this.log.log(`request ${ref}: the owner has seen the draft fee`);
+    const noted = `✅ अनुरोध ${ref}: ₹${price} मिलना दर्ज कर लिया।`;
+    if (row.data?.botDraft?.status !== "AWAITING_OWNER") return [row.data?.botDraft?.status === "SENT" ? `${noted} ड्राफ्ट पहले ही जा चुका है।` : `${noted} ड्राफ्ट बनते ही "ड्राफ्ट ${ref} भेजो" लिखें।`];
+    return [noted, ...(await this.release(row, now))];
+  }
+
   private async setStatus(row: any, status: string): Promise<void> {
     const data: any = { ...(row.data ?? {}) };
     data.botDraft = { ...(data.botDraft ?? {}), status };
+    if (status === "CANCELLED" && waitsForMoney(data.draftPay)) delete data.draftPay; // his link asks for nothing any more
     await this.prisma.draftIntake.update({ where: { id: row.id }, data: { data } });
   }
 
   private async currentText(row: any): Promise<string | null> {
     const id = row.data?.botDraft?.deedId ?? row.deedTemplateId;
     if (!id) return null;
-    const d = await this.prisma.deedTemplate.findFirst({ where: { id }, select: { content: true } }).catch(() => null);
+    const d = await this.archive.findFirst({ where: { id, organizationId: row.organizationId }, select: { content: true } }).catch(() => null);
     return d?.content ?? null;
   }
 
@@ -211,12 +282,22 @@ export class BotDraftService {
     return out;
   }
 
-  /** Up to two of the office's own deeds of this type, masked. */
-  private async examples(organizationId: string, type: string): Promise<string[]> {
-    const rows = await this.prisma.deedTemplate
-      .findMany({ where: { organizationId, type, status: "active", aiDraftStatus: null }, orderBy: { createdAt: "desc" }, take: 2, select: { content: true } })
-      .catch(() => [] as { content: string }[]);
-    return rows.map((r: { content: string }) => maskArchive(r.content).text.slice(0, 15000));
+  /**
+   * One of the office's own deeds of this type, the newest for the same kind of property (plot, house, field, flat),
+   * masked. One is enough for its form and wording, and a second would double what a draft costs.
+   */
+  private async example(organizationId: string, type: string, wanted: AiPropertyType | null): Promise<{ text: string; originals: string[] } | null> {
+    const rows: { title: string | null; content: string }[] = await this.archive
+      .findMany({ where: { organizationId, type, status: "active", aiDraftStatus: null, starterSourceId: null }, orderBy: { createdAt: "desc" }, take: 40, select: { title: true, content: true } })
+      .catch((e: any) => {
+        this.log.warn(`no archive example (${e?.name ?? "error"})`);
+        return [];
+      });
+    const whole = rows.filter((r) => r.content.length > 1200);
+    const pick = (wanted && whole.find((r) => classifyPropertyType(r.content, r.title ?? "") === wanted)) || whole[0];
+    if (!pick) return null;
+    const m = maskArchive(pick.content.slice(0, 12000));
+    return { text: m.text, originals: m.originals };
   }
 
   private async call(content: any[]) {

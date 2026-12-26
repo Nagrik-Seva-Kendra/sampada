@@ -5,6 +5,7 @@ import { CustomerQuestionsService } from "./customer-questions.service.js";
 import { parseQuestionCommand } from "./customer-questions.js";
 import { BotDraftService } from "./bot-draft.service.js";
 import { parseDraftCommand } from "./bot-draft.js";
+import { parsePayCommand } from "./draft-pay.js";
 import { WeeklyReportService } from "./weekly-report.service.js";
 import { isWeeklyReportAsk } from "./weekly-report.js";
 import { Injectable, Logger, Optional } from "@nestjs/common";
@@ -185,6 +186,13 @@ export class OwnerAssistantService {
     if (dc) {
       this.log.log(`owner draft command ${dc.kind}`);
       return this.botDraft!.command(dc, now);
+    }
+    // "UPI ...", "ड्राफ्ट फीस 99", "पैसा मिला AB12CD": the fee of a draft, never a task.
+    const pc = this.botDraft ? parsePayCommand(text) : null;
+    const paid = pc ? await this.botDraft!.payCommand(pc, phone, now) : null;
+    if (paid) {
+      this.log.log(`owner draft fee command ${pc!.kind}`);
+      return paid;
     }
     // "जवाब 12 ...", "याद रखो 12", "सवाल": customers' questions, never a task.
     const qc = this.questions ? parseQuestionCommand(text) : null;

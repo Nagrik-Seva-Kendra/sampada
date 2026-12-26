@@ -21,6 +21,8 @@ import { TaskJobsService } from "./task-jobs.service.js";
 import { DeedExtractorService } from "./deed-extractor.service.js";
 import { DraftIntakeService } from "./draft-intake.service.js";
 import { BotDraftService } from "./bot-draft.service.js";
+import { DraftPayController } from "./draft-pay.controller.js";
+import { DraftPayService } from "./draft-pay.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { FrontDoorService } from "./front-door.service.js";
 import { AiChatService } from "./ai-chat.service.js";
@@ -41,7 +43,7 @@ import { WhatsappService } from "./whatsapp.service.js";
 
 @Module({
   imports: [TasksModule, WaMessagingModule, AttendanceModule, ColonyModule],
-  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController],
+  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController, DraftPayController],
   providers: [
     WhatsappService,
     WhatsappBootstrapService,
@@ -49,6 +51,7 @@ import { WhatsappService } from "./whatsapp.service.js";
     WaRequestsService,
     DraftIntakeService,
     BotDraftService,
+    DraftPayService,
     DeedExtractorService,
     GuidelineLookupService,
     IdCardExtractorService,
