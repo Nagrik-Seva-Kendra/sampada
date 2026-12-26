@@ -126,11 +126,31 @@ const FROM_OFFICE = named(
   "सरकारी|शासकीय|आबादी|पंचायत|वन\\s*अधिकार|भूमिहीन|योजना",
 );
 const PROPERTY = named(`${REGISTRY_WORD}|makaa?n|plots?|zam[ie]+n|jam[ie]+n|property|sampatti|ghar|dukaa?n|flat|khet|maa?lik`, "रजिस्ट्री|मकान|प्लॉट|प्लाट|जमीन|संपत्ति|सम्पत्ति|घर|दुकान|फ्लैट|खेत|मालिक");
-/** "patni ka naam registry me jodna hai". */
-const ADDS_HER = named(
-  "(?:patni|biwi|bivi|wife|beti\\w*|putri|daughter\\w*)\\s*(?:ka|ki|ko)?\\s*(?:bhi\\s*)?(?:naam|nam|name|share|hissedar|malik)\\s*(?:\\w+\\s+){0,5}(?:jod\\w*|jud\\w*|add|shaa?mil\\w*)",
-  "(?:पत्नी|बीवी|बेटी|बेटियों|पुत्री)\\s*(?:का|की|को)\\s*(?:भी\\s*)?(?:नाम|हिस्सेदार|मालिक)\\s*(?:[\\u0900-\\u097f]+\\s+){0,5}(?:जोड|जुड|शामिल|ऐड)",
-);
+const HER = ["patni|biwi|bivi|wife|beti\\w*|putri|daughter\\w*", "पत्नी|बीवी|बेटी|बेटियों|पुत्री"] as const;
+const OTHERS = [
+  "bet[ae]|beton|ladk[ae]|putra|sons?|bhai\\w*|brothers?|pati|husband|bahu|pot[aei]|maa|mata|mummy|papa|pita|father|mother|bahan|behen|sister",
+  "(?:बेटे|बेटा|बेटों|लडके|लडका|पुत्र|भाई|भाइयों|पति|बहू|पोते|पोता|पोती|माँ|मां|माता|पिता|पापा|बहन)(?![\\u0900-\\u097f])",
+] as const;
+/** "patni ka naam registry me jodna hai", "patni ko makan me hissedar banana hai". */
+const adds = ([latin, hindi]: readonly [string, string]) =>
+  named(
+    `(?:${latin})\\s*(?:ka|ki|ko)?\\s*(?:bhi\\s*)?(?:(?:naam|nam|name|share|hissedar|malik)\\s*(?:\\w+\\s+){0,5}(?:jod\\w*|jud\\w*|add|shaa?mil\\w*)|(?:\\w+\\s+){0,4}(?:hissedar|bhagidaa?r|saa?jhedaa?r)\\s*ban\\w*)`,
+    `(?:${hindi})\\s*(?:का|की|को)\\s*(?:भी\\s*)?(?:(?:नाम|हिस्सेदार|मालिक)\\s*(?:[\\u0900-\\u097f]+\\s+){0,5}(?:जोड|जुड|शामिल|ऐड)|(?:[\\u0900-\\u097f]+\\s+){0,4}(?:हिस्सेदार|भागीदार|साझेदार)\\s*बन)`,
+  );
+const ADDS_HER = adds(HER);
+const ADDS_OTHER = adds(OTHERS);
+const HER_NAMED = named(...HER);
+const OTHER_NAMED = named(...OTHERS);
+
+const addsHerTo = (t: string): boolean => ADDS_HER.test(t) && PROPERTY.test(t) && !NOT_A_DEED.test(t);
+/** The wife or a daughter is to be taken into the property's papers: a co-ownership deed. */
+export const addsHer = (text: string): boolean => addsHerTo(plain(text));
+/** Who gets a share of the owner's property: "her" = the wife or a daughter (co-ownership, a rate of its own), "other" = the gift of a share. */
+export function shareFor(text: string, coowner: boolean): "her" | "other" | null {
+  const t = plain(text);
+  if (!coowner && !((ADDS_HER.test(t) || ADDS_OTHER.test(t)) && PROPERTY.test(t) && !NOT_A_DEED.test(t))) return null;
+  return OTHER_NAMED.test(t) && !HER_NAMED.test(t) ? "other" : "her";
+}
 
 /** "gift me mila plot bechna hai", "vasiyat se aaya makan", "patte wali zameen": where the property comes from, not what is wanted. */
 const ORIGIN = /^\s*(?:(?:me|mein|mai|se|में|मे|से)\s*(?:mil\w*|aa?y\w*|prapt|मिल|आय|आई|प्राप्त)|wal[aei]\s|वाल[ाेी]\s)/;
@@ -197,7 +217,7 @@ export function namedKind(said: string): DraftKind | null {
     if (DEAL.test(t)) return get("agreement-cancel");
     if (REGISTRY.test(t) || DEED.test(t) || ["sale", "release", "partition", "exchange", "family-settlement", "coownership"].some((id) => names(id, t))) return get("deed-cancel");
   }
-  if (ADDS_HER.test(t) && PROPERTY.test(t) && !NOT_A_DEED.test(t)) return get("coownership");
+  if (addsHerTo(t)) return get("coownership");
   // ---- else what stands before the wish, the last of it: "trust ke liye zameen ka daan patra banwana hai" = the gift
   const all = found(t).filter(({ row }) => {
     if (row.id === "amendment") return !NOT_A_DEED.test(t) || REGISTRY.test(t) || DEED.test(t);

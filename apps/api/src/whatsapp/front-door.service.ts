@@ -23,7 +23,7 @@ import { TongueService } from "./tongue.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type AppMessage, readAppMessage } from "./app-link.js";
-import { COST_DOC_HI, type CostDoc, costDocOf, costAsked, docCostAsked, DONE_MS, fixedDocText, isGuideDeed, LOAN_ASK, LOAN_PLACE_ASK, loanAmountAsk, loanText, readCostDoc, readLoanAmount, readLoanDeed, readLoanPlace, wantsThisOne, withoutDoc } from "./cost-docs.js";
+import { COST_DOC_HI, type CostDoc, costDocOf, costAsked, docCostAsked, DONE_MS, fixedDocText, isGuideDeed, LOAN_ASK, LOAN_PLACE_ASK, loanAmountAsk, loanText, readCostDoc, readLoanAmount, readLoanDeed, readLoanPlace, SHARE_OF_OTHER, shareOfOther, wantsThisOne, withoutDoc, withoutShare } from "./cost-docs.js";
 import type { LoanDeed } from "./guideline/deed-duty.js";
 import { GUIDE_ASK_NAME, type GuideDeed, type GuideState, type GuideTurn, guideAgain, guideFacts, guideNext, guideReply, kinFacts, kinHi, leaseFacts, leaseHi, mergeFacts, placeNamed, propertyHi, rowLabel } from "./guideline-chat.js";
 import { districtByKey } from "./guideline/districts.js";
@@ -687,7 +687,7 @@ export class FrontDoorService {
 
   /** What this paper costs, in words, without leaving its talk. */
   async costInTalk(phone: string, kind: DraftKind, text: string, now = new Date()): Promise<string> {
-    if (kind.id === "will" || kind.id === "reconveyance") return fixedDocText(kind.id, await this.fees()).split("\n\n")[0]!;
+    if (kind.id === "will" || kind.id === "reconveyance" || kind.id === "coownership") return fixedDocText(kind.id, await this.fees()).split("\n\n")[0]!;
     const a = await this.answerAll(phone, `${text} (${kind.hindi})`, now, { aside: true });
     if (a?.route === "law" && a.replies.length) return a.replies.join("\n");
     const doc = costDocOf(kind.hindi);
@@ -1010,9 +1010,10 @@ export class FrontDoorService {
     return !!(f.name || f.ward || f.area);
   }
 
-  private async guideStart(phone: string, amount: number | null, text: string, forCost = false, deed: GuideDeed | null = null): Promise<FrontReply> {
+  /** `at` = the words to read the place from, when the message has others that could be taken for one. */
+  private async guideStart(phone: string, amount: number | null, text: string, forCost = false, deed: GuideDeed | null = null, at = text): Promise<FrontReply> {
     const own = deed ? { deed, ...(deed === "lease" ? { lease: leaseFacts(text) } : { kin: kinFacts(text) }) } : {};
-    const g = mergeFacts({ mode: "guide", step: "NAME", amount, forCost, amountAsked: amount != null, ...own }, guideFacts(deed ? withoutDoc(text) : text));
+    const g = mergeFacts({ mode: "guide", step: "NAME", amount, forCost, amountAsked: amount != null, ...own }, guideFacts(deed ? withoutDoc(at) : at));
     const turn = guideNext(g, await this.fees());
     // "33 लाख की रजिस्ट्री": say the amount was noted before asking the place.
     if (forCost && !deed && amount && turn.state?.step === "NAME") turn.replies = [`✅ राशि ₹${inr(amount)} नोट कर ली। ${turn.replies[0]}`, ...turn.replies.slice(1)];
@@ -1031,6 +1032,10 @@ export class FrontDoorService {
   private async startDoc(phone: string, doc: CostDoc, text: string, amount: number | null, open: GuideState | null = null): Promise<FrontReply> {
     if (doc === "registry") return this.guideStart(phone, amount, text, true);
     if (doc === "loan") return this.loan(phone, { mode: "loan", deed: readLoanDeed(text, false), amount, urban: readLoanPlace(text, false) }, null);
+    if (doc === "gift" && shareOfOther(text)) {
+      const r = await this.guideStart(phone, null, text, true, doc, withoutShare(text));
+      return { ...r, replies: [SHARE_OF_OTHER, ...r.replies] };
+    }
     if (isGuideDeed(doc)) {
       if (!open) return this.guideStart(phone, null, text, true, doc);
       const g: GuideState = { ...open, deed: doc, kin: kinFacts(text), amount: null, lease: doc === "lease" ? leaseFacts(text) : null };

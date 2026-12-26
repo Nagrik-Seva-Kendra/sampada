@@ -5,8 +5,9 @@
  * the customer is told so -- never the bare menu. Pure; the figures are the
  * same ones the cost estimate uses (wa-smart.ts, guideline-chat.ts).
  */
-import { FAMILY_HI } from "./guideline/deed-duty.js";
-import { normDigits } from "./intake-rules.js";
+import { COOWNER_DUTY, FAMILY_HI } from "./guideline/deed-duty.js";
+import { addsHer } from "./document-words.js";
+import { inr, normDigits } from "./intake-rules.js";
 import { PAPERS_TEXT } from "./papers.js";
 import { ANYWHERE_RULES, geoTagConfig } from "./registry-flow.js";
 
@@ -105,6 +106,11 @@ const LEGAL: { topic: string; test: (s: string) => boolean; text: string; alert?
       /बयाना|bayana|biyana|byana|advance|इकरारनामा|ikrarnama|agreement|अनुबंध|anubandh/i.test(s) &&
       /मालिक|malik|हक|\bhak\b|haq|ownership|मेरी हो|meri ho|मेरा हो|mera ho|काफ़ी|काफी|kafi|enough|owner/i.test(s),
     text: "नहीं, बयाना या इकरारनामे से मालिकाना हक़ नहीं मिलता (TPA धारा 54)। हक़ रजिस्टर्ड विक्रय पत्र से ही मिलता है।",
+  },
+  {
+    topic: "co-owner",
+    test: (s) => /सह\s*-?\s*स्वामित्व|सह\s*-?\s*स्वामी\s*बना|co\s*-?\s*ownership|co\s*-?\s*owner\s*bana|s[ea]h?a?\s*-?\s*(?:swa|sva)a?m(?:it|i\s*bana)/i.test(s) || addsHer(s),
+    text: `पत्नी या पुत्री को अपनी संपत्ति में सह-स्वामी बनाने के लिए सह-स्वामित्व विलेख रजिस्टर्ड होता है; मालिक आप भी बने रहते हैं। सरकारी खर्च तय है: स्टाम्प ₹${inr(COOWNER_DUTY.stamp)} और पंजीयन शुल्क ₹${inr(COOWNER_DUTY.registration)}। बेटे, पति या किसी और को हिस्सा देना हो तो दान पत्र बनता है। बनवाना हो तो लिखें: "सह-स्वामित्व का ड्राफ्ट"।`,
   },
   {
     topic: "joint",

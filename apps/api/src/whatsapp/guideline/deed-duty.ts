@@ -87,3 +87,9 @@ export function loanDuty(deed: LoanDeed, amount: number, urban = true): Duty & {
 
 export const RECONVEYANCE_DUTY = duty(5000, 1000, null, null);
 export const WILL_DUTY = duty(0, 1000, null, null);
+/**
+ * The wife or a daughter taken in as co-owner (सह-स्वामित्व विलेख), and nobody else: the same whatever the property is
+ * worth. The State keeps it to Rs 1,000 with the upkar of 10% on it, and a fee of Rs 100 (in force since 01-07-2019);
+ * the office's own bill of 26-12-2026 has these two amounts.
+ */
+export const COOWNER_DUTY = duty(1100, 100, null, null);

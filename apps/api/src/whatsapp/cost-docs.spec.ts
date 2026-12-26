@@ -1,9 +1,13 @@
 import { Logger } from "@nestjs/common";
 import { DEFAULT_ATTENDANCE_SETTINGS, DEFAULT_OFFICE_FEES } from "@sampada/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { costDocOf, docCostAsked, fixedDocText, loanText, readCostDoc, readLoanDeed, wantsThisOne, withoutDoc } from "./cost-docs.js";
+import { costDocOf, docCostAsked, fixedDocText, loanText, readCostDoc, readLoanDeed, SHARE_OF_OTHER, wantsThisOne, withoutDoc } from "./cost-docs.js";
+import { faqAnswer } from "./customer-faq.js";
+import { documentById } from "./documents.js";
 import { FrontDoorService, STAFF_REPLY } from "./front-door.service.js";
-import { kinDeedDuty, leaseDuty, leaseRent, loanDuty } from "./guideline/deed-duty.js";
+import { COOWNER_DUTY, kinDeedDuty, leaseDuty, leaseRent, loanDuty } from "./guideline/deed-duty.js";
+import { inr } from "./intake-rules.js";
+import { LAW_BOOK } from "./law-book.js";
 import { LOAN_PAPERS } from "./papers.js";
 import { COST_KIND_ASK, MENU_TEXT } from "./wa-smart.js";
 
@@ -100,15 +104,31 @@ describe("which document is meant", () => {
     ["बंधक मुक्ति का खर्च", "reconveyance"],
     ["vasiyat banwane ka kharch", "will"],
     ["GDA patta ka kharch", "gdaPatta"],
+    ["seh swamitva ka kharcha kitna lagega", "coownership"],
+    ["seh-swamitv ki fees", "coownership"],
+    ["सह-स्वामित्व विलेख की स्टाम्प ड्यूटी कितनी है", "coownership"],
+    ["co-ownership deed stamp duty", "coownership"],
+    ["patni ko seh swami banane ka kharcha", "coownership"],
+    ["patni ka naam registry me jodne me kitna kharcha", "coownership"],
+    ["बेटी का नाम मकान में जुड़वाने का खर्च", "coownership"],
+    ["patni aur bete ka naam registry me jodne ka kharcha", "coownership"],
+    // Anybody else gets the gift of a share.
+    ["bete ko seh swami banane ka kharcha", "gift"],
+    ["पति का नाम मकान में जोड़ने की फीस", "gift"],
+    ["bhai ko plot me hissedar banane ka kharcha", "gift"],
   ])("%s → %s", (t, doc) => expect(docCostAsked(t)).toBe(doc));
 
-  it.each(["मैदान के पास प्लॉट का खर्च", "dana oli me plot ka kharch", "how much will it cost", "EMI kitni lagegi fees", "GDA plot ki registry ka kharch", "leez wale plot ko bechna hai kharch", "loan wali property ki registry ka kharch", "दान पत्र बनवाना है"])(
+  it.each(["मैदान के पास प्लॉट का खर्च", "dana oli me plot ka kharch", "how much will it cost", "EMI kitni lagegi fees", "GDA plot ki registry ka kharch", "leez wale plot ko bechna hai kharch", "loan wali property ki registry ka kharch", "दान पत्र बनवाना है", "patni ke naam registry ka kharch", "co-owner apna hissa beche to kharcha", "patni ka naam samagra id me jodne ki fees", "सह-स्वामी की सहमति का खर्च"])(
     "%s → not another document's cost",
     (t) => expect(docCostAsked(t)).toBeNull(),
   );
 
   it("the menu by number or name; the place left when the document's words are taken out", () => {
-    expect(["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(readCostDoc)).toEqual(["registry", "gift", "release", "lease", "loan", "reconveyance", "will", "gdaPatta", "other"]);
+    expect(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].map(readCostDoc)).toEqual(["registry", "gift", "release", "lease", "loan", "reconveyance", "will", "gdaPatta", "coownership", "other"]);
+    expect(readCostDoc("11")).toBeNull();
+    // The menu's words and its numbers say the same.
+    const rows = COST_KIND_ASK.split("\n").slice(1).map((l) => /^(\d+)\. (.+)$/.exec(l)!);
+    expect(rows.map((r) => readCostDoc(r[1]!))).toEqual(rows.map((r) => (/कोई और/.test(r[2]!) ? "other" : readCostDoc(r[2]!))));
     expect(readCostDoc("GDA")).toBe("gdaPatta");
     expect(costDocOf("सुदामापुरी")).toBeNull();
     expect(withoutDoc("5 साल का पट्टा सुदामापुरी").replace(/\s+/g, " ").trim()).toBe("का सुदामापुरी");
@@ -215,6 +235,40 @@ describe("conversations: every document's cost", () => {
     expect(fixedDocText("reconveyance", fees)).toContain("*कुल सरकारी खर्च: ₹6,000*");
     expect(loanText("emBusiness", 500_000_000, fees)).toContain("₹10,00,000 (0.5% = ₹25,00,000, पर ₹10,00,000 से ज़्यादा नहीं लगता)");
     expect(fixedDocText("gdaPatta", fees)).toContain("Advocate Fees: ₹10,000");
+  });
+
+  it("the wife or a daughter as co-owner: fixed, ₹1,100 and ₹100, for nobody else", async () => {
+    const w = world();
+    const t = await w.all("2", "9");
+    expect(t).toContain("📋 सह-स्वामित्व का खर्च");
+    expect(t).toContain("स्टाम्प शुल्क: ₹1,100 (तय)");
+    expect(t).toContain("पंजीयन शुल्क: ₹100 (तय)");
+    expect(t).toContain("*कुल सरकारी खर्च: ₹1,200*");
+    expect(t).toContain("Advocate Fees: ₹6,000");
+    expect(t).toContain("बेटे, पति या किसी और के लिए यह दर नहीं है");
+    // Its draft, and the cost asked again while it is talked over.
+    expect(await w.say("1")).toContain("सह-स्वामित्व विलेख");
+    expect(await w.say("kitna kharcha lagega")).toContain("*कुल सरकारी खर्च: ₹1,200*");
+    expect(await world().say("patni ko seh swami banane me kitna kharcha lagega")).toContain("*कुल सरकारी खर्च: ₹1,200*");
+    // The same two amounts wherever the bot speaks of it.
+    for (const s of [documentById("coownership")!.say!, LAW_BOOK.COOWNER.says, faqAnswer("patni ko seh swami bana sakte hai kya")!.text]) {
+      expect(s).toContain(`₹${inr(COOWNER_DUTY.stamp)}`);
+      expect(s).toContain(`₹${inr(COOWNER_DUTY.registration)}`);
+    }
+    expect(faqAnswer("patni ko seh swami bana sakte hai kya")!.topic).toBe("co-owner");
+    expect(faqAnswer("sanyukt property bechni hai to kya sabke sign lagenge")!.topic).toBe("joint");
+  });
+
+  it("a son or the husband: not the co-owner's rate but the gift of a share; no place is read out of the wish", async () => {
+    for (const t of ["पति का नाम मकान में जोड़ने की फीस", "पुत्र को हिस्सेदार बनाना है मकान में कितना खर्च", "bete ko seh swami banane ka kharcha", "maa ka naam zameen me add karne ki duty"]) {
+      const r = await world().say(t);
+      expect(r).toContain(SHARE_OF_OTHER);
+      expect(r).toContain("संपत्ति कहाँ है?");
+    }
+    const w = world();
+    expect(await w.say("bete ka naam sudamapuri wale plot me jodne ka kharcha")).toContain("सुदामापुरी (वार्ड 26)");
+    expect(await w.all("1", "1", "500 sqft", "nahi", "nahi")).toContain("स्टाम्प शुल्क: ₹54,874 (6.75%, परिवार में");
+    expect(await world().say("bete ko daan patra ka kharcha")).not.toContain(SHARE_OF_OTHER); // he asked for the gift himself
   });
 
   it("the old registry sent during a gift's questions gives its value; only 'to whom' is left", async () => {

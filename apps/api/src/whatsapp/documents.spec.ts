@@ -67,6 +67,8 @@ const WISHES: [string, string][] = [
   ["seh swamitv ka draft chahiye", "coownership"],
   ["सह-स्वामित्व विलेख बनवाना है", "coownership"],
   ["patni ka naam registry me jodna hai", "coownership"],
+  ["patni ko makan me hissedar banana hai", "coownership"],
+  ["बेटी को मकान में हिस्सेदार बनाना है", "coownership"],
   ["registrar office ko avedan likhna hai", "application-registrar"],
   ["service provider ka notice aaya hai", "licence-reply"],
   ["service provider ko karan batao notice mila hai jawab dena hai", "licence-reply"],

@@ -359,9 +359,9 @@ export const DOCUMENTS: DocumentRow[] = [
     group: "deed",
     papers: PROPERTY,
     ask: ["मालिक किसे सह-स्वामी बना रहे हैं और क्या रिश्ता है", "हर एक का हिस्सा कितना रहेगा (जैसे आधा-आधा)", BOTH],
-    say: "पत्नी या पुत्री को सह-स्वामी बनाने के लिए म.प्र. ने 2019 से अलग, कम शुल्क रखा है। आज की दर ऑफिस SAMPADA पर देख कर बताएगा। बेटे या किसी और को हिस्सा देना हो तो दान पत्र बनता है।",
+    say: "पत्नी या पुत्री को सह-स्वामी बनाने का सरकारी खर्च तय है: स्टाम्प ₹1,100 और पंजीयन शुल्क ₹100। बेटे, पति या किसी और को हिस्सा देना हो तो दान पत्र बनता है।",
     law: ["GIFT"],
-    guide: `Co-ownership deed: the owner takes his wife or daughter(s) in as co-owner of a property that is his alone, without any consideration, out of affection; he stays co-owner himself. Name the instrument "सह-स्वामित्व विलेख" and nothing else, so that it cannot be read as a sale or as the gift of the whole. The owner and how he got the property; relation of each person taken in; the share of each from today (as told; not told = ________ and in FILL); joint possession and joint names in the municipal and land records; no price paid; free of loan and dispute; the share taken in is accepted; both sign, two witnesses. If the person is NOT the wife or a daughter, write a gift deed (दान पत्र) of the undivided share instead, and say so in NOTES. Say in NOTES that the reduced duty is to be looked up on SAMPADA.`,
+    guide: `Co-ownership deed: the owner takes his wife or daughter(s) in as co-owner of a property that is his alone, without any consideration, out of affection; he stays co-owner himself. Name the instrument "सह-स्वामित्व विलेख" and nothing else, so that it cannot be read as a sale or as the gift of the whole. The owner and how he got the property; relation of each person taken in; the share of each from today (as told; not told = ________ and in FILL); joint possession and joint names in the municipal and land records; no price paid; free of loan and dispute; the share taken in is accepted; both sign, two witnesses. If the person is NOT the wife or a daughter, write a gift deed (दान पत्र) of the undivided share instead, and say so in NOTES. The low fixed duty (₹1,100 stamp, ₹100 registration fee) is for the wife and daughters only: say in NOTES when no paper shows how she is related to the owner.`,
     after: [REGISTER],
   },
   {

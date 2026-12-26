@@ -1,22 +1,23 @@
 /**
  * What a document costs, for every document of the calculator app: which one the
  * customer means ("दान पत्र का खर्च", "EM par stamp kitna"), the mortgage questions
- * and the fixed ones (will, reconveyance). A registry, gift, release and lease go
+ * and the fixed ones (will, reconveyance, co-ownership). A registry, gift, release and lease go
  * through the guideline questions (guideline-chat.ts). Pure (cost-docs.spec.ts).
  */
 import type { WaOfficeFees } from "@sampada/shared";
 import { officeFeeFor } from "@sampada/shared";
+import { shareFor } from "./document-words.js";
 import type { GuideDeed } from "./guideline-chat.js";
-import { EM_HOME_MAX, EM_STAMP_MAX, loanDuty, type LoanDeed, LOAN_DEEDS, RECONVEYANCE_DUTY, WILL_DUTY } from "./guideline/deed-duty.js";
+import { COOWNER_DUTY, EM_HOME_MAX, EM_STAMP_MAX, loanDuty, type LoanDeed, LOAN_DEEDS, RECONVEYANCE_DUTY, WILL_DUTY } from "./guideline/deed-duty.js";
 import { inr, normDigits } from "./intake-rules.js";
 import { advocateFees, flatFeeText, HOW_MUCH, parseMoney } from "./wa-smart.js";
 
 /** An answered cost can be changed ("कॉर्नर है") or turned into a draft ("1", or the papers) for this long. */
 export const DONE_MS = 2 * 60 * 60 * 1000;
 
-export type CostDoc = "registry" | GuideDeed | "loan" | "reconveyance" | "will" | "gdaPatta" | "other";
+export type CostDoc = "registry" | GuideDeed | "loan" | "reconveyance" | "will" | "coownership" | "gdaPatta" | "other";
 /** The cost menu's numbers (COST_KIND_ASK in wa-smart.ts), in order. */
-const MENU: CostDoc[] = ["registry", "gift", "release", "lease", "loan", "reconveyance", "will", "gdaPatta", "other"];
+const MENU: CostDoc[] = ["registry", "gift", "release", "lease", "loan", "reconveyance", "will", "gdaPatta", "coownership", "other"];
 export const COST_DOC_HI: Record<CostDoc, string> = {
   registry: "रजिस्ट्री",
   gift: "दान पत्र",
@@ -25,6 +26,7 @@ export const COST_DOC_HI: Record<CostDoc, string> = {
   loan: "बंधक पत्र",
   reconveyance: "बंधक मुक्ति",
   will: "वसीयत",
+  coownership: "सह-स्वामित्व",
   gdaPatta: "GDA पट्टा",
   other: "दस्तावेज़",
 };
@@ -36,6 +38,12 @@ const RECONVEYANCE = any("बंधक\\s*(?:से\\s*)?मुक्त\\S*", "
 const WILL = any("वसीयत(?:नाम[ाे])?", "[vw]asi[y]?at(?:nam[ae])?", "will\\s*(?:deed|ka|ki|ke|banwana|registration|registry)");
 const RELEASE = any("हक़?\\s*त्याग\\S*", "हकत्याग\\S*", "ha[kq]\\s*ty?[iy]?aa?g", "release\\s*deed", "relinquish(?:ment)?", "हिस्सा\\s*छोड़\\S*", "hissa\\s*chh?od\\S*");
 const GIFT = any("दान(?:पत्र)?", "daa?n(?:patra?)?", "gift", "गिफ्ट", "गिफ़्ट", "हिबा", "hiba");
+/** The deed itself or making somebody co-owner; a co-owner who sells or agrees is none ("सह-स्वामी की सहमति"). */
+const COOWNER = any(
+  "सह\\s*-?\\s*स्वामित्व\\S*", "सह\\s*-?\\s*स्वामी\\s*(?:बना|जोड़|कर|रख)\\S*", "को\\s*-?\\s*ओनर(?:शिप|\\s*(?:बना|जोड़)\\S*)",
+  "co\\s*-?\\s*ownership", "co\\s*-?\\s*owner\\s*(?:deed|ban|jod|add|kar|rakh)\\S*",
+  "s[ea]h?a?\\s*-?\\s*(?:swa|sva|sua)a?mit\\S*", "s[ea]h?a?\\s*-?\\s*(?:swa|sva|sua)a?m[iy]+\\s*(?:ban|jod|kar|rakh)\\S*",
+);
 const GDA = any("g\\.?d\\.?a\\.?", "जीडीए");
 const LEASE = any(
   "पट्ट[ाे]", "patt[ae]", "lease", "लीज़?", "किराया\\s*नाम[ाे]", "किरायेनाम[ाे]", "kiraya\\s*nam[ae]", "rent\\s*(?:agreement|deed)", "रेंट\\s*एग्रीमेंट",
@@ -56,16 +64,21 @@ export function costDocOf(text: string): CostDoc | null {
   if (WILL.test(s)) return "will";
   if (RELEASE.test(s)) return "release";
   if (GIFT.test(s)) return "gift";
+  const share = shareFor(text, COOWNER.test(s));
+  if (share) return share === "her" ? "coownership" : "gift";
   if (LEASE.test(s)) return GDA.test(s) ? "gdaPatta" : "lease";
   if (MORTGAGE.test(s)) return "loan";
   if (REGISTRY.test(s)) return "registry";
   if (LOAN.test(s)) return "loan";
   return OTHER.test(s) ? "other" : null;
 }
+/** "bete ka naam registry me jodne ka kharcha": not the co-owner's rate, but the gift of a share. */
+export const shareOfOther = (text: string): boolean => !GIFT.test(same(text)) && shareFor(text, COOWNER.test(same(text))) === "other";
+export const SHARE_OF_OTHER = `₹${inr(COOWNER_DUTY.stamp)} + ₹${inr(COOWNER_DUTY.registration)} वाली सह-स्वामित्व की दर केवल पत्नी या पुत्री के लिए है। बेटे, पति या किसी और को हिस्सा देने के लिए दान पत्र बनता है। शुल्क उतने ही हिस्से पर लगता है, इसलिए आकार पूछने पर उतना ही लिखें (आधा हिस्सा देना हो तो आधा)।`;
 const YES_WORDS = new Set(
   (
-    "हाँ हां हा जी ठीक है हैं मुझे हमें इसी इसका इसकी का की के ये यह यही वही नई रजिस्ट्री ड्राफ्ट ड्राफ़्ट डीड विलेख पत्र दान हक त्याग पट्टा पट्टे बंधक मुक्ति वसीयत करवाना करवानी कराना करानी करना करनी करवा करा कर दो दीजिए दे बनवाना बनवानी बनवा बना बनाओ बनाना बनानी चाहिए शुरू करें करो करिए " +
-    "haan han ha ji theek thik hai h ok okay yes mujhe hame hume hamen isi iska iski ka ki ke ye yeh yahi wahi nayi nai new registry registri ragistry rjstri draft deed patra patr daan dan gift hak haq tyag patta lease bandhak mortgage em mukti vasiyat will karwana karwani karana karani karna karni karwa kara kar do dijiye de banwana banwani banwa bana banao banana banani chahiye chaiye chahie shuru karen karein kare karo start please pls plz"
+    "हाँ हां हा जी ठीक है हैं मुझे हमें इसी इसका इसकी का की के ये यह यही वही नई रजिस्ट्री ड्राफ्ट ड्राफ़्ट डीड विलेख पत्र दान हक त्याग पट्टा पट्टे बंधक मुक्ति वसीयत सह स्वामित्व सहस्वामित्व करवाना करवानी कराना करानी करना करनी करवा करा कर दो दीजिए दे बनवाना बनवानी बनवा बना बनाओ बनाना बनानी चाहिए शुरू करें करो करिए " +
+    "haan han ha ji theek thik hai h ok okay yes mujhe hame hume hamen isi iska iski ka ki ke ye yeh yahi wahi nayi nai new registry registri ragistry rjstri draft deed patra patr daan dan gift hak haq tyag patta lease bandhak mortgage em mukti vasiyat will co ownership coownership seh sah saha swamitva swamitv svamitva karwana karwani karana karani karna karni karwa kara kar do dijiye de banwana banwani banwa bana banao banana banani chahiye chaiye chahie shuru karen karein kare karo start please pls plz"
   )
     .normalize("NFC")
     .split(" "),
@@ -80,13 +93,20 @@ export function wantsThisOne(text: string): boolean {
 export function withoutDoc(text: string): string {
   let s = normDigits(text).normalize("NFC");
   const own = any("विलेख", "डीड", "deed", "रेट", "\\d+\\s*(?:साल|वर्ष|saal|sal|years?|महीने|महीना|माह|mahine|mahina|months?)", "किराय[ाे]", "kiraya", "kiraye", "rent", "इस(?:ी|का|की|के)?", "isk[aie]", "isi", "करें", "करे", "kare", "तो", "to", "banwana", "बनवान[ाी]");
-  for (const re of [RECONVEYANCE, WILL, RELEASE, GIFT, LEASE, MORTGAGE, LOAN, own]) s = s.replace(new RegExp(re.source, "gi"), " ");
+  for (const re of [RECONVEYANCE, WILL, RELEASE, GIFT, COOWNER, LEASE, MORTGAGE, LOAN, own]) s = s.replace(new RegExp(re.source, "gi"), " ");
   return s;
 }
 
+const JOINS = any(
+  "(?:बेटे|बेटा|बेटों|लड़के|लड़का|पुत्र|भाई|पति|बहू|पोते|पोता|पोती|माँ|मां|माता|पिता|पापा|बहन)\\s*(?:जी\\s*)?(?:को|का|की|के)", "(?:bet[ae]|ladk[ae]|putra|son|bhai|brother|pati|husband|bahu|pot[aei]|maa|mata|mummy|papa|pita|father|mother|bahan|behen|sister)\\s*(?:ji\\s*)?(?:ko|ka|ki|ke)",
+  "नाम", "naa?m", "name", "जोड़\\S*", "जुड़\\S*", "शामिल", "jod\\S*", "jud\\S*", "add", "sha+mil", "हिस्स\\S*", "भागीदार", "साझेदार", "his+[ae]\\S*", "share", "bhagidaa?r", "saa?jhedaa?r", "बना\\S*", "bana\\S*", "भी", "bhi",
+);
+/** "पति का नाम मकान में जोड़ने की फीस": what is left when the wish is taken out, so that only a place can be read in it. */
+export const withoutShare = (text: string): string => withoutDoc(normDigits(text).normalize("NFC").replace(new RegExp(JOINS.source, "gi"), " "));
+
 /** The answer to the cost menu: its number, or the document's name. */
 export function readCostDoc(text: string): CostDoc | null {
-  const n = /^\s*([1-9])\s*[.)।]?\s*$/.exec(normDigits(text))?.[1];
+  const n = /^\s*([1-9]|10)\s*[.)।]?\s*$/.exec(normDigits(text))?.[1];
   return n ? MENU[Number(n) - 1]! : (costDocOf(text) ?? (GDA.test(same(text)) ? "gdaPatta" : null));
 }
 
@@ -164,12 +184,14 @@ export function loanText(deed: LoanDeed, amount: number, fees: WaOfficeFees, urb
   ].join("\n");
 }
 
-/** Will, reconveyance (fixed amounts); GDA lease and the rest (only the Advocate Fees are fixed). */
-export function fixedDocText(doc: "reconveyance" | "will" | "gdaPatta" | "other", fees: WaOfficeFees): string {
+const COOWNER_WHO = "पत्नी या पुत्री को अपनी संपत्ति में सह-स्वामी बनाने पर, संपत्ति की कीमत कुछ भी हो। बेटे, पति या किसी और के लिए यह दर नहीं है: उनके हिस्से का दान पत्र बनता है।";
+/** Will, reconveyance, co-ownership (fixed amounts); GDA lease and the rest (only the Advocate Fees are fixed). */
+export function fixedDocText(doc: "reconveyance" | "will" | "coownership" | "gdaPatta" | "other", fees: WaOfficeFees): string {
   if (doc === "gdaPatta" || doc === "other") return flatFeeText(doc, fees);
-  const x = doc === "will" ? WILL_DUTY : RECONVEYANCE_DUTY;
+  const x = doc === "will" ? WILL_DUTY : doc === "coownership" ? COOWNER_DUTY : RECONVEYANCE_DUTY;
   return [
     `📋 ${COST_DOC_HI[doc]} का खर्च`,
+    ...(doc === "coownership" ? [COOWNER_WHO] : []),
     x.stamp ? `स्टाम्प शुल्क: ₹${inr(x.stamp)} (तय)` : "स्टाम्प शुल्क: नहीं लगता",
     `पंजीयन शुल्क: ₹${inr(x.registration)} (तय)`,
     `*कुल सरकारी खर्च: ₹${inr(x.total)}*`,
