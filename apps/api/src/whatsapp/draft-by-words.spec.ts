@@ -139,7 +139,7 @@ describe("asked in words first (07-12: 'Draft bana doge kya sansodhan ka' went t
     await p.settle();
     expect(calls).toHaveLength(1);
     const ask = calls[0].messages[0].content.at(-1).text;
-    expect(ask).toContain("संशोधन विलेख (amendment-deed)");
+    expect(ask).toContain("संशोधन विलेख (Correction Deed)");
     expect(ask).toContain("Buyer's father name");
     expect(calls[0].messages[0].content[0].type).toBe("document");
     expect(p.sent.filter((m) => m.to === OWNER && m.document)).toHaveLength(1);

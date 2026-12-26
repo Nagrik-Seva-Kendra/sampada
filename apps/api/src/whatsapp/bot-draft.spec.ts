@@ -142,7 +142,7 @@ describe("the bot drafts a correction deed (the 07-12 sanshodhan example) and th
     expect(calls).toHaveLength(1);
     const content = calls[0].messages[0].content;
     expect(content[0]).toMatchObject({ type: "document", source: { media_type: "application/pdf" } });
-    expect(content.at(-1).text).toContain("संशोधन विलेख (amendment-deed)");
+    expect(content.at(-1).text).toContain("संशोधन विलेख (Correction Deed)");
     expect(content.at(-1).text).toContain("ramlal galat");
     expect(content.at(-1).text).toContain("CORRECTION DEED");
     expect(calls[0].system).toContain("PURE HINDI");

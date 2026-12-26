@@ -186,7 +186,7 @@ describe("a paper from his words alone", () => {
     await w.settle();
     expect(w.asks).toHaveLength(1);
     expect(w.asks[0].system).toContain("PURE HINDI");
-    expect(w.ask()).toContain("Draft a किरायानामा (lease-deed) for this request.");
+    expect(w.ask()).toContain("Draft a किरायानामा (Rent Agreement) for this request.");
     expect(w.ask()).toContain("Dukan number 4 Sadar Bazar, kiraya 5000 mahina, 11 mahine");
     expect(w.ask()).toContain("No papers were attached");
     expect(w.toOwner()).toContain("दस्तावेज़: किरायानामा");

@@ -31,7 +31,8 @@ const RESUME_AFTER_MS = 3 * 60_000;
 const RESUME_WITHIN_MS = 3 * 3600_000;
 const DRAFT_ASK_CUSTOMER = 'कृपया पढ़कर बताएं — सब सही हो तो "सही" लिखें, कुछ बदलना हो तो लिखें क्या बदलना है।';
 
-const nameOf = (kind: DraftKind): string => `${kind.hindi} (${kind.group === "deed" ? kind.archiveType : kind.english})`;
+/** Not the kind under which the archive files it: a co-ownership deed lies there with the gift deeds, and the draft would speak of a gift. */
+const nameOf = (kind: DraftKind): string => `${kind.hindi} (${kind.english})`;
 
 /** The drafting as the health page tells it: how many since the start, how many without a text, and the last one's kind. */
 const tally = { written: 0, failed: 0, last: "" };

@@ -52,7 +52,7 @@ ${LANGUAGE[lang]}
 
 STYLE: short, clean, readable. Limited clauses, only what this paper needs, plain words a customer understands. No padding, no repeated recitals, no headings nobody needs. Dates DD-MM-YYYY. Money in figures and words.
 
-FACTS: use only facts in the customer's papers, the request data and the instruction. Never invent a name, number, area, date, amount, event or reason, and never write something only because it would help him: a reply, an affidavit and an application hold true facts alone. Anything missing or unreadable: write ________ (8 underscores) in its place and list it under FILL. Aadhaar: only the last four digits (XXXX XXXX 1234). Do not write any stamp duty or fee amount. The date of signing is ________ unless given; never an earlier date than today, whatever he asks.
+FACTS: use only facts in the customer's papers, the request data and the instruction. Never invent a name, number, area, date, amount, event or reason, and never write something only because it would help him: a reply, an affidavit and an application hold true facts alone. What such a paper usually states but nobody told (used nowhere else, no earlier application, no loan or case on the property) may stand where the paper needs it, and goes into NOTES to be asked before signing. Anything missing or unreadable: write ________ (8 underscores) in its place and list it under FILL. Aadhaar: only the last four digits (XXXX XXXX 1234). Do not write any stamp duty or fee amount. The date of signing is ________ unless given; never an earlier date than today, whatever he asks.
 Identity cards among the papers: take name, father's or husband's name and address from them.
 
 ${HOUSE[lang]}
