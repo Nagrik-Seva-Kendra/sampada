@@ -7,6 +7,8 @@ import { WaConnectionService } from "./wa-connection.service.js";
 import { Module } from "@nestjs/common";
 import { AttendanceModule } from "../attendance/attendance.module.js";
 import { ColonyModule } from "../colony/colony.module.js";
+import { SelfCheckController } from "./self-check.controller.js";
+import { SelfCheckService } from "./self-check.service.js";
 import { StaffModeService } from "./staff-mode.service.js";
 import { RegistryJobsService } from "./registry-jobs.service.js";
 import { CallbackService } from "./callback.service.js";
@@ -24,6 +26,8 @@ import { BotDraftService } from "./bot-draft.service.js";
 import { DraftPayController } from "./draft-pay.controller.js";
 import { DraftPayService } from "./draft-pay.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
+import { MunshiOrderController } from "./munshi-order.controller.js";
+import { MunshiOrderService } from "./munshi-order.service.js";
 import { FrontDoorService } from "./front-door.service.js";
 import { AiChatService } from "./ai-chat.service.js";
 import { AnswerAllService } from "./answer-all.service.js";
@@ -43,7 +47,7 @@ import { WhatsappService } from "./whatsapp.service.js";
 
 @Module({
   imports: [TasksModule, WaMessagingModule, AttendanceModule, ColonyModule],
-  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController, DraftPayController],
+  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController, DraftPayController, MunshiOrderController, SelfCheckController],
   providers: [
     WhatsappService,
     WhatsappBootstrapService,
@@ -52,6 +56,8 @@ import { WhatsappService } from "./whatsapp.service.js";
     DraftIntakeService,
     BotDraftService,
     DraftPayService,
+    MunshiOrderService,
+    SelfCheckService,
     DeedExtractorService,
     GuidelineLookupService,
     IdCardExtractorService,

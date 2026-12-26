@@ -127,13 +127,14 @@ export function parseDraftAnswer(text: string): DraftAnswer | null {
 export type DraftCommand =
   | { kind: "send"; ref: string | null; free?: boolean }
   | { kind: "change"; ref: string | null; change: string; lang?: DraftLang }
-  | { kind: "cancel"; ref: string | null };
+  | { kind: "cancel"; ref: string | null }
+  | { kind: "again"; ref: string | null };
 
 /**
  * The owner on a bot draft: "ड्राफ्ट AB12CD भेजो" / "draft ok" → to the customer (who is asked for the fee first, see
  * draft-pay.ts); "ड्राफ्ट AB12CD मुफ़्त भेजो" → without the fee;
  * "ड्राफ्ट AB12CD बदलो पिता का नाम ..." → redrafted; "ड्राफ्ट AB12CD English" → the same in the other language;
- * "ड्राफ्ट AB12CD रद्द" → dropped.
+ * "ड्राफ्ट AB12CD रद्द" → dropped; "ड्राफ्ट AB12CD दोबारा" → written from the beginning.
  * The ref may be left out when only one draft waits.
  */
 export function parseDraftCommand(text: string): DraftCommand | null {
@@ -150,6 +151,7 @@ export function parseDraftCommand(text: string): DraftCommand | null {
   if (/^(भेजो|भेज\s*दो|bhejo|bhej\s*do|send|ok|okay|ठीक(\s*है)?|thik(\s*hai)?|theek(\s*hai)?|हाँ|हां|haan|han|ha|yes|sahi|सही)[\s.।!]*$/i.test(rest)) return { kind: "send", ref, ...(free ? { free: true } : {}) };
   if (free) return null;
   if (/^(रद्द|radd|cancel|हटाओ|hatao|मत\s*भेजो|mat\s*bhejo)[\s.।!]*$/i.test(rest)) return { kind: "cancel", ref };
+  if (/^(?:दोबारा|दुबारा|फिर\s*से|(?:do|du)bara|phir\s*se|fir\s*se|again|retry)(?:\s*(?:बनाओ|बना\s*दो|करो|banao|bana\s*do|karo))?[\s.।!]*$/i.test(rest)) return { kind: "again", ref };
   const other = readLang(rest, false);
   if (other) return { kind: "change", ref, change: TRANSLATE[other], lang: other };
   const c = rest.match(/^(?:बदलो|बदलें|बदल\s*दो|badlo|badal\s*do|change|सुधारो|sudharo|ठीक\s*करो|thik\s*karo)\s*[:：\-–]?\s*([\s\S]{3,})$/i);
@@ -204,9 +206,11 @@ export async function deedDocx(text: string, lang: DraftLang = "hi"): Promise<Bu
   return Packer.toBuffer(doc);
 }
 
-/** The message to the owner with the draft. */
-export function ownerDraftText(ref: string, kindHindi: string, a: DraftAnswer, customer: string, send: string[] = [`ग्राहक को भेजना हो: ड्राफ्ट ${ref} भेजो`], lang: DraftLang = "hi"): string {
-  const out = [`📝 बॉट ने ड्राफ्ट बनाया — अनुरोध ${ref} (${kindHindi}, ${LANG_HI[lang]}), ग्राहक ${customer}`];
+/** The message to the owner with the draft. `app` = munshi ji wrote it in the app; what the customer told him stands below. */
+export function ownerDraftText(ref: string, kindHindi: string, a: DraftAnswer, customer: string, send: string[] = [`ग्राहक को भेजना हो: ड्राफ्ट ${ref} भेजो`], lang: DraftLang = "hi", app?: { said: string }): string {
+  const out = [`${app ? "📲 ऐप में मुंशी जी ने" : "📝 बॉट ने"} ड्राफ्ट बनाया — अनुरोध ${ref} (${kindHindi}, ${LANG_HI[lang]}), ग्राहक ${customer}`];
+  const said = app?.said.replace(/\s+/g, " ").trim() ?? "";
+  if (said) out.push("", `ग्राहक ने बताया था: ${said.length > 700 ? `${said.slice(0, 700)} ...` : said}`);
   if (a.fill.length) out.push("", "भरना बाकी:", ...a.fill.slice(0, 8).map((f) => `• ${f}`), ...(a.fill.length > 8 ? [`• और ${a.fill.length - 8} जगह (फ़ाइल में पीले रंग से दिखेंगी)`] : []));
   if (a.notes.length) out.push("", "ध्यान दें:", ...a.notes.map((n) => `• ${n}`));
   const other = lang === "en" ? "Hindi" : "English";

@@ -12,6 +12,8 @@ import { asksDraftPrice, feeLine, readsPaid } from "./draft-pay.js";
 import { DraftPayService } from "./draft-pay.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
+import { munshiRefIn } from "./munshi-order.js";
+import { MunshiOrderService } from "./munshi-order.service.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
 import { looksLikeQuestion } from "./customer-faq.js";
 import { costAsked, docCostAsked } from "./cost-docs.js";
@@ -62,6 +64,7 @@ export class WhatsappService {
     @Optional() private readonly speech?: SpeechService,
     @Optional() private readonly tongues?: TongueService,
     @Optional() private readonly pay?: DraftPayService,
+    @Optional() private readonly orders?: MunshiOrderService,
   ) {
     // An answer that has to be looked up takes some seconds: he is told at once.
     this.front.looking = async (phone) => this.send(phone, [LOOKING], this.tongueFor(phone));
@@ -166,7 +169,7 @@ export class WhatsappService {
       }
       let testing = await this.owner.inCustomerTest(from);
       // The app's WhatsApp button pressed on the owner's own phone: he is trying it as a customer.
-      if (!testing && readAppMessage(body)) {
+      if (!testing && (readAppMessage(body) || munshiRefIn(body))) {
         await this.send(from, await this.owner.handle(from, { type: "text", text: "ग्राहक मोड" }));
         testing = true;
       }
@@ -423,6 +426,17 @@ export class WhatsappService {
     let text = batch.texts.map((t) => t.trim()).filter(Boolean).join("\n");
     const ctx = { phone: from, name: batch.name };
     const every = answerAllFor(from);
+    // The number of a draft that munshi ji has written in the app: an order, whatever else is open with him.
+    const ordered = this.orders ? munshiRefIn(text) : null;
+    if (ordered && !(await this.front.isBlocked(from))) {
+      if (every) this.tongues?.hear(from, text);
+      const replies = await this.orders!.take(ctx, ordered);
+      await this.send(from, replies, this.tongueFor(from));
+      await this.linkTask(from);
+      await this.afterReply(from);
+      this.log.log(`text batch from ${maskPhone(from)} messages=${batch.texts.length} route=munshi-order replies=${replies.length}`);
+      return;
+    }
     if (every && this.tongues) text = await this.tongues.read(this.tongues.hear(from, text), text);
     let route: string;
     let replies: string[];

@@ -20,7 +20,7 @@ import { type GuidelineResult, GuidelineLookupService } from "./guideline-lookup
 import { IdCardExtractorService } from "./id-card-extractor.service.js";
 import { type FlowIntent, IntentClassifierService } from "./intent-classifier.service.js";
 import { idWarningsFor, mapIdRead } from "./id-cards.js";
-import { alertMessage } from "./wa-alerts.js";
+import { alertMessage, requestLink } from "./wa-alerts.js";
 import { isRegistryStep, REGISTRY_KEEP, registryAnswer, registryAsk, registryNext, registrySummaryLines } from "./registry-flow.js";
 import { istToday, registryRules } from "./registry-date.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
@@ -28,7 +28,8 @@ import { BotDraftService } from "./bot-draft.service.js";
 import { COST_DOC_HI, type CostDoc, DONE_MS } from "./cost-docs.js";
 import { namedKind, ordersAnother, wantsDeedMade } from "./document-words.js";
 import { documentById, type DraftKind, LANG_HI, ofKind } from "./documents.js";
-import { askNext, detailQuestion, type DraftTalk, draftLine, LANG_ASK, langInside, paperAck, readLang, safeWords, saysDone, saysNoPapers, TALK_FILES_MS, talkKind, tellsStory, WHEN_READY, withDetail } from "./draft-talk.js";
+import { askNext, detailQuestion, type DraftTalk, draftLine, LANG_ASK, langInside, paperAck, readLang, safeWords, saysDone, saysNoPapers, TALK_FILES_MS, TALK_MS, talkKind, tellsStory, WHEN_READY, withDetail } from "./draft-talk.js";
+import { paperForCheck } from "./munshi-order.js";
 import { isGreeting } from "./wa-smart.js";
 import { SatisfactionService } from "./satisfaction.service.js";
 import { decrypt, encrypt, mask } from "./pii-crypto.js";
@@ -533,11 +534,17 @@ export class DraftIntakeService {
     const last: any = await this.prisma.draftIntake.findFirst({ where: { organizationId: this.orgId, phone, status: "SUBMITTED" }, orderBy: { updatedAt: "desc" } }).catch(() => null);
     const data: any = { ...(last?.data ?? {}) };
     const at = Number(data.submittedAt ?? 0);
-    if (!last || data.deedType !== "other" || !at || Date.now() - at > LATE_PAGE_MS || last.closedAt) return null;
+    // A draft ordered from the app was written without a paper: they are sent for the check, also some hours later.
+    const toCheck = !!data.munshiRef && data.botDraft?.status === "AWAITING_OWNER";
+    if (!last || data.deedType !== "other" || !at || Date.now() - at > (toCheck ? TALK_MS : LATE_PAGE_MS) || last.closedAt) return null;
     data.extraDocs = [...(data.extraDocs ?? []), file.key];
     await this.save(last.id, { data });
     const ref = String(last.id).slice(-6).toUpperCase();
     const joined = `${paperAck(this.pages(last, data))} यह अनुरोध ${ref} में जोड़ दिया।`;
+    if (toCheck) {
+      if (this.pages(last, data) === 1) await this.outbox.alertOwners(paperForCheck(ref, requestLink(last.id))).catch(() => undefined);
+      return [joined];
+    }
     if (this.botDraft.stillWaits(last.id)) {
       this.botDraft.soon(last.id);
       return [joined];

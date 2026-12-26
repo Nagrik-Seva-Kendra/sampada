@@ -25,13 +25,30 @@ const waitMs = (): number => {
   const n = Number(process.env.WA_DRAFT_WAIT_MS ?? (process.env.NODE_ENV === "test" ? 0 : 40_000));
   return Number.isFinite(n) && n >= 0 ? n : 40_000;
 };
+/** The model was busy or not reached: tried again after these pauses, then the owner is told. */
+const AGAIN_MS = process.env.NODE_ENV === "test" ? [1, 1] : [45_000, 180_000];
 const RESUME_AFTER_MS = 3 * 60_000;
 const RESUME_WITHIN_MS = 3 * 3600_000;
 const DRAFT_ASK_CUSTOMER = 'कृपया पढ़कर बताएं — सब सही हो तो "सही" लिखें, कुछ बदलना हो तो लिखें क्या बदलना है।';
 
+const nameOf = (kind: DraftKind): string => `${kind.hindi} (${kind.group === "deed" ? kind.archiveType : kind.english})`;
+
+/** The drafting as the health page tells it: how many since the start, how many without a text, and the last one's kind. */
+const tally = { written: 0, failed: 0, last: "" };
+const note = (ok: boolean, kind: DraftKind, lang: DraftLang): void => {
+  tally[ok ? "written" : "failed"]++;
+  tally.last = `${kind.id} ${lang}${ok ? "" : " failed"}, ${new Date().toISOString().slice(0, 16)}Z`;
+};
+export const draftState = (): string => (tally.last ? `${tally.written} written, ${tally.failed} failed, last: ${tally.last}` : "none yet");
+
+const strayNote = (deed: string, lang: DraftLang): string[] => {
+  const stray = strayWords(deed, lang);
+  return stray.length ? [`${lang === "en" ? "अंग्रेज़ी ड्राफ्ट में हिंदी" : "हिंदी ड्राफ्ट में अंग्रेज़ी"} के शब्द रह गए: ${stray.join(", ")}`] : [];
+};
+
 /** Request data the model may see: no file keys, no ID card files, Aadhaar to the last 4 digits. */
 export function factsForModel(data: Record<string, unknown>): string {
-  const skip = /^(docs|extraDocs|idFiles|draftReview|draftPay|botDraft|tapChoices|lastPrompt|geo|docKind|draftLang|requestedDeed|otherDetail|submittedAt|noDraft)/;
+  const skip = /^(docs|extraDocs|idFiles|draftReview|draftPay|botDraft|tapChoices|lastPrompt|geo|docKind|draftLang|requestedDeed|otherDetail|submittedAt|noDraft|munshiRef)/;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data ?? {})) {
     if (skip.test(k) || v == null || v === "") continue;
@@ -113,9 +130,25 @@ export class BotDraftService implements OnModuleInit {
   start(requestId: string, change?: string, lang?: DraftLang): void {
     if (!this.enabled() || this.running.has(requestId)) return;
     this.running.add(requestId);
-    void this.draft(requestId, change, lang)
-      .catch((e) => this.log.error(`bot draft ${requestRef(requestId)} failed: ${e?.message ?? "error"}`))
+    void this.tries(requestId, change, lang)
+      .catch((e) => this.log.error(`bot draft ${requestRef(requestId)}: ${e?.message ?? "error"}`))
       .finally(() => this.running.delete(requestId));
+  }
+
+  private async tries(requestId: string, change?: string, lang?: DraftLang): Promise<void> {
+    const ref = requestRef(requestId);
+    for (let n = 0; ; n++) {
+      try {
+        await this.draft(requestId, change, lang);
+        return;
+      } catch (e: any) {
+        this.log.error(`bot draft ${ref} failed: ${e?.message ?? "error"}`);
+        if (n >= AGAIN_MS.length) break;
+        await new Promise((r) => setTimeout(r, AGAIN_MS[n]));
+      }
+    }
+    if (!change) await this.noDraft(requestId);
+    await this.outbox.alertOwners(`⚠️ अनुरोध ${ref} का ड्राफ्ट अभी नहीं बन पाया, AI से जवाब नहीं आया। थोड़ी देर बाद लिखें: ${change ? `ड्राफ्ट ${ref} बदलो ${change.slice(0, 200)}` : `ड्राफ्ट ${ref} दोबारा`}`).catch(() => undefined);
   }
 
   async draft(requestId: string, change?: string, wanted?: DraftLang): Promise<boolean> {
@@ -127,41 +160,20 @@ export class BotDraftService implements OnModuleInit {
     const lang: DraftLang = wanted ?? (data.draftLang === "en" || (!data.draftLang && langInside(`${data.requestedDeed ?? ""} ${data.otherDetail ?? ""}`) === "en") ? "en" : "hi");
     const prev: string | null = change ? await this.currentText(row) : null;
 
-    const content: any[] = [];
-    let keys: string[] = [];
-    const old: string[] = []; // names and numbers of the examples: none of them may come out in the new deed
     // All his papers; on a change only the pages that came after the draft was written.
     const seen: string[] = prev ? (data.botDraft?.seen ?? this.keysOf(row, data)) : [];
     const files = await this.files(row, data, seen);
-    keys = files.map((f) => f.key);
-    content.push(...files.map((f) => f.block));
-    if (!prev) {
-      const example = kind.example && (await this.example(row.organizationId, kind.archiveType, aiPropertyTypeOf(row.deed?.property?.propertyType)));
-      if (example) {
-        content.push({ type: "text", text: `ARCHIVE EXAMPLE (${kind.archiveType}, personal details masked):\n${example.text}` });
-        old.push(...example.originals);
-      }
-    }
-    const name = `${kind.hindi} (${kind.group === "deed" ? kind.archiveType : kind.english})`;
-    const ask = prev
-      ? `Here is the current draft of a ${name}. The owner asks for this change: "${change}". Apply only that change (and anything it necessarily affects), keep everything else as it is, keep to the language of the instructions, and answer in the same format.${keys.length ? ` The customer has sent ${keys.length} more page(s) since then, attached above: take over what they say.` : ""}\n\n${paperNotes(kind)}\n\nCURRENT DRAFT:\n${prev}`
-      : [
-          `Draft a ${name} for this request.`,
-          paperNotes(kind),
-          data.requestedDeed ? `Customer asked for: "${String(data.requestedDeed).slice(0, 600)}"` : "",
-          data.otherDetail ? `Customer's instruction (what the paper must do / what to correct): "${String(data.otherDetail).slice(0, 4000)}"` : "",
-          change ? `The office's owner has seen an earlier draft and asks for this: "${change.slice(0, 1500)}". It comes before everything else.` : "",
-          row.deed ? `Details already read from the customer's old registry: ${JSON.stringify(row.deed).slice(0, 4000)}` : "",
-          `Request data (from the WhatsApp questions): ${factsForModel(data)}`,
-          `Today is ${indianDate(new Date())}.`,
-          keys.length ? `The customer's papers are attached above: ${keys.length} file(s), numbered from 1 in that order.` : "No papers were attached: leave every unknown fact as ________.",
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-    content.push({ type: "text", text: ask });
+    const keys = files.map((f) => f.key);
+    const { content, old } = prev
+      ? { old: [], content: [...files.map((f) => f.block), { type: "text", text: `Here is the current draft of a ${nameOf(kind)}. The owner asks for this change: "${change}". Apply only that change (and anything it necessarily affects), keep everything else as it is, keep to the language of the instructions, and answer in the same format.${keys.length ? ` The customer has sent ${keys.length} more page(s) since then, attached above: take over what they say.` : ""}\n\n${paperNotes(kind)}\n\nCURRENT DRAFT:\n${prev}` }] }
+      : await this.firstAsk(row.organizationId, kind, data, row.deed, files, change);
 
-    const res = await this.call(content, lang, kind);
+    const res = await this.call(content, lang, kind).catch((e) => {
+      note(false, kind, lang);
+      throw e;
+    });
     const answer = parseDraftAnswer(res.text);
+    note(!!answer, kind, lang);
     if (!answer) {
       this.log.warn(`bot draft ${ref}: no deed in the answer (stop=${res.stopReason})`);
       await this.noDraft(row.id);
@@ -175,12 +187,49 @@ export class BotDraftService implements OnModuleInit {
       return true;
     }
     if (res.stopReason === "max_tokens") answer.notes.unshift("ड्राफ्ट बहुत लंबा होने से बीच में कट गया है, पूरा नहीं है।");
-    const stray = strayWords(answer.deed, lang);
-    if (stray.length) answer.notes.push(`${lang === "en" ? "अंग्रेज़ी ड्राफ्ट में हिंदी" : "हिंदी ड्राफ्ट में अंग्रेज़ी"} के शब्द रह गए: ${stray.join(", ")}`);
+    answer.notes.push(...strayNote(answer.deed, lang));
     if (old.length && leakCount(answer.deed, old, [JSON.stringify([row.deed ?? {}, data])]) > 0) answer.notes.unshift("पुराने ड्राफ्ट का कोई नाम या नंबर इसमें आ गया हो सकता है, भेजने से पहले पूरा पढ़ लें।");
     await this.deliverToOwner(row, ref, kind, lang, answer, answer.cards.map((n) => keys[n - 1]).filter((k): k is string => !!k), [...seen, ...keys]);
     this.log.log(`bot draft ${ref}: ok (${kind.id}, ${lang}) in=${res.inputTokens} out=${res.outputTokens}${change ? " (changed)" : ""}`);
     return true;
+  }
+
+  /** What the model is asked for a new paper; `old` = names and numbers of the office's example: none of them may come out in it. */
+  private async firstAsk(organizationId: string, kind: DraftKind, data: any, deed: any, files: { block: any }[], change?: string): Promise<{ content: any[]; old: string[] }> {
+    const content: any[] = files.map((f) => f.block);
+    const example = kind.example ? await this.example(organizationId, kind.archiveType, aiPropertyTypeOf(deed?.property?.propertyType)) : null;
+    if (example) content.push({ type: "text", text: `ARCHIVE EXAMPLE (${kind.archiveType}, personal details masked):\n${example.text}` });
+    const ask = [
+      `Draft a ${nameOf(kind)} for this request.`,
+      paperNotes(kind),
+      data.requestedDeed ? `Customer asked for: "${String(data.requestedDeed).slice(0, 600)}"` : "",
+      data.otherDetail ? `Customer's instruction (what the paper must do / what to correct): "${String(data.otherDetail).slice(0, 4000)}"` : "",
+      change ? `The office's owner has seen an earlier draft and asks for this: "${change.slice(0, 1500)}". It comes before everything else.` : "",
+      deed ? `Details already read from the customer's old registry: ${JSON.stringify(deed).slice(0, 4000)}` : "",
+      `Request data (from the WhatsApp questions): ${factsForModel(data)}`,
+      `Today is ${indianDate(new Date())}.`,
+      files.length ? `The customer's papers are attached above: ${files.length} file(s), numbered from 1 in that order.` : "No papers were attached: leave every unknown fact as ________.",
+    ];
+    content.push({ type: "text", text: ask.filter(Boolean).join("\n\n") });
+    return { content, old: example?.originals ?? [] };
+  }
+
+  /**
+   * For the self-check (self-check.service.ts): a paper for invented people, asked for and read exactly as a
+   * customer's. Nothing is stored, nobody is told. A text that has something of the office's example in it is held back.
+   */
+  async sample(kind: DraftKind, lang: DraftLang, says: string): Promise<{ answer: DraftAnswer | null; stray: string[]; leak: boolean; example: boolean; stop: string | null; inTokens: number; outTokens: number }> {
+    const data = { deedType: "other", docKind: kind.id, requestedDeed: kind.hindi, otherDetail: says, draftLang: lang };
+    const { content, old } = await this.firstAsk(process.env.WA_DEFAULT_ORG_ID ?? "", kind, data, null, []);
+    const res = await this.call(content, lang, kind);
+    const answer = parseDraftAnswer(res.text);
+    const leak = !!answer?.deed && old.length > 0 && leakCount(answer.deed, old, [JSON.stringify(data)]) > 0;
+    return { answer: answer && leak ? { ...answer, deed: "" } : answer, stray: answer ? strayWords(answer.deed, lang) : [], leak, example: old.length > 0, stop: res.stopReason ?? null, inTokens: res.inputTokens, outTokens: res.outputTokens };
+  }
+
+  /** A draft that munshi ji has written in the app (munshi-order.service.ts): to the owner, as if it had been written here. */
+  async adopt(row: any, kind: DraftKind, lang: DraftLang, answer: DraftAnswer, said: string): Promise<void> {
+    await this.deliverToOwner(row, requestRef(row.id), kind, lang, { ...answer, notes: [...answer.notes, ...strayNote(answer.deed, lang)] }, [], [], { said });
   }
 
   /** The owner knows that he gets none for this request: it is not tried again by itself. */
@@ -189,8 +238,8 @@ export class BotDraftService implements OnModuleInit {
     if (fresh) await this.prisma.draftIntake.update({ where: { id }, data: { data: { ...(fresh.data ?? {}), noDraft: true } } });
   }
 
-  /** Stores the deed (review pending), the Word file, and sends both to the owner. */
-  private async deliverToOwner(row: any, ref: string, kind: DraftKind, lang: DraftLang, a: DraftAnswer, cards: string[], seen: string[]): Promise<void> {
+  /** Stores the deed (review pending), the Word file, and sends both to the owner. `app` = munshi ji wrote it in the app, from these words. */
+  private async deliverToOwner(row: any, ref: string, kind: DraftKind, lang: DraftLang, a: DraftAnswer, cards: string[], seen: string[], app?: { said: string }): Promise<void> {
     const kindHindi = kind.hindi;
     const buf = await deedDocx(a.deed, lang);
     const key = `whatsapp/${row.organizationId}/drafts/${row.id}-bot-${Date.now()}.docx`;
@@ -205,12 +254,12 @@ export class BotDraftService implements OnModuleInit {
             id: deedId,
             organizationId: row.organizationId,
             type: kind.archiveType,
-            title: `${kindHindi} — अनुरोध ${ref} (बॉट ड्राफ्ट)`,
+            title: `${kindHindi} — अनुरोध ${ref} (${app ? "मुंशी जी, ऐप" : "बॉट ड्राफ्ट"})`,
             content: a.deed,
             status: "active",
             aiDraftStatus: "REVIEW_PENDING",
             createdById: owner.userId,
-            createdByName: "WhatsApp बॉट",
+            createdByName: app ? "मुंशी जी (ऐप)" : "WhatsApp बॉट",
             createdByRole: "OWNER",
             createdAt: new Date(),
           } as any,
@@ -232,7 +281,7 @@ export class BotDraftService implements OnModuleInit {
       data: { data, ...(deedId && !fresh.deedTemplateId ? { deedTemplateId: deedId } : {}) },
     });
     const pay = (await this.pay?.settings(row.organizationId).catch(() => null)) ?? null;
-    const text = ownerDraftText(ref, kindHindi, a, fullPhone(row.phone), sendLines(pay, ref, data.draftPay), lang);
+    const text = ownerDraftText(ref, kindHindi, a, fullPhone(row.phone), sendLines(pay, ref, data.draftPay), lang, app);
     for (const to of await this.outbox.ownerNumbers(row.organizationId)) {
       await this.outbox
         .send({ organizationId: row.organizationId, draftIntakeId: row.id, kind: "ALERT", to, text, document: { key, fileName: `draft-${ref}.docx`, mime: DOCX_MIME } })
@@ -252,7 +301,12 @@ export class BotDraftService implements OnModuleInit {
     }
     const ref = requestRef(row.id);
     const bd = row.data?.botDraft;
-    if (!bd?.key) return [`अनुरोध ${ref} का बॉट ड्राफ्ट नहीं बना है।`];
+    if (cmd.kind === "again") {
+      if (!this.enabled()) return ["AI सेट नहीं है (ANTHROPIC_API_KEY)।"];
+      this.start(row.id);
+      return [`🔄 अनुरोध ${ref} का ड्राफ्ट शुरू से बना रहा हूँ, 2-3 मिनट में आएगा।`];
+    }
+    if (!bd?.key) return [`अनुरोध ${ref} का बॉट ड्राफ्ट नहीं बना है। बनवाना हो तो लिखें: ड्राफ्ट ${ref} दोबारा`];
     if (cmd.kind === "cancel") {
       await this.setStatus(row, "CANCELLED");
       return [`ठीक है, अनुरोध ${ref} का ड्राफ्ट ग्राहक को नहीं भेजा जाएगा।`];

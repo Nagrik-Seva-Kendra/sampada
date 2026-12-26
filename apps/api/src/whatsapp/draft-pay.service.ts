@@ -210,6 +210,11 @@ export class DraftPayService {
     return !!row && this.again(row, true, now);
   }
 
+  /** The ways to pay once more, because he asked about this draft; false = they could not go. */
+  once(row: any, now = new Date()): Promise<boolean> {
+    return this.again(row, false, now);
+  }
+
   private async again(row: any, first: boolean, now: Date): Promise<boolean> {
     if ((await this.bring(row, await this.settings(row.organizationId), first)) !== "now") return false;
     await this.mark(row, { ...row.data.draftPay, sentAt: now.toISOString() });
