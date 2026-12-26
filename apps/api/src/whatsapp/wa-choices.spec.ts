@@ -15,6 +15,8 @@ describe("which replies become tap menus", () => {
   it("every numbered menu the bot sends", () => {
     expect(ids(MENU_TEXT)).toEqual(["1", "2", "3", "4"]);
     expect(ids(menuText(true))).toEqual(["1", "2", "3", "4", "5"]);
+    expect(ids(menuText(false, true))).toEqual(["1", "2", "3", "4"]);
+    expect(choicesOf(menuText(true, true))?.body).toMatch(/^नमस्ते! 🙏 मैं मुंशी जी हूँ[\s\S]*सीधे लिखिए या बोल कर भेजिए।\nया नंबर लिखें:$/);
     expect(ids(COST_KIND_ASK)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
     expect(ids(GUIDE_ASK_TYPE)).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
     expect(ids(GUIDE_ASK_LIFT)).toEqual(["1", "2"]);

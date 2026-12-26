@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { conveyanceParts, partsTotal } from "./guideline/calculator.js";
+import { kinDeedDuty } from "./guideline/deed-duty.js";
 import { ANSWER_ALL_SYSTEM, answerAllFor, answerFromBook, askAgain, commas, fillSums, lawAsk, lawTail, lawText, linesWith, parseAnswer, plainDigits, strayFigures, tongueAsked, tongueOf, workOut } from "./law-answer.js";
 import { LAW_BOOK, type LawId, lawNote } from "./law-book.js";
 
@@ -61,12 +63,14 @@ describe("the reply in its parts", () => {
   });
 
   it("words, law, what to do", () => {
-    expect(parseAnswer("हाँ, बराबर हिस्सा है।\n===\nlaw: DAUGHTER, HEIRS\ndo: none")).toEqual({ text: "हाँ, बराबर हिस्सा है।", law: ["DAUGHTER", "HEIRS"], act: "none" });
+    expect(parseAnswer("हाँ, बराबर हिस्सा है।\n===\nlaw: DAUGHTER, HEIRS\ndo: none")).toEqual({ text: "हाँ, बराबर हिस्सा है।", law: ["DAUGHTER", "HEIRS"], act: "none", find: "" });
+    expect(parseAnswer('तहसील में पूछिए।\n===\nlaw: none\ndo: look\nfind: "मध्यप्रदेश खसरा नकल शुल्क"')).toEqual({ text: "तहसील में पूछिए।", law: [], act: "look", find: "मध्यप्रदेश खसरा नकल शुल्क" });
+    expect(parseAnswer("===\nlaw: none\ndo: none\nfind: none").find).toBe("");
   });
   it("without the line, with unknown names and odd words", () => {
-    expect(parseAnswer("Yes.\nlaw: tds, NOSUCH\ndo: Ask")).toEqual({ text: "Yes.", law: ["TDS"], act: "ask" });
-    expect(parseAnswer("Bas itna hi.")).toEqual({ text: "Bas itna hi.", law: [], act: "none" });
-    expect(parseAnswer("===\nlaw: none\ndo: cost")).toEqual({ text: "", law: [], act: "cost" });
+    expect(parseAnswer("Yes.\nlaw: tds, NOSUCH\ndo: Ask")).toEqual({ text: "Yes.", law: ["TDS"], act: "ask", find: "" });
+    expect(parseAnswer("Bas itna hi.")).toEqual({ text: "Bas itna hi.", law: [], act: "none", find: "" });
+    expect(parseAnswer("===\nlaw: none\ndo: cost")).toEqual({ text: "", law: [], act: "cost", find: "" });
     expect(parseAnswer("a\n===\nlaw: none\ndo: hack")).toMatchObject({ act: "none" });
   });
   it("no markdown", () => expect(parseAnswer("## हाँ\n**1% TDS**\n- एक\n===\nlaw: TDS\ndo: none").text).toBe("हाँ\n*1% TDS*\n• एक"));
@@ -120,7 +124,7 @@ describe("the law book", () => {
     expect(lawNote("PAN").says).toContain("Form 60 (फ़ॉर्म 60) is filled for him on SAMPADA");
     const say = async (text: string) => answerFromBook(async () => `${text}\n===\nlaw: PAN\ndo: none`, [], "PAN नहीं है, रजिस्ट्री हो जाएगी?", "hi");
     expect(await say("हाँ, हो जाएगी। PAN न हो तो SAMPADA पर फ़ॉर्म 60 भरा जाता है। सौदा ₹45 लाख से ऊपर हो तो PAN के लिए आवेदन भी करना होगा।")).toMatchObject({ tries: 1, law: ["PAN"] });
-    expect(await say("हाँ, फ़ॉर्म 69 भर दीजिए।")).toMatchObject({ text: "", act: "ask" });
+    expect(await say("हाँ, फ़ॉर्म 69 भर दीजिए।")).toMatchObject({ text: "", act: "look", find: "PAN नहीं है, रजिस्ट्री हो जाएगी?" });
   });
 
   it("names of laws: Hindi for Hindi, English for the rest", () => {
@@ -145,9 +149,30 @@ describe("the law book", () => {
       expect(nums(lawNote(id).hi), id).toBe(nums(lawNote(id).en));
     }
   });
-  it("all of it is in the instructions, no figure of a deed's stamp duty is", () => {
+  it("all of it is in the instructions; a deed's percentages only in their own lines", () => {
     for (const id of IDS) expect(ANSWER_ALL_SYSTEM).toContain(`${id} | `);
-    expect(ANSWER_ALL_SYSTEM).not.toMatch(/9\.5\s*%|6\.75\s*%|6\.5\s*%/);
-    expect(ANSWER_ALL_SYSTEM.length).toBeLessThan(40_000);
+    const rest = ANSWER_ALL_SYSTEM.split("\n").filter((l) => !/^RATE/.test(l)).join("\n");
+    expect(rest).not.toMatch(/9\.5\s*%|6\.75\s*%|6\.5\s*%/);
+    expect(ANSWER_ALL_SYSTEM.length).toBeLessThan(62_000);
+  });
+  it("the percentages are the calculator's", () => {
+    const pct = (part: number, whole: number) => `${Math.round((part / whole) * 100000) / 1000}%`;
+    const V = 10_000_000;
+    const sale = (urban: boolean, price = 0) => partsTotal(conveyanceParts(V, urban, price));
+    const rate = lawNote("RATE").says;
+    expect(rate).toContain(`stamp duty ${pct(sale(true), V)} in a town`);
+    expect(rate).toContain(`${pct(sale(false), V)} in a village`);
+    expect(rate).toContain(`extra duty of ${pct(sale(true, 2 * V) - sale(true), V)} in a town, ${pct(sale(false, 2 * V) - sale(false), V)} in a village`);
+    const gift = (urban: boolean) => kinDeedDuty("gift", V, true, urban);
+    const kin = lawNote("RATEKIN").says;
+    expect(kin).toContain(`stamp duty ${pct(gift(true).stamp, V)} in a town, ${pct(gift(false).stamp, V)} in a village, registration fee ${pct(gift(true).registration, V)}`);
+    const release = kinDeedDuty("release", V, true, true);
+    expect(kin).toContain(`stamp duty ${pct(release.stamp, V)}, at least ₹1,000, registration fee ${pct(release.registration, V)}`);
+    expect(kinDeedDuty("release", 100, true, true).stamp).toBe(1000);
+    expect(kinDeedDuty("gift", V, false, true)).toMatchObject({ stampPct: 9.5, regPct: 3 });
+  });
+  it("a sum from those percentages is not sent: the calculator does it", async () => {
+    const a = await answerFromBook(async () => "₹{=4000000*9.5/100} स्टाम्प लगेगा।\n===\nlaw: RATE\ndo: none", [], "40 लाख की रजिस्ट्री पर स्टाम्प?", "hi");
+    expect(a).toMatchObject({ act: "cost", text: "" });
   });
 });

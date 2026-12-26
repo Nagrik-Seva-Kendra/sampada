@@ -50,13 +50,7 @@ export class CustomerQuestionsService {
     const recent = await this.prisma.waQuestion.count({ where: { organizationId: this.orgId, phone, createdAt: { gte: new Date(now.getTime() - 10 * 60_000) } } });
     // Several questions in one breath stay one question.
     if (recent >= ALERTS_PER_10_MIN) return null;
-    let row: { number: number } | null = null;
-    for (let i = 0; i < 3 && !row; i++) {
-      const last = await this.prisma.waQuestion.findFirst({ where: { organizationId: this.orgId }, orderBy: { number: "desc" }, select: { number: true } });
-      row = await this.prisma.waQuestion
-        .create({ data: { organizationId: this.orgId, number: (last?.number ?? 0) + 1, phone, text: clean }, select: { number: true } })
-        .catch(() => null); // two at once: the unique number makes one retry
-    }
+    const row = await this.numbered({ phone, text: clean });
     if (!row) return null;
     await this.outbox
       .alertOwners(
@@ -66,6 +60,30 @@ export class CustomerQuestionsService {
       .catch(() => undefined);
     this.log.log(`question #${row.number} recorded`);
     return row.number;
+  }
+
+  private async numbered(data: { phone: string; text: string; status?: "ANSWERED"; answer?: string; answeredAt?: Date }): Promise<{ number: number } | null> {
+    let row: { number: number } | null = null;
+    for (let i = 0; i < 3 && !row; i++) {
+      const last = await this.prisma.waQuestion.findFirst({ where: { organizationId: this.orgId }, orderBy: { number: "desc" }, select: { number: true } });
+      row = await this.prisma.waQuestion
+        .create({ data: { organizationId: this.orgId, number: (last?.number ?? 0) + 1, ...data }, select: { number: true } })
+        .catch(() => null); // two at once: the unique number makes one retry
+    }
+    return row;
+  }
+
+  /** The owner corrects an answer of the assistant ("सही जवाब: ..."): whoever asks this next gets his words. */
+  async teach(phone: string, question: string, answer: string, now = new Date()): Promise<string[]> {
+    if (!this.orgId) return ["संगठन सेट नहीं है (WA_DEFAULT_ORG_ID)।"];
+    const text = redactForModel(question).slice(0, 500);
+    const keys = questionKeys(text);
+    if (keys.length < 2) return ["वह सवाल बहुत छोटा था, इसलिए याद नहीं रखा जा सकता। पूरा सवाल लिखकर पूछिए, फिर सही जवाब लिखिए।"];
+    const row = await this.numbered({ phone, text, status: "ANSWERED", answer: answer.slice(0, 2000), answeredAt: now });
+    if (!row) return ["याद नहीं रख पाया, कृपया एक बार फिर लिखें।"];
+    await this.prisma.waLearnedAnswer.create({ data: { organizationId: this.orgId, questionNumber: row.number, question: text, answer: answer.slice(0, 2000), keys } });
+    this.log.log(`question #${row.number} taught by the owner`);
+    return [`🧠 याद रख लिया। अब कोई यह पूछेगा तो बॉट यही जवाब देगा:\n${answer}\n\nहटाना हो तो लिखें: भूल जाओ ${row.number}`];
   }
 
   /** The owner's command; replies for the owner. */

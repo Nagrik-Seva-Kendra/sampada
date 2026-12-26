@@ -17,8 +17,18 @@ export const MENU_TEXT =
   "4. स्टाफ से बात";
 
 export const MENU_CALL_LINE = "5. ऑफिस को कॉल / कॉल बैक";
+/** The same menu while the assistant answers every question (WA_ANSWER_ALL): first of all, just ask. */
+export const MENU_ASK_TEXT = MENU_TEXT.replace(
+  /^.*\n/,
+  "नमस्ते! 🙏 मैं मुंशी जी हूँ, नागरिक सेवा केंद्र का डिजिटल सहायक।\n" +
+    "ज़मीन, मकान, रजिस्ट्री, स्टाम्प, टैक्स: जो भी पूछना हो, सीधे लिखिए या बोल कर भेजिए।\n" +
+    "या नंबर लिखें:\n",
+);
 /** The menu; option 5 (call) only when OFFICE_CALL_NUMBER is set. */
-export const menuText = (callOn: boolean) => (callOn ? `${MENU_TEXT}\n${MENU_CALL_LINE}` : MENU_TEXT);
+export const menuText = (callOn: boolean, ask = false) => {
+  const menu = ask ? MENU_ASK_TEXT : MENU_TEXT;
+  return callOn ? `${menu}\n${MENU_CALL_LINE}` : menu;
+};
 
 export type MenuChoice = 1 | 2 | 3 | 4 | 5;
 

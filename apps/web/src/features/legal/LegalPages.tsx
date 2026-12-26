@@ -9,8 +9,8 @@ import type { ReactNode } from "react";
  */
 
 const CONTACT_EMAIL = "anujshrm325@gmail.com";
-const LAST_UPDATED_EN = "28 September 2026";
-const LAST_UPDATED_HI = "28 सितंबर 2026";
+const LAST_UPDATED_EN = "26 December 2026";
+const LAST_UPDATED_HI = "26 दिसंबर 2026";
 
 function Section({ en, hi, children }: { en: string; hi: string; children: ReactNode }) {
   return (
@@ -101,6 +101,19 @@ export function PrivacyPolicyPage() {
         <p>
           आपके द्वारा भेजे गए दस्तावेज़ (जैसे पुरानी रजिस्ट्री) पढ़ने के लिए, वह दस्तावेज़ Anthropic (Claude) API को
           भेजा जाता है, जो उसमें से संपत्ति और पक्षकारों का विवरण पढ़ता है।
+        </p>
+        <p>
+          Your questions on WhatsApp are answered by our digital assistant (Munshi ji) with the help of the same
+          service. Aadhaar numbers, PAN, phone numbers and email addresses in the message are removed before it is
+          sent. When an answer has to be looked up, search words without your name or number go to a web search. A
+          voice note is turned into text by Google's speech service and the recording is deleted right after. The
+          assistant can make mistakes: please confirm with our office before you sign or pay anything.
+        </p>
+        <p>
+          WhatsApp पर आपके सवालों के जवाब हमारा डिजिटल सहायक (मुंशी जी) इसी सेवा की मदद से देता है। भेजने से पहले संदेश में से
+          आधार नंबर, PAN, फ़ोन नंबर और ईमेल हटा दिए जाते हैं। जवाब ढूँढना पड़े तो आपके नाम या नंबर के बिना केवल खोज के शब्द
+          वेब खोज को जाते हैं। आवाज़ वाला संदेश Google की सेवा से लिखे शब्दों में बदला जाता है और रिकॉर्डिंग तुरंत हटा दी जाती है।
+          सहायक से गलती हो सकती है: हस्ताक्षर या भुगतान से पहले हमारे कार्यालय से पक्का कर लें।
         </p>
       </Section>
 

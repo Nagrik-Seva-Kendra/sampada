@@ -120,7 +120,7 @@ describe("everyday questions, in every kind of writing", () => {
     const w = faqAnswer("mahila ke naam chhoot")!.text;
     expect(w).toContain("1%");
     expect(w).toContain("3%");
-    expect(faqAnswer("stamp duty kitni hai")!.text).toContain("नगर निगम क्षेत्र 9.5%, अन्य क्षेत्र 6.5%");
+    expect(faqAnswer("stamp duty kitni hai")!.text).toContain("शहर में (नगर निगम, नगर पालिका, नगर परिषद) 9.5%, गाँव में 6.5%");
   });
 
   it("asking to ask, a real question, and office hours without the word office", () => {

@@ -56,7 +56,8 @@ const QUESTION_HINT = /\?|क्या|\bkya|\bkyaa|सकत|sakt|होगा|
 export const isGuideMeaning = (text: string): boolean => GUIDE_MEANING.test(clean(text));
 export const GUIDE_MEANING_TEXT =
   "गाइडलाइन (कलेक्टर दर) सरकार की तय की हुई संपत्ति की न्यूनतम कीमत है। स्टाम्प शुल्क गाइडलाइन मूल्य और रजिस्ट्री राशि में से जो ज़्यादा हो, उस पर लगता है।";
-const GUIDE_MEANING = /(गाइडलाइन|guideline|guide line|कलेक्टर दर|collector rate).*(क्या (होती|होता|है)|kya (hoti|hota|hai)|matlab|मतलब|what is|meaning)|(what is|meaning of).*(guideline|collector rate)/i;
+const GUIDE_MEANING =
+  /(गाइडलाइन|guideline|guide line|(?:कलेक्टर|सर्किल|सर्कल|सरकारी) (?:दर|रेट)|(?:collector|circle|sarkari) (?:rate|dar)).*(क्या (होती|होता|है)|kya (hoti|hota|hai)|matlab|मतलब|what is|meaning)|(what is|meaning of).*(guideline|(?:collector|circle) rate)/i;
 const KHASRA = /खसरा|khasra|खतौनी|khatauni|नक्शा|naksha|bhulekh|भूलेख|b-?1\b|बी-?1/i;
 const OWNER_WORD = /seller|सेलर|विक्रेता|बेचने वाल|bechne wal|मालिक|malik|owner|जिसके नाम|jiske naam|पिता|पापा|papa|father|dada|दादा|दादी|dadi|नाना|nana|ससुर|sasur|पति|pati|husband|मां|माँ|maa|mother/i;
 const DIED = /\bmar (gay|gaye|gai|chuk)|मर (गय|गए|गई|चुक)|मृत्यु|mrityu|death|देहांत|dehant|dehaant|निधन|nidhan|expire|guzar|गुज़र|गुजर|स्वर्गवास|swargwas|nahi rahe|नहीं रहे|died|passed away|\bdead\b/i;
@@ -193,7 +194,7 @@ export function faqAnswer(text: string): FaqAnswer | null {
         "जी हाँ, महिला के नाम रजिस्ट्री पर पंजीयन शुल्क कम लगता है:\n" +
         "• केवल महिला क्रेता: पंजीयन शुल्क 1%\n" +
         "• पुरुष या संयुक्त नाम: पंजीयन शुल्क 3%\n" +
-        "स्टाम्प शुल्क जगह के हिसाब से लगता है (नगर निगम क्षेत्र 9.5%, अन्य क्षेत्र 6.5%)।\n" +
+        "स्टाम्प शुल्क जगह के हिसाब से लगता है: शहर में (नगर निगम, नगर पालिका, नगर परिषद) 9.5%, गाँव में 6.5%।\n" +
         "अपनी राशि का पूरा अनुमान: राशि लिखें, जैसे 20 लाख।",
     };
   }
@@ -202,7 +203,7 @@ export function faqAnswer(text: string): FaqAnswer | null {
       topic: "rates",
       text:
         "रजिस्ट्री का सरकारी शुल्क (गाइडलाइन मूल्य और रजिस्ट्री राशि में जो ज़्यादा हो उस पर):\n" +
-        "• स्टाम्प शुल्क: नगर निगम क्षेत्र 9.5%, अन्य क्षेत्र 6.5%\n" +
+        "• स्टाम्प शुल्क: शहर में (नगर निगम, नगर पालिका, नगर परिषद) 9.5%, गाँव में 6.5%\n" +
         "• पंजीयन शुल्क: 3% (केवल महिला क्रेता 1%)\n" +
         "अपनी राशि का पूरा अनुमान: राशि लिखें, जैसे 20 लाख।",
     };

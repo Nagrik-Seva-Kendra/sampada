@@ -24,10 +24,13 @@ import {
   formatDueHi,
   hasTaskInstruction,
   isAttendanceQuestion,
+  isOwnersQuestion,
+  isOwnersWork,
   isQuestion,
   isSmallTalk,
   looksLikeTask,
   OWNER_HELP,
+  OWNER_WAITING,
   parseOwnerCommand,
   parseStaffDone,
   QUESTION_HELP,
@@ -74,12 +77,23 @@ type OwnerState =
   | { mode: "task-file"; file: OwnerFile; at: string }
   | { mode: "bulk-cancel"; ids: string[]; numbers: number[]; at: string }
   | { mode: "task-outreach"; taskId: string }
-  | { mode: "task-or-question"; text: string; source: "voice" | "text" }
+  /** `asked`: the assistant had no answer to it either (it is about the office's own files). */
+  | { mode: "task-or-question"; text: string; source: "voice" | "text"; asked?: boolean }
   | null;
 
 /** WA_OWNER_NUMBERS (default WA_ALERT_NUMBERS): messages from these are the owner's, not a customer's. */
 export function ownerNumbers(): string[] {
   return alertNumbers(process.env.WA_OWNER_NUMBERS || process.env.WA_ALERT_NUMBERS);
+}
+
+/** The assistant that answers the owner's own questions (whatsapp.service.ts); not given = tasks and commands only. */
+export interface OwnersAssistant {
+  /** null = nothing for it: a matter of the office's own files, or it was not reached. */
+  ask: (question: string) => Promise<string[] | null>;
+  /** The last question it answered him. */
+  lastTalk: () => { asked: string; answered: string } | null;
+  /** One of the calculator's questions is open: his words are most likely its answer. */
+  counting: boolean;
 }
 
 export interface OwnerMessage {
@@ -95,6 +109,8 @@ export function isBareDraftAsk(text: string): boolean {
   return /^(ek\s+|एक\s+)?(draft|drafting|ड्राफ्ट|ड्राफ़्ट|deed|डीड)\s+(ban+a+n?a?|bana+na|banwa+n[ai]|banva+n[ai]|bnwa+n[ai]|bnana|बनाना|बनना|बनवाना|बनवानी|बनानी|chahiye|chaiye|चाहिए|kar+o|करो|bana+\s*do|बना\s*दो|bana+\s*doge|बना\s*दोगे)(\s+(hai|h|he|है|ho|hoga|kya|क्या|ji|जी|sir))*$/.test(t);
 }
 
+/** Under an answer to something that could have been work to note down. */
+export const OWNER_NOT_NOTED = 'यह काम में नहीं लिखा। लिखवाना हो तो आगे "काम:" लगा कर भेजें।';
 export const OWNER_DRAFT_HELP = [
   "यह नंबर मालिक मोड में है, इसलिए यह स्टाफ का काम बन जाता — काम नहीं बनाया।",
   'बॉट से ड्राफ्ट बनवाकर देखना हो तो पहले "ग्राहक मोड" लिखें, फिर "ड्राफ्ट बनाना है" और कागज़ भेजें — ड्राफ्ट पहले यहीं जाँच के लिए आएगा।',
@@ -143,7 +159,7 @@ export class OwnerAssistantService {
   }
 
   // ---------- owner ----------
-  async handle(phone: string, msg: OwnerMessage, now = new Date()): Promise<string[]> {
+  async handle(phone: string, msg: OwnerMessage, now = new Date(), own?: OwnersAssistant): Promise<string[]> {
     let text = msg.text ?? "";
     let source: "voice" | "text" = "text";
     if (msg.type === "audio" && msg.audio) {
@@ -185,8 +201,35 @@ export class OwnerAssistantService {
       return [await this.weekly.text(now)];
     }
 
+    // "सही जवाब: ..." after an answer of the assistant: from now on it gives this one.
+    const right = own && this.questions ? /^(?:सही|sahi|correct|right)\s*(?:जवाब|उत्तर|ja[wv]aa?b|answer)\s*(?:यह\s*है|ye\s*hai|है|hai|is)?\s*[:：\-–]\s*([\s\S]{3,})$/i.exec(text) : null;
+    if (right) {
+      const last = own!.lastTalk();
+      this.log.log(`owner corrects an answer known=${!!last}`);
+      return last ? this.questions!.teach(phone, last.asked, right[1]!.trim(), now) : ["कौन से सवाल का? पहले वह सवाल मुझसे पूछिए, फिर लिखें: सही जवाब: ..."];
+    }
+
     const c = await this.prisma.waContact.findUnique({ where: { phone } });
     let state = (c?.state as OwnerState) ?? null;
+    const heard = (said: string[]) => (source === "voice" ? [`🎙️ सुना: "${text.slice(0, 200)}"`, ...said] : said);
+
+    // What he asks himself is the assistant's, never a new task ("मुंशी जी, ..." in front makes anything a question).
+    const called = own ? /^(?:मुंशी|मुन्शी|मुंसी|munshi|munsi|munsh)\s*(?:जी|ji)?\s*[,:।\-–]?\s+([\s\S]{2,})$/i.exec(text) : null;
+    const question = called?.[1]?.trim() ?? text;
+    // "काम: ..." in front makes anything a task.
+    const work = own ? /^(?:काम|टास्क|kaa?m|task)\s*[:：\-–]\s*([\s\S]{3,})$/i.exec(text) : null;
+    if (work) return this.propose(phone, work[1]!.trim(), source, now);
+    let told = false; // the assistant has seen it and had nothing to say: it is about the office's own files
+    if (own && (called || (own.counting && (/\d/.test(text) || !isSmallTalk(text)) ? !isOwnersWork(text, now) : isOwnersQuestion(text, now)))) {
+      const said = await own.ask(question);
+      told = true;
+      if (said?.length) {
+        this.log.log(`owner asks (${source})`);
+        // A later "हाँ" must not cancel tasks or write to a party.
+        if (state?.mode === "bulk-cancel" || state?.mode === "task-outreach" || state?.mode === "task-or-question") await this.setState(phone, null);
+        return state?.mode === "task-confirm" ? [...heard(said), OWNER_WAITING] : heard(said);
+      }
+    }
 
     // "हाज़िरी किसने नहीं लगाई": today's attendance, never a task (a waiting task stays waiting).
     if (isAttendanceQuestion(text) && this.attendance && this.orgId) {
@@ -204,7 +247,7 @@ export class OwnerAssistantService {
     if (state?.mode === "task-or-question") {
       if (/^\s*(1|हाँ|हां|haan|han|yes|काम|kaam)\s*[.।]?\s*$/i.test(text)) return this.propose(phone, state.text, state.source, now);
       await this.setState(phone, null);
-      if (/^\s*(2|सवाल|sawal|swal|नहीं|nahi|no)\s*[.।]?\s*$/i.test(text)) return [QUESTION_HELP];
+      if (/^\s*(2|सवाल|sawal|swal|नहीं|nahi|no)\s*[.।]?\s*$/i.test(text)) return (own && !state.asked ? await own.ask(state.text) : null) ?? [QUESTION_HELP];
       state = null; // something new: handled as a fresh message
     }
 
@@ -321,13 +364,21 @@ export class OwnerAssistantService {
     }
     // Greetings, "ok", "thanks", a word or two without any work in it: a short help, no task prompt.
     if (!looksLikeTask(text, now)) {
+      const said = own && !told && !isSmallTalk(text) && text.split(/\s+/).length >= 2 ? await own.ask(text) : null;
+      if (said?.length) return heard(said);
       this.log.log(`owner message: not a task (${source})`);
       return source === "voice" ? [`🎙️ सुना: "${text.slice(0, 200)}"`, OWNER_HELP] : [OWNER_HELP];
+    }
+    // No order, no day and no number in it ("padosi ne kabza kar liya"): the assistant reads it first. Work for the
+    // staff ("रमेश शर्मा की रजिस्ट्री") comes back from it without an answer.
+    if (own && !told && !hasTaskInstruction(text, now) && !isOwnersWork(text, now)) {
+      const said = await own.ask(text);
+      if (said?.length) return [...heard(said), OWNER_NOT_NOTED];
     }
     // A question ("किसका ... बाकी है?") without anything to do in it: ask, don't guess.
     if (isQuestion(text) && !hasTaskInstruction(text, now)) {
       this.log.log(`owner message: question or task? (${source})`);
-      await this.setState(phone, { mode: "task-or-question", text: text.slice(0, 4000), source });
+      await this.setState(phone, { mode: "task-or-question", text: text.slice(0, 4000), source, ...(own ? { asked: true } : {}) });
       return [TASK_OR_QUESTION];
     }
     const out = await this.propose(phone, text, source, now);

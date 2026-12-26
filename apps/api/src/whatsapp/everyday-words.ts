@@ -44,6 +44,8 @@ iska iski iske isko isme ise is uska uski uske usko usme use us unka unki unke u
 इसका इसकी इसके इसको इसमें इसे इस उसका उसकी उसके उसको उसमें उसे उस उनका उनकी उनके उनको इनका इनकी इनके इनको ये यह वो वह किस किसका किसकी किसके किसको किसी कोई कुछ सब सभी सारा सारे जो जिस जिसका जिसकी जिसके ऐसा ऐसे ऐसी जैसे जैसा
 ko ne se tak bhi hi to toh tha thi the hain hn hai abhi ab phir fir agar yadi lekin magar kyonki kyuki ek sirf keval only bhai bhaiya bhaiyya sir sirji madam mam maam sahab saheb sahib bhaisahab ji
 को ने से तक भी ही तो था थी थे हैं अभी अब फिर अगर यदि लेकिन मगर क्योंकि एक सिर्फ सिर्फ़ केवल भाई भैया भइया सर मैडम साहब साहेब जी
+sarkari sarkaari circle collector kalektor current latest aaj kal naya nayi purana purani sahi theekthak
+सरकारी सर्किल सर्कल कलेक्टर आज कल नया नयी नई पुराना पुरानी सही
 namaste namaskar pranam hello hey please plz pls kripya kripaya dhanyavad dhanyawad thanks thank ok okay thik theek accha acha achha
 नमस्ते नमस्कार प्रणाम हेलो हैलो कृपया धन्यवाद ठीक अच्छा
 kya kyaa kaise kese kaisa kaisi kab kyu kyun kyon kaun kon kaunsa kaunsi konsa konsi kahan kaha kidhar kitna kitni kitne kitana

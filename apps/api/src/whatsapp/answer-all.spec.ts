@@ -6,8 +6,9 @@ import { Logger } from "@nestjs/common";
 import { DEFAULT_ATTENDANCE_SETTINGS } from "@sampada/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerAllService } from "./answer-all.service.js";
+import { CHECK_SYSTEM } from "./law-answer.js";
 import { FrontDoorService, GO_ON, NOT_SURE } from "./front-door.service.js";
-import { MENU_TEXT } from "./wa-smart.js";
+import { MENU_ASK_TEXT } from "./wa-smart.js";
 import { keepAmounts, readParts, saidSame } from "./tongue.js";
 import { TongueService } from "./tongue.service.js";
 import { WhatsappService } from "./whatsapp.service.js";
@@ -31,16 +32,29 @@ afterEach(() => {
 });
 
 const said = (t: string) => ({ ok: true, status: 200, json: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: t }] }) }) as Response;
-/** Claude's replies in order; the requests are kept. */
+/** Claude's replies in order; the requests are kept. The second reader finds nothing and the look-up no page, unless told. */
 function claude(...replies: (string | Response | Error)[]) {
   const asks: any[] = [];
+  const checks: any[] = [];
+  const looks: any[] = [];
+  const more = { check: [] as string[], look: [] as any[] };
   const f = vi.fn(async (_u: any, init: any) => {
-    asks.push(JSON.parse(init.body));
+    const body = JSON.parse(init.body);
+    if (body.system === CHECK_SYSTEM) {
+      checks.push(body);
+      return said(more.check.shift() ?? "OK");
+    }
+    if (body.tools) {
+      looks.push(body);
+      const r = more.look.shift() ?? { stop_reason: "end_turn", content: [{ type: "text", text: "NOTHING" }] };
+      return typeof r === "number" ? ({ ok: false, status: r } as Response) : ({ ok: true, status: 200, json: async () => r } as Response);
+    }
+    asks.push(body);
     const r = replies[Math.min(asks.length, replies.length) - 1]!;
     if (r instanceof Error) throw r;
     return typeof r === "string" ? said(r) : r;
   });
-  return { f: f as any, asks };
+  return { f: f as any, asks, checks, looks, more };
 }
 
 describe("one question, one answer from the book", () => {
@@ -48,16 +62,18 @@ describe("one question, one answer from the book", () => {
     const s = new AnswerAllService();
     const c = claude(...r);
     s.fetchImpl = c.f;
-    return { s, asks: c.asks };
+    return { s, ...c };
   };
+  /** 26-12-2026, 5:16 am in Gwalior. */
+  const NOW = Date.UTC(2026, 11, 25, 23, 46);
 
   it("the answer with the name of the law, a sum worked out by the program", async () => {
     const { s, asks } = svc("हाँ, 1% TDS कटेगा: ₹{=6000000*1/100}।\nFORM 141 से 30 दिन में जमा कीजिए।\n===\nlaw: TDS\ndo: none");
-    const a = await s.answer(P, "60 लाख के मकान पर TDS कितना?", "hi");
+    const a = await s.answer(P, "60 लाख के मकान पर TDS कितना?", "hi", NOW);
     expect(a).toEqual({ text: "हाँ, 1% TDS कटेगा: ₹60,000।\nFORM 141 से 30 दिन में जमा कीजिए।\n\n📖 आयकर अधिनियम, 2025 की धारा 393(1)", act: "none" });
     expect(asks[0].model).toBe("claude-haiku-5-5");
     expect(asks[0].system[0].cache_control).toEqual({ type: "ephemeral" });
-    expect(asks[0].messages[0].content).toBe("[Customer writes in: Hindi, in Devanagari]\n60 लाख के मकान पर TDS कितना?");
+    expect(asks[0].messages[0].content).toBe("[Now in Gwalior: Saturday, 26-12-2026, 5:16 am. Customer writes in: Hindi, in Devanagari]\n60 लाख के मकान पर TDS कितना?");
   });
 
   it("a figure from nowhere is written again; the second answer goes", async () => {
@@ -68,7 +84,7 @@ describe("one question, one answer from the book", () => {
 
   it("still wrong the second time: nothing of it goes, the office is asked", async () => {
     const { s, asks } = svc("7 साल में कर सकते हैं।\n===\nlaw: CANCEL\ndo: none");
-    expect(await s.answer(P, "धोखे की रजिस्ट्री कब तक रद्द हो सकती है?", "hi")).toEqual({ text: "", act: "ask" });
+    expect(await s.answer(P, "धोखे की रजिस्ट्री कब तक रद्द हो सकती है?", "hi")).toEqual({ text: "", act: "ask", missed: true });
     expect(asks).toHaveLength(2);
   });
 
@@ -244,7 +260,7 @@ describe("at the front door", () => {
 
   it("a greeting still gets the menu, a mutation request still the staff", async () => {
     const w = world(["x"]);
-    expect((await w.say("नमस्ते")).replies).toEqual([MENU_TEXT]);
+    expect((await w.say("नमस्ते")).replies).toEqual([MENU_ASK_TEXT]);
     expect((await w.say("नामांतरण करवाना है")).route).toBe("mutation");
     expect(w.asks).toHaveLength(0);
   });
@@ -309,15 +325,5 @@ describe("through the webhook", () => {
     const rows = p.interactive.action.sections?.[0].rows ?? p.interactive.action.buttons.map((b: any) => b.reply);
     expect(rows.map((r: any) => r.id).slice(0, 2)).toEqual(["opt:1", "opt:2"]);
     expect(rows[0].title).toContain("Label");
-  });
-
-  it("the owner's own question is answered; his work stays work", async () => {
-    const s = service(["1% TDS, 50 लाख या ज़्यादा पर।\n===\nlaw: TDS\ndo: ask"]);
-    await s.say("मकान की खरीद पर TDS कब कटता है?", OWNER);
-    expect(s.texts()[0]).toContain("1% TDS");
-    expect(s.owner.handle).not.toHaveBeenCalled();
-    expect(s.questions.record).not.toHaveBeenCalled();
-    await s.say("कल रमेश की रजिस्ट्री का नामांतरण करना है", OWNER);
-    expect(s.owner.handle).toHaveBeenCalledOnce();
   });
 });

@@ -154,6 +154,8 @@ export function isTaskListQuery(text: string): boolean {
   const s = norm(text);
   if (/^#?\d{1,4}\s/.test(s)) return false;
   if (DONE_WORDS.test(s)) return false;
+  // "bhopal ka kaam bhi karte ho kya": asked of the bot, not the office's list.
+  if (/(?:kart[ei]|kar\s*rah[ei]|करते|करती|कर\s*रह[ेी])\s*(?:ho|हो)(?![a-z\u0900-\u097f])/i.test(s)) return false;
   return TASK_WORDS.test(s) && LIST_ASK.test(s) && !/करना|करनी|करने|बनाना|बनानी|karna|karni|banana|banani|भेजना|bhejna|लाना|lana|देना|dena/i.test(s);
 }
 
@@ -401,6 +403,8 @@ const ASKS = /बताओ|बताइए|बताना|batao|bata|btao|list|
  */
 export function isAttendanceQuestion(text: string): boolean {
   const s = norm(text);
+  // "kam stamp lagaya to kya hoga", "ye notice aaya hai kya karu", "can an NRI buy land in MP?": property, not staff.
+  if (/स्टा(?:म्|ं)प|नोटिस|रजिस्ट्री|ज\u093c?मीन|मकान|प्लॉट|संपत्ति|टैक्स|(?<![a-z])(?:stamps?|notice|registry|registri|zam[ie]+n|jam[ie]+n|makaa?n|plots?|property|land|nri|tax|tds|patta|deed)(?![a-z])/i.test(s)) return false;
   // "aaj kitne customer aaye" is about customers, not staff attendance.
   if (/customer|कस्टमर|ग्राहक|grahak|party|पार्टी|client|क्लाइंट/i.test(s)) return false;
   if (ATT_WORDS.test(s)) {
@@ -426,10 +430,34 @@ export function hasTaskInstruction(text: string, now: Date): boolean {
 /** "किसका ... ?" with nothing to do in it: answer or ask, never a task by itself. */
 export const isQuestion = (text: string): boolean => QUESTION.test(norm(text));
 
+/** An order to the office: "भेजो", "बना दो", "याद दिला देना" ("करोड़" and "kya karoon" are none). */
+const ORDER =
+  /(?:बनाओ|करो|करवाओ|भेजो|लाओ|बुलाओ)(?![\u0900-\u097f])|(?:बना|कर|करवा|भेज|ला|बुला|लिख)\s*(?:दो|देना|दीजि\S*)(?![\u0900-\u097f])|याद\s*(?:दिला|रख)|नोट\s*कर|दर्ज\s*कर|सौंप|(?<![a-z])(?:banao|karo|karwao|karvao|bhejo|lao|bulao)(?![a-z])|(?<![a-z])(?:bana|kar|karwa|karva|bhej|la|bula|likh)\s*(?:do|dena|dijiye|dijie)(?![a-z])|(?<![a-z])ya+d\s*(?:dila|rakh)|(?<![a-z])(?:remind|note\s*kar|darj\s*kar|assign)/i;
+const ASKED =
+  /[?？]|(?:कितन|कैस|सकत|मिलेग|लगेगा|लगता)|(?:बताओ|बताइए|बताएं|बताए|समझाओ|समझाइए)|(?<![a-z])(?:kitn[a-z]*|kaise|kese|kaisa|kaisi|sakt[aei]|skt[aei]|milega|milegi|lagega|lagta|batao|btao|bataiye|bataye|samjhao|samjhaiye|what|how|when|where|which|who|why|can|could|should|does|tell\s+me)(?![a-z])/i;
+/**
+ * The owner asks something himself ("bete ko makan dena ho to kharcha?", "TDS kab katta hai", "tum kaun ho"):
+ * for the assistant, not a task. An order, a mobile number or work with a day ("सोमवार तक बनानी है?") is work.
+ */
+export function isOwnersQuestion(text: string, now: Date): boolean {
+  if (isSmallTalk(text) || isOwnersWork(text, now)) return false;
+  return QUESTION.test(norm(text)) || ASKED.test(norm(text));
+}
+/** A command, or something to note down for the office. */
+export function isOwnersWork(text: string, now: Date): boolean {
+  const s = norm(text);
+  if (parseOwnerCommand(text, now) || isBulkCancel(text) || isTaskListQuery(text) || isAttendanceQuestion(text)) return true;
+  if (ORDER.test(s) || /(?:\+?91[\s-]?)?(?<!\d)[6-9](?:[\s-]?\d){9}(?!\d)/.test(s)) return true;
+  if (!parseDue(text, now)) return false;
+  // A day in a question is no order: "kal office khula hai kya"; one with work in it is: "सोमवार तक बनानी है?".
+  return DO_WORDS.test(s) || /तक(?![\u0900-\u097f])|(?<![a-z])tak(?![a-z])/i.test(s) || !(QUESTION.test(s) || ASKED.test(s));
+}
+
 export const TASK_OR_QUESTION = "यह काम दर्ज करूँ या सवाल का जवाब चाहिए? नंबर लिखें:\n1. काम दर्ज करें\n2. सवाल था";
 export const QUESTION_HELP =
   'अभी मैं इन सवालों के जवाब दे सकता हूँ: आज की हाज़िरी ("हाज़िरी किसने नहीं लगाई", "कौन छुट्टी पर है") और काम की सूची ("काम")। बाकी के लिए ऐप देखें।';
 
 /** Short help for the owner when a message is not a task. */
+export const OWNER_WAITING = 'पिछला काम अभी पुष्टि के लिए बाकी है: "हाँ" / "बदलें" / "रद्द"';
 export const OWNER_HELP =
-  'नमस्ते! 🙏 नया काम लिखें या बोलें, जैसे: "रमेश शर्मा की रजिस्ट्री सोमवार तक"।\nसूची के लिए "काम", पूरा होने पर "3 हो गया", ग्राहक की तरह आज़माने के लिए "ग्राहक मोड" लिखें।\nग्राहकों के खुले सवाल: "सवाल", जवाब भेजने के लिए "जवाब 12 <जवाब>"। आज का सारांश: "सारांश", पूरे हफ़्ते का हिसाब: "हफ़्ते की रिपोर्ट"। कॉलोनी की बिक्री आधार / कागज़ की फ़ोटो से भरवानी हो तो पहले "कंपनी मोड" लिखें।';
+  'नमस्ते! 🙏 कुछ भी पूछिए: कानून, टैक्स, खर्च, सरकारी काम। मेरा जवाब गलत लगे तो लिखें: "सही जवाब: ..."।\nनया काम लिखवाना हो तो लिखें या बोलें, जैसे: "रमेश शर्मा की रजिस्ट्री सोमवार तक"।\nसूची के लिए "काम", पूरा होने पर "3 हो गया", ग्राहक की तरह आज़माने के लिए "ग्राहक मोड" लिखें।\nग्राहकों के खुले सवाल: "सवाल", जवाब भेजने के लिए "जवाब 12 <जवाब>"। आज का सारांश: "सारांश", पूरे हफ़्ते का हिसाब: "हफ़्ते की रिपोर्ट"। कॉलोनी की बिक्री आधार / कागज़ की फ़ोटो से भरवानी हो तो पहले "कंपनी मोड" लिखें।';

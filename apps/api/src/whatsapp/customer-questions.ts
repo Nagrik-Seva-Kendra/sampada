@@ -72,16 +72,19 @@ export function questionKeys(text: string): string[] {
   return [...keys];
 }
 
+const figures = (keys: Iterable<string>) => [...keys].filter((k) => /^\d+$/.test(k)).sort().join("|");
 /**
  * The remembered answer whose question this one matches: at least two content
  * words in common, covering 70% of the new question's words and half of the
- * remembered one's. Null when none is close enough.
+ * remembered one's, and the same figures ("60 लाख" is not "80 लाख").
+ * Null when none is close enough.
  */
 export function matchLearned<T extends { keys: string[] }>(text: string, learned: T[]): T | null {
   const q = new Set(questionKeys(text));
   if (q.size < 2) return null;
   let best: { item: T; score: number } | null = null;
   for (const item of learned) {
+    if (figures(q) !== figures(item.keys)) continue;
     const common = item.keys.filter((k) => q.has(k)).length;
     if (common < 2) continue;
     const ofNew = common / q.size;

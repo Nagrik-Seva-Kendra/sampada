@@ -10,14 +10,16 @@ import { DraftIntakeService, type IncomingFile } from "./draft-intake.service.js
 import { Debouncer, type DebouncedBatch } from "./debouncer.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
-import { FrontDoorService, GO_ON } from "./front-door.service.js";
-import { OwnerAssistantService } from "./owner-assistant.service.js";
+import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
+import { looksLikeQuestion } from "./customer-faq.js";
+import { costAsked } from "./cost-docs.js";
+import { forCalculator } from "./rule-or-ask.js";
+import { OWNER_DRAFT_HELP, OwnerAssistantService } from "./owner-assistant.service.js";
 import { StaffModeService } from "./staff-mode.service.js";
 import { ColonyService } from "../colony/colony.service.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { choicesOf, interactivePayload, tappedText } from "./wa-choices.js";
-import { hasTaskInstruction } from "../tasks/task-rules.js";
-import { answerAllFor, lawAsk, type Tongue } from "./law-answer.js";
+import { answerAllFor, asksWho, lawAsk, type Tongue } from "./law-answer.js";
 import { TongueService } from "./tongue.service.js";
 import {
   checkSignature,
@@ -36,6 +38,9 @@ const FINISH_WORDS = /(डीड|डिड|deed|did)\s*(बना|bana|banao|ब
 
 export const VOICE_NOT_HEARD = "🎙️ आपकी आवाज़ साफ़ समझ नहीं आई। कृपया दोबारा धीरे बोलकर भेजें, या 4 लिखें — हमारा स्टाफ आपसे बात करेगा। कार्यालय फ़ोन: 78984 75648";
 
+/** Words of somebody who corrects a draft. */
+const CORRECTS = /गलत|ग़लत|सुधार|बदल|ठीक\s*कर|नाम|जोड़|हटा|लिख|(?<![a-z])(?:galat|galt|wrong|sudhar[a-z]*|badal[a-z]*|(?:theek|thik)\s*kar[a-z]*|naam|name|spelling|jod[a-z]*|hata[a-z]*|likh[a-z]*|correct[a-z]*|change)(?![a-z])/i;
+
 @Injectable()
 export class WhatsappService {
   private readonly log = new Logger(WhatsappService.name);
@@ -51,7 +56,10 @@ export class WhatsappService {
     @Optional() private readonly colony?: ColonyService,
     @Optional() private readonly speech?: SpeechService,
     @Optional() private readonly tongues?: TongueService,
-  ) {}
+  ) {
+    // An answer that has to be looked up takes some seconds: he is told at once.
+    this.front.looking = async (phone) => this.send(phone, [LOOKING], this.tongueFor(phone));
+  }
 
   /** Texts from one number within WA_DEBOUNCE_MS (default 10 s) are handled together. */
   private debounceMs(): number {
@@ -133,7 +141,7 @@ export class WhatsappService {
   }
 
   private async handleMessage(msg: any, from: string, name: string): Promise<void> {
-    await this.markRead(msg.id);
+    await this.markRead(msg.id, msg.type === "text" || msg.type === "audio" || msg.type === "interactive");
     // A tapped option is the number the customer would have typed: every flow reads it as text.
     const tapped = msg.type === "interactive" ? tappedText(msg.interactive) : null;
     if (tapped) msg = { ...msg, type: "text", text: { body: tapped } };
@@ -191,21 +199,18 @@ export class WhatsappService {
         this.log.log(`message ${msg.id} from owner type=${msg.type} route=owner-file replies=${replies.length}`);
         return;
       }
-      // The owner asks about a law or tax himself: the same answer his customers get, never a new task.
-      if (!testing && msg.type === "text" && answerAllFor(from) && lawAsk(body) && !hasTaskInstruction(body, new Date())) {
-        this.tongues?.hear(from, body);
-        const a = await this.front.answerAll(from, body, new Date(), true);
-        if (a) {
-          await this.send(from, a.replies, this.tongueFor(from));
-          this.log.log(`message ${msg.id} from owner route=law`);
-          return;
-        }
-      }
       if (!testing && (msg.type === "text" || msg.type === "audio")) {
         const audio = msg.type === "audio" ? await this.downloadMedia(msg.audio.id) : undefined;
-        const replies = await this.owner.handle(from, { type: msg.type, text: body, audio });
-        await this.send(from, replies);
-        this.log.log(`message ${msg.id} from owner type=${msg.type} route=owner replies=${replies.length}`);
+        // What he asks himself gets the answer his customers get, never a new task.
+        let asked = false;
+        const ask = async (q: string) => {
+          const said = await this.ownerAsks(from, q);
+          if (said) asked = true;
+          return said;
+        };
+        const replies = await this.owner.handle(from, { type: msg.type, text: body, audio }, new Date(), answerAllFor(from) ? { ask, lastTalk: () => this.front.lastTalk(from), counting: await this.ownerCounts(from) } : undefined);
+        await this.send(from, replies, asked ? this.tongueFor(from) : "hi");
+        this.log.log(`message ${msg.id} from owner type=${msg.type} route=${asked ? "owner-asks" : "owner"} replies=${replies.length}`);
         return;
       }
     }
@@ -295,6 +300,30 @@ export class WhatsappService {
         this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=unsupported replies=${replies.length}${replies.length ? "" : " silent=repeat-suppressed"}`);
       }
     }
+  }
+
+  // ---------- the owner's own questions ----------
+  /** One of the calculator's questions is open with the owner: his next words may be its answer. */
+  private async ownerCounts(from: string): Promise<boolean> {
+    return ["guide", "cost", "loan", "done"].includes((await this.front.openMode(from).catch(() => null)) ?? "");
+  }
+
+  /** The owner asks: the calculator for a cost or a rate, else the same assistant as for a customer. null = not a question for them. */
+  private async ownerAsks(from: string, text: string): Promise<string[] | null> {
+    this.tongues?.hear(from, text);
+    const said = this.tongues ? await this.tongues.read(this.tongues.of(from), text) : text;
+    const mode = await this.front.openMode(from).catch(() => null);
+    const open = mode === "guide" || mode === "cost" || mode === "loan";
+    const cost = !lawAsk(said) && forCalculator(said);
+    // "1" / "हाँ" under an estimate starts a customer's draft; the owner's papers go to his tasks.
+    if (mode === "done" && /^\s*(?:1|हाँ|हां|haan|han|yes)\s*[.।!]*\s*$/i.test(said)) return [OWNER_DRAFT_HELP];
+    if (cost || mode === "done" || (open && !asksWho(said) && !lawAsk(said) && !looksLikeQuestion(said))) {
+      const r = await this.front.calculate(from, said, cost);
+      if (r) return r.replies;
+    }
+    const a = await this.front.answerAll(from, said, new Date(), { owner: true, aside: open });
+    if (!a) return null;
+    return open && (a.route === "law" || a.route === "learned" || a.route === "who") ? [...a.replies, GO_ON] : a.replies;
   }
 
   // ---------- colony sale papers ----------
@@ -397,11 +426,14 @@ export class WhatsappService {
     } else {
       // A question in the middle of a draft request or its checking is a question, not the answer that was asked.
       const aside = every && /[?？]|क्या|कितन|कैसे|(?<![a-z])(?:kya|kitn[a-z]*|kaise|kese|what|how|can|is|do)(?![a-z])/i.test(text) ? lawAsk(text) : null;
-      const answered = (aside === "strong" || (aside === "soft" && /[?？]/.test(text))) && ((await this.intake.hasActive(from)) || (await this.drafts.awaiting?.(from))) ? await this.front.answerAll(from, text) : null;
+      const asks = aside === "strong" || (aside === "soft" && /[?？]/.test(text)) || (every && (asksWho(text) || (/[?？]/.test(text) && !/\d/.test(text) && looksLikeQuestion(text) && !costAsked(text))));
+      // While a draft is being checked, words of a correction ("naam galat hai, theek kar doge?") are the correction.
+      const waits = asks && ((await this.intake.hasActive(from)) || ((aside === "strong" || !CORRECTS.test(text)) && (await this.drafts.awaiting?.(from))));
+      const answered = waits ? await this.front.answerAll(from, text, new Date(), { aside: true }) : null;
       const review = answered ? null : await this.drafts.handleReply(from, text);
       if (answered) {
         route = answered.route;
-        replies = answered.route === "law" || answered.route === "learned" ? [...answered.replies, GO_ON] : answered.replies;
+        replies = answered.route === "law" || answered.route === "learned" || answered.route === "who" ? [...answered.replies, GO_ON] : answered.replies;
       } else if (review) {
         route = "draft-review";
         replies = review;
@@ -556,11 +588,15 @@ export class WhatsappService {
     return wamid;
   }
 
-  private async markRead(messageId: string): Promise<void> {
-    await fetch(`${graph()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: messageId }),
-    }).catch(() => undefined);
+  /** Blue ticks, and "typing…" until the answer goes (WhatsApp takes it away after 25 seconds). */
+  private async markRead(messageId: string, typing: boolean): Promise<void> {
+    const post = (more: Record<string, unknown>) =>
+      fetch(`${graph()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: messageId, ...more }),
+      }).catch(() => null);
+    const res = await post(typing ? { typing_indicator: { type: "text" } } : {});
+    if (typing && res && !res.ok) await post({}); // the ticks at least
   }
 }

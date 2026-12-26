@@ -17,7 +17,8 @@ import { GuidelineLookupService } from "./guideline-lookup.service.js";
 import { aiChatFor } from "./ai-chat.js";
 import { type AiToolbox, AiChatService } from "./ai-chat.service.js";
 import { AnswerAllService } from "./answer-all.service.js";
-import { answerAllFor, lawAsk, type Tongue } from "./law-answer.js";
+import { answerAllFor, asksWho, lawAsk, type Tongue, tongueOf, whoIAm } from "./law-answer.js";
+import { asksOffice, forAssistant } from "./rule-or-ask.js";
 import { TongueService } from "./tongue.service.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
@@ -62,6 +63,13 @@ const WANTS_ONE = /करवान|करवानी|करानी|करा�
 /** After an answer given in the middle of other questions. */
 export const GO_ON = "👉 ऊपर पूछी गई बात का जवाब भी लिख दें, काम वहीं से आगे बढ़ेगा।";
 export const NOT_SURE = "🙏 इसका पक्का जवाब ऑफिस देख कर यहीं भेजेगा।";
+/** The same for the owner himself: there is nobody to send it to. */
+export const NOT_FOUND = "🙏 इसका पक्का जवाब मुझे सरकारी वेबसाइट पर नहीं मिला, इसलिए अंदाज़े से नहीं बता रहा।";
+/** Sent at once when the answer has to be looked up. */
+export const LOOKING = "🔎 एक मिनट, सरकारी वेबसाइट पर देख कर बताता हूँ।";
+/** "ye jawab galat hai" after the assistant's answer. */
+const SAYS_WRONG = /^(?:nahi+n?|नहीं|no|arre|अरे|bhai|sir)?[\s,!.]*(?:(?:ye|yeh|yah|यह|ये|aapka|apka|आपका|tumhara|this|that|your)\s+)?(?:(?:jawa?b|answer|जवाब|उत्तर|reply)\s+)?(?:to\s+|तो\s+|is\s+)?(?:galat|galt|ग़लत|गलत|wrong|incorrect|not\s+(?:right|correct)|sahi\s+nahi+n?|सही\s+नहीं)(?:\s+(?:hai|h|है|bataya|बताया|jawa?b|जवाब|answer|btaya|ho|bata\s+rahe\s+ho))*[\s!.?।🙏]*$/iu;
+export const WRONG_NOTED = "🙏 माफ़ कीजिए। ऑफिस इसे देख कर सही जवाब यहीं भेजेगा। अभी बात करनी हो तो: 78984 75648";
 const QUESTION_NOTED = "🙏 आपका सवाल हमारे स्टाफ को भेज दिया है — जल्द ही यहीं जवाब मिलेगा।";
 export const STAFF_REPLY = "ठीक है, हमारा स्टाफ जल्द आपसे संपर्क करेगा। कार्यालय फ़ोन: 78984 75648";
 
@@ -99,7 +107,11 @@ export type FrontRoute =
   | "office-info"
   | "mutation"
   | "ai-chat"
+  | "who"
+  | "wrong-noted"
   | "law";
+/** Routes that are an answer in words: the bot's open question goes on after them. */
+const ANSWERED = new Set<string>(["law", "learned", "who", "office-info"]);
 export interface FrontReply {
   replies: string[];
   route: FrontRoute;
@@ -184,6 +196,33 @@ export class FrontDoorService {
     @Optional() private readonly all?: AnswerAllService,
     @Optional() private readonly tongues?: TongueService,
   ) {}
+
+  /** The last question this number asked the assistant, with its answer (the owner corrects it with "सही जवाब: ..."). */
+  lastTalk(phone: string, now = new Date()): { asked: string; answered: string } | null {
+    return this.all?.lastTalk(phone, now.getTime()) ?? null;
+  }
+
+  /** The bot's own row of questions that is open with this number (guide, cost, loan ...); null = none. */
+  async openMode(phone: string): Promise<string | null> {
+    return ((await this.prisma.waContact.findUnique({ where: { phone } }))?.state as State)?.mode ?? null;
+  }
+
+  /**
+   * The calculator for the owner on his own number: the customer's way, without a reminder tomorrow. `fresh` = he asks
+   * for a cost; else his words only change the last estimate ("कॉर्नर है") or answer an open question. null = neither.
+   */
+  async calculate(phone: string, text: string, fresh: boolean, now = new Date()): Promise<FrontReply | null> {
+    const state = (await this.prisma.waContact.findUnique({ where: { phone } }))?.state as State;
+    if (state?.mode === "done") {
+      const again = await this.afterAnswer(phone, state, text, now);
+      if (again || !fresh) return again;
+    }
+    const r = await this.route(phone, text, async () => null, now);
+    return r.replies.length && !["menu", "greeting", "gibberish", "question-forwarded"].includes(r.route) ? r : null;
+  }
+
+  /** Tells the customer that his answer is being looked up; set by the webhook service, which sends the messages. */
+  looking: ((phone: string) => Promise<void>) | null = null;
 
   private callNumber(): string | null {
     return officeCallNumber();
@@ -284,10 +323,19 @@ export class FrontDoorService {
     if (app) return this.fromApp(phone, app, now);
     // "दान पत्र पर इनकम टैक्स कितना लगेगा" is not the deed's cost, and a question in the middle of others is a
     // question: answered from the law book, and what was asked before stays open.
-    const law = answerAllFor(phone) ? lawAsk(text) : null;
-    if (law === "strong" || (law === "soft" && state)) {
-      const a = await this.answerAll(phone, text, now);
-      if (a) return state && state.mode !== "done" && (a.route === "law" || a.route === "learned") ? { ...a, replies: [...a.replies, GO_ON] } : a;
+    const every = answerAllFor(phone);
+    const law = every ? lawAsk(text) : null;
+    if (every && SAYS_WRONG.test(text.trim())) {
+      const last = this.all?.lastTalk(phone, now.getTime());
+      if (last) {
+        await this.forwardQuestion(phone, `ग्राहक ने इस जवाब को गलत कहा। सवाल: ${last.asked} | जवाब: ${last.answered}`, now);
+        return { replies: [WRONG_NOTED], route: "wrong-noted", force: true };
+      }
+    }
+    const goesOn = !!state && state.mode !== "done";
+    if (law === "strong" || (law === "soft" && state) || (every && (asksWho(text) || (goesOn && this.isAside(state, text))))) {
+      const a = await this.answerAll(phone, text, now, { aside: goesOn && !law });
+      if (a) return goesOn && ANSWERED.has(a.route) ? { ...a, replies: [...a.replies, GO_ON] } : a;
     }
     if (state?.mode === "done") {
       const again = await this.afterAnswer(phone, state, text, now);
@@ -315,7 +363,7 @@ export class FrontDoorService {
       const streak = (c?.gibberishStreak ?? 0) + 1;
       const mute = streak >= 3;
       await this.setContact(phone, { gibberishStreak: mute ? 0 : streak, mutedUntil: mute ? new Date(now.getTime() + GIBBERISH_MUTE_MS) : null });
-      return { replies: [mute ? GIBBERISH_NOTICE : menuText(!!this.callNumber())], route: "gibberish" };
+      return { replies: [mute ? GIBBERISH_NOTICE : menuText(!!this.callNumber(), every)], route: "gibberish" };
     }
     await this.clearGibberish(phone);
 
@@ -337,6 +385,19 @@ export class FrontDoorService {
     if (isClose(text)) {
       if (c?.state) await this.setContact(phone, { state: null });
       return { replies: [CLOSED_TEXT], route: "closed", force: true };
+    }
+    // "sunday ko khula rehta hai kya", "aapka office kahan hai": the program knows this office's days, hours and address.
+    if (every && !state && asksOffice(text)) {
+      // What the office taught the bot comes first.
+      const taught = await this.questions?.learnedAnswer(text).catch(() => null);
+      if (taught) return { replies: [taught], route: "learned", force: true };
+      const s = await this.attendance.settings(this.orgId).catch(() => null);
+      if (s) return { replies: [officeInfoText(s, "78984 75648")], route: "office-info", force: true };
+    }
+    // "naksha pass karane ki fees", "vasiyat badal sakte hai kya": a rule's word in it, but another question.
+    if (every && !state && forAssistant(text, choice)) {
+      const a = await this.answerAll(phone, text, now);
+      if (a) return a;
     }
     // "draft bana doge kya sansodhan ka": yes -- papers and what to correct; the intake picks it up with the file.
     const wanted = wantsDeedMade(text);
@@ -370,12 +431,15 @@ export class FrontDoorService {
         return this.guideTurn(phone, guideNext(g, await this.fees()), null);
       }
       // "rate list", "सर्किल रेट बताओ": of which place?
-      if (choice === null) return this.guideTurn(phone, { state: { mode: "guide", step: "NAME", amount: null, district: guideFacts(text).district, rates: true }, replies: [GUIDE_ASK_NAME] }, null);
+      if (choice === null) {
+        const ask = isGuideMeaning(text) ? `${GUIDE_MEANING_TEXT}\n\n${GUIDE_ASK_NAME}` : GUIDE_ASK_NAME;
+        return this.guideTurn(phone, { state: { mode: "guide", step: "NAME", amount: null, district: guideFacts(text).district, rates: true }, replies: [ask] }, null);
+      }
     }
     // Every other question (WA_ANSWER_ALL); a greeting or "thanks" keeps its own short reply.
     // So do the menu's own words ("ड्राफ्ट", "मेरा काम"), a deed's cost (the calculator's) and "नामांतरण करवाना है" (the staff's).
     const ownReply = isGreeting(text) || isThanks(text) || choice === 3 || (choice === 2 && !law) || (choice !== null && text.trim().split(/\s+/).length <= 3) || (MUTATION.test(text) && !looksLikeQuestion(text));
-    if (!state && answerAllFor(phone) && !ownReply) {
+    if (!state && every && !ownReply) {
       const a = await this.answerAll(phone, text, now);
       if (a) return a;
     }
@@ -470,7 +534,8 @@ export class FrontDoorService {
         if (amount) return this.costEstimate(phone, { mode: "cost", step: "AMOUNT" }, amount, text, await this.fees());
         if (this.wantsGuideline(text)) {
           const g = await this.guideStart(phone, null, text, costAsked(text));
-          if (isGuideMeaning(text) && g.replies.length) g.replies[0] = `${GUIDE_MEANING_TEXT}\n\n${g.replies[0]}`;
+          // "थाटीपुर का सर्किल रेट क्या है" asks the rate of a place, not what the word means.
+          if (isGuideMeaning(text) && !placeNamed(text) && g.replies.length) g.replies[0] = `${GUIDE_MEANING_TEXT}\n\n${g.replies[0]}`;
           return g;
         }
         // "रजिस्ट्री का खर्च": which document is already said.
@@ -512,30 +577,38 @@ export class FrontDoorService {
       await this.forwardQuestion(phone, text, now);
       return { replies: [QUESTION_FORWARDED], route: "question-forwarded", force: true };
     }
-    return { replies: [menuText(callOn)], route: isGreeting(text) ? "greeting" : "menu" };
+    return { replies: [menuText(callOn, every)], route: isGreeting(text) ? "greeting" : "menu" };
   }
 
   /**
    * The customer's question answered from the law book, in his language. null = not switched on for this number,
    * or the assistant was not reached: the usual flow answers. The owner asking on his own number (`owner`) gets
-   * the same answer, but nothing is sent to the office for him.
+   * the same answer, but nothing is sent to the office for him. `aside` = other questions of the bot are open: an
+   * answer in words, or none; no new row of questions is started.
    */
-  async answerAll(phone: string, text: string, now = new Date(), owner = false): Promise<FrontReply | null> {
+  async answerAll(phone: string, text: string, now = new Date(), { owner = false, aside = false }: { owner?: boolean; aside?: boolean } = {}): Promise<FrontReply | null> {
     if (!this.all || !answerAllFor(phone)) return null;
+    // Nothing known of his language and typed in English letters ("sampada helpline number"): answered in them.
+    const kept: Tongue = this.tongues?.of(phone) ?? "hi";
+    const tongue: Tongue = kept === "hi" && /[a-z]{2}/i.test(text) && !/[\u0900-\u097f]/.test(text) ? (tongueOf(text) ?? "hinglish") : kept;
+    if (asksWho(text)) return { replies: [whoIAm(tongue, owner)], route: "who", force: true };
     const learned = await this.questions?.learnedAnswer(text).catch(() => null);
     if (learned) return { replies: [learned], route: "learned", force: true };
-    const tongue: Tongue = this.tongues?.of(phone) ?? "hi";
-    const a = await this.all.answer(phone, text, tongue, now.getTime());
+    const a = await this.all.answer(phone, text, tongue, now.getTime(), { owner, onLook: async () => this.looking?.(phone) });
     if (!a) return null;
     const said = a.text ? [a.text] : [];
+    if (aside && (a.act === "cost" || a.act === "draft" || a.act === "status")) return said.length ? { replies: said, route: "law", force: true } : null;
     const box = this.toolbox(phone, now);
     // The office still hears of those it can help (somebody abroad, a child's property, a loan to be cleared ...).
     const lead = owner || a.act === "ask" || a.act === "staff" ? null : faqAnswer(text)?.alert;
     if (lead) await this.outbox.alertOwners(`📞 WhatsApp नंबर ${fullPhone(phone)} ${lead}।`).catch(() => undefined);
     if (a.act === "none") return said.length ? { replies: said, route: "law", force: true } : null;
-    if (a.act === "ask" || owner) {
+    // The owner's own staff, files and money, a draft or a customer's status: his assistant's part, not the book's.
+    if (owner && a.act !== "ask" && a.act !== "cost" && a.act !== "office") return said.length ? { replies: said, route: "law", force: true } : null;
+    if (a.act === "ask") {
       if (!owner) await this.forwardQuestion(phone, text, now);
-      return { replies: said.length ? said : [NOT_SURE], route: "law", force: true };
+      const none = owner ? NOT_FOUND : NOT_SURE;
+      return { replies: !said.length ? [none] : a.missed ? [...said, none] : said, route: "law", force: true };
     }
     if (a.act === "cost" || a.act === "draft" || a.act === "staff") {
       const h = a.act === "cost" ? await box.startGuideline(text) : a.act === "draft" ? await box.startDraft() : await box.talkToStaff("बात करना चाहते हैं");
@@ -589,6 +662,19 @@ export class FrontDoorService {
         .alertOwners(`❓ WhatsApp नंबर ${fullPhone(phone)} का सवाल (बॉट जवाब नहीं दे पाया):\n"${redactForModel(text).slice(0, 300)}"`)
         .catch(() => undefined);
     }
+  }
+
+  /**
+   * A question in the middle of the bot's own questions that does not answer them: "kya Sunday ko khula hai" when the
+   * place was asked. Anything with an amount, a size, a place or a document in it is their answer.
+   */
+  private isAside(state: State, text: string): boolean {
+    if (!state || state.mode === "done" || !looksLikeQuestion(text) || text.trim().split(/\s+/).length < 3) return false;
+    // While papers are awaited a sentence is mostly what to correct; only a plain question is one.
+    if (state.mode === "draft" && !/[?？]|कितन|कब|कैसे|कहाँ|कहां|(?<![a-z])(?:kitn[a-z]*|kab|kaise|kese|kaha|kahan|how|when|where)(?![a-z])/i.test(text)) return false;
+    if (/\d/.test(normDigits(text)) || parseMoney(text) !== null || costAsked(text) || readCostDoc(text) !== null || asksGuideline(text) || isClose(text) || DONT_KNOW_WORDS.test(text)) return false;
+    const f = guideFacts(text);
+    return !f.area && !f.type && !f.district && !placeNamed(text) && !RATE_ASKED.test(text);
   }
 
   private readonly questionAlerts = new Map<string, number>();
