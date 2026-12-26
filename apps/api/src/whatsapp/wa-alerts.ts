@@ -3,8 +3,9 @@
  * WaOutboxService with the same 24h-window / template rule as customer messages).
  */
 import { dayHi } from "./registry-date.js";
-import { WA_TEMPLATES } from "@sampada/shared";
+import { maskIdNumbers, WA_TEMPLATES } from "@sampada/shared";
 import type { TemplateCall } from "./wa-outbox.service.js";
+import { documentById, LANG_HI } from "./documents.js";
 import { validMobile } from "./intake-rules.js";
 import { maskPhone } from "./webhook-diagnostics.js";
 
@@ -45,15 +46,17 @@ function customerOf(a: AlertInput): string {
 
 export function alertMessage(a: AlertInput): { text: string; template: TemplateCall } {
   const deed = DEED_LABEL[a.data?.deedType] ?? DEED_LABEL.sale!;
-  const deedText = a.data?.deedType === "other" && a.data?.requestedDeed ? `${deed} (${String(a.data.requestedDeed).slice(0, 60)})` : deed;
+  const paper = a.data?.deedType === "other" && a.data.docKind !== "other" ? documentById(a.data.docKind) : null;
+  const deedText = paper ? paper.hindi : a.data?.deedType === "other" && a.data?.requestedDeed ? `${deed} (${String(a.data.requestedDeed).slice(0, 60)})` : deed;
   const who = customerOf(a);
   const mobile = maskPhone(a.phone);
   const link = requestLink(a.id);
   const lines = [
     "🔔 नया WhatsApp अनुरोध",
     `अनुरोध नंबर: ${a.ref}`,
-    `दस्तावेज़: ${deedText}`,
+    `दस्तावेज़: ${deedText}${a.data?.draftLang === "en" ? `, भाषा: ${LANG_HI.en}` : ""}`,
     `ग्राहक: ${who} (${mobile})`,
+    ...(a.data?.deedType === "other" && a.data.otherDetail ? [`उसने लिखा: "${maskIdNumbers(String(a.data.otherDetail)).replace(/\s+/g, " ").slice(0, 300)}"`] : []),
     ...(a.needsStaff ? ["⚠️ स्टाफ जाँच ज़रूरी"] : []),
     ...(a.data?.regDate ? [`🗓️ रजिस्ट्री की पसंद: ${dayHi(a.data.regDate)}${a.data.regTime === "MORNING" ? ", सुबह" : a.data.regTime === "AFTERNOON" ? ", दोपहर" : ""}`] : []),
     ...(a.data?.geoTagMode === "STAFF" ? ["📸 जियो-टैग फ़ोटो: ऑफिस स्टाफ से लेनी है"] : []),

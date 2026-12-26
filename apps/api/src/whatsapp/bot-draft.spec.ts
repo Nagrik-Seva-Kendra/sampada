@@ -21,8 +21,8 @@ const CUSTOMER = "919876543210";
 const OWNER = "919111111111";
 const DEED = `संशोधन विलेख
 (पंजीकृत विक्रय पत्र में त्रुटि सुधार)
-यह संशोधन विलेख आज दिनांक ________ को ग्वालियर में प्रथम पक्ष श्री मुकेश राजपूत पुत्र श्री सुन्दर सिंह एवं द्वितीय पक्ष श्री विपिन कुमार पुत्र श्री अंत राम के मध्य निष्पादित किया गया।
-1. मूल विक्रय पत्र ई-रजिस्ट्री क्र. MP21IGR17412026A100934789 दिनांक 29-07-2026 के अनुबंध भाग में क्रेता के पिता का नाम "अरुण प्रताप" गलत लिखा गया है, सही नाम "अंत राम" है।
+यह संशोधन विलेख आज दिनांक ________ को ग्वालियर में प्रथम पक्ष श्री रमेश कुमार पुत्र श्री सुरेश कुमार एवं द्वितीय पक्ष श्री दिनेश कुमार पुत्र श्री रामपाल के मध्य निष्पादित किया गया।
+1. मूल विक्रय पत्र ई-रजिस्ट्री क्र. MP00IGR00002026A100000000 दिनांक 29-07-2026 के अनुबंध भाग में क्रेता के पिता का नाम "रामलाल" गलत लिखा गया है, सही नाम "रामपाल" है।
 2. इस विलेख से कोई नया अंतरण नहीं हो रहा है, कोई प्रतिफल नहीं दिया गया है; संपत्ति, क्षेत्रफल, चतुर्सीमा, राशि एवं अन्य सभी शर्तें मूल विक्रय पत्र अनुसार यथावत रहेंगी।
 3. यह विलेख मूल विक्रय पत्र का भाग माना जाएगा।
 प्रथम पक्ष ________    द्वितीय पक्ष ________
@@ -100,7 +100,7 @@ function world(answer: string | ((n: number) => string) = ANSWER) {
   const bot = new BotDraftService(prisma, outbox);
   const intake = new DraftIntakeService(
     prisma,
-    { extract: vi.fn(async () => ({ isSaleDeed: true, documentType: "विक्रय पत्र", sellers: [{ name: "मुकेश राजपूत", relation: null }], buyers: [{ name: "विपिन कुमार", relation: null }] })) } as any,
+    { extract: vi.fn(async () => ({ isSaleDeed: true, documentType: "विक्रय पत्र", sellers: [{ name: "रमेश कुमार", relation: null }], buyers: [{ name: "दिनेश कुमार", relation: null }] })) } as any,
     {} as any,
     {} as any,
     outbox,
@@ -116,8 +116,8 @@ function world(answer: string | ((n: number) => string) = ANSWER) {
     sent,
     outbox,
     settle,
-    customerFile: () => intake.handleDocument({ phone: CUSTOMER, name: "विपिन" }, { buf: Buffer.from("%PDF-1.4 old registry"), mime: "application/pdf", key: "whatsapp/org-1/old-registry.pdf" } as any),
-    customer: (t: string) => intake.handleText({ phone: CUSTOMER, name: "विपिन" }, t),
+    customerFile: () => intake.handleDocument({ phone: CUSTOMER, name: "दिनेश" }, { buf: Buffer.from("%PDF-1.4 old registry"), mime: "application/pdf", key: "whatsapp/org-1/old-registry.pdf" } as any),
+    customer: (t: string) => intake.handleText({ phone: CUSTOMER, name: "दिनेश" }, t),
     owner: (t: string) => owner.handle(OWNER, { type: "text", text: t } as any),
   };
 }
@@ -130,9 +130,12 @@ describe("the bot drafts a correction deed (the 07-12 sanshodhan example) and th
     expect(r1).toContain("कौन सा दस्तावेज़");
     const r2 = (await w.customer("संशोधन विलेख बनवाना है"))!.join("\n");
     expect(r2).toContain("क्या गलत लिखा है और सही क्या होना चाहिए");
-    const r3 = (await w.customer("kreta ke pita ka naam arun pratap galat likha hai, sahi ant ram hai"))!.join("\n");
-    expect(r3).toContain("अनुरोध दर्ज");
-    expect(r3).toContain("ड्राफ्ट तैयार करके जाँच के बाद");
+    const r3 = (await w.customer("kreta ke pita ka naam ramlal galat likha hai, sahi rampal hai"))!.join("\n");
+    expect(r3).toContain("ड्राफ्ट किस भाषा में चाहिए?");
+    const r4 = (await w.customer("1"))!.join("\n");
+    expect(r4).toContain("अनुरोध दर्ज");
+    expect(r4).toContain("दस्तावेज़: संशोधन विलेख\nभाषा: हिंदी");
+    expect(r4).toContain("ड्राफ्ट तैयार करके जाँच के बाद");
     await w.settle();
 
     // The model saw the old registry PDF, the instruction, and was asked for a correction deed.
@@ -140,8 +143,9 @@ describe("the bot drafts a correction deed (the 07-12 sanshodhan example) and th
     const content = calls[0].messages[0].content;
     expect(content[0]).toMatchObject({ type: "document", source: { media_type: "application/pdf" } });
     expect(content.at(-1).text).toContain("संशोधन विलेख (amendment-deed)");
-    expect(content.at(-1).text).toContain("arun pratap galat");
-    expect(calls[0].system).toContain("CORRECTION DEED");
+    expect(content.at(-1).text).toContain("ramlal galat");
+    expect(content.at(-1).text).toContain("CORRECTION DEED");
+    expect(calls[0].system).toContain("PURE HINDI");
 
     // Owner got the Word file with blanks/notes and the commands; nothing went to the customer yet.
     const toOwner = w.sent.filter((m) => m.to === OWNER && m.document);
@@ -162,11 +166,12 @@ describe("the bot drafts a correction deed (the 07-12 sanshodhan example) and th
   });
 
   it("'ड्राफ्ट बदलो ...' redrafts from the current text with that change, and the new one comes to the owner", async () => {
-    const w = world((n) => (n === 1 ? ANSWER : ANSWER.replace("अंत राम के मध्य", "अंत राम निवासी चंडीगढ़ के मध्य")));
+    const w = world((n) => (n === 1 ? ANSWER : ANSWER.replace("रामपाल के मध्य", "रामपाल निवासी चंडीगढ़ के मध्य")));
     await w.customerFile();
     await w.customer("3");
     await w.customer("संशोधन विलेख");
-    await w.customer("pita ka naam galat hai, sahi ant ram hai");
+    await w.customer("pita ka naam galat hai, sahi rampal hai");
+    await w.customer("हिंदी");
     await w.settle();
     const r = await w.owner("ड्राफ्ट बदलो द्वितीय पक्ष का पता चंडीगढ़ लिखो");
     expect(r[0]).toContain("बदल रहा हूँ");
@@ -182,7 +187,8 @@ describe("the bot drafts a correction deed (the 07-12 sanshodhan example) and th
     await w.customerFile();
     await w.customer("3");
     await w.customer("दान पत्र");
-    expect((await w.customer("पिता अपने बेटे को प्लॉट दान कर रहे हैं"))!.join()).toContain("अनुरोध दर्ज");
+    await w.customer("पिता अपने बेटे को प्लॉट दान कर रहे हैं");
+    expect((await w.customer("1"))!.join()).toContain("अनुरोध दर्ज");
     await w.settle();
     expect((await w.owner("draft cancel"))[0]).toContain("नहीं भेजा जाएगा");
     expect((await w.owner("ड्राफ्ट भेजो"))[0]).toContain("कोई बॉट ड्राफ्ट इंतज़ार में नहीं");
@@ -192,6 +198,7 @@ describe("the bot drafts a correction deed (the 07-12 sanshodhan example) and th
     await bad.customer("3");
     await bad.customer("वसीयत");
     await bad.customer("नहीं");
+    await bad.customer("1");
     await bad.settle();
     expect(bad.outbox.alertOwners).toHaveBeenCalledWith(expect.stringContaining("ड्राफ्ट बॉट नहीं बना सका"));
     expect(bad.sent.some((m) => m.document)).toBe(false);
@@ -225,7 +232,7 @@ describe("pieces", () => {
     expect(parseDraftCommand("ड्राफ्ट भेजो")).toEqual({ kind: "send", ref: null });
     expect(parseDraftCommand("draft cancel")).toEqual({ kind: "cancel", ref: null });
     expect(parseDraftCommand("ड्राफ्ट AB12CD रद्द")).toEqual({ kind: "cancel", ref: "AB12CD" });
-    expect(parseDraftCommand("ड्राफ्ट AB12CD बदलो पिता का नाम अंत राम")).toEqual({ kind: "change", ref: "AB12CD", change: "पिता का नाम अंत राम" });
+    expect(parseDraftCommand("ड्राफ्ट AB12CD बदलो पिता का नाम रामपाल")).toEqual({ kind: "change", ref: "AB12CD", change: "पिता का नाम रामपाल" });
     expect(parseDraftCommand("draft bana do ramesh ka")).toBeNull();
     expect(parseDraftCommand("रमेश का ड्राफ्ट कल तक")).toBeNull();
   });
@@ -235,7 +242,7 @@ describe("pieces", () => {
     expect(a.deed.startsWith("संशोधन विलेख")).toBe(true);
     expect(a.fill).toEqual(["निष्पादन की तारीख", "दोनों गवाहों के नाम"]);
     expect(parseDraftAnswer("no deed")).toBeNull();
-    const f = factsForModel({ buyerName: "विपिन", buyerAadhaar: "1234 5678 9012", docs: { registry: "k" }, idFiles: ["x"] });
+    const f = factsForModel({ buyerName: "दिनेश", buyerAadhaar: "1234 5678 9012", docs: { registry: "k" }, idFiles: ["x"] });
     expect(f).toContain("XXXX XXXX 9012");
     expect(f).not.toContain("1234 5678");
     expect(f).not.toContain("registry");

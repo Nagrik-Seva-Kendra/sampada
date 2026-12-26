@@ -102,12 +102,18 @@ export class DraftReviewService {
 
   /** Is a draft of this number waiting for "सही है" or a correction? */
   async awaiting(phone: string): Promise<boolean> {
+    return !!(await this.waiting(phone));
+  }
+
+  /** That draft: when it went to him, and which paper it is (documents.ts). */
+  async waiting(phone: string): Promise<{ at: number; doc: string | null } | null> {
     const row = await this.prisma.draftIntake.findFirst({
       where: { ...(process.env.WA_DEFAULT_ORG_ID ? { organizationId: process.env.WA_DEFAULT_ORG_ID } : {}), phone, status: "SUBMITTED", workStatus: "DRAFT_READY" },
       orderBy: { updatedAt: "desc" },
       select: { data: true },
     });
-    return !!(row?.data as any)?.draftReview?.awaiting;
+    const d = (row?.data ?? {}) as any;
+    return d.draftReview?.awaiting ? { at: Date.parse(d.draftReview.sentAt ?? "") || 0, doc: d.botDraft?.doc ?? null } : null;
   }
 
   /**

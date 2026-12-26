@@ -1,4 +1,4 @@
-import { isClose } from "./chat-words.js";
+import { isClose, isThanks } from "./chat-words.js";
 import { underValueWarning } from "./under-value.js";
 import { Injectable, Logger, Optional } from "@nestjs/common";
 import {
@@ -25,8 +25,11 @@ import { isRegistryStep, REGISTRY_KEEP, registryAnswer, registryAsk, registryNex
 import { istToday, registryRules } from "./registry-date.js";
 import { WaOutboxService } from "./wa-outbox.service.js";
 import { BotDraftService } from "./bot-draft.service.js";
-import { otherDetailQuestion } from "./bot-draft.js";
 import { COST_DOC_HI, type CostDoc, DONE_MS } from "./cost-docs.js";
+import { namedKind, ordersAnother, wantsDeedMade } from "./document-words.js";
+import { documentById, type DraftKind, LANG_HI, ofKind } from "./documents.js";
+import { askNext, detailQuestion, type DraftTalk, draftLine, LANG_ASK, langInside, paperAck, readLang, safeWords, saysDone, saysNoPapers, TALK_FILES_MS, talkKind, tellsStory, WHEN_READY, withDetail } from "./draft-talk.js";
+import { isGreeting } from "./wa-smart.js";
 import { SatisfactionService } from "./satisfaction.service.js";
 import { decrypt, encrypt, mask } from "./pii-crypto.js";
 import {
@@ -56,6 +59,12 @@ type Step = {
   validate: (v: string) => string | null;
 };
 export type IncomingFile = { key: string; buf: Buffer; mime: string };
+/** A page sent this soon after a request belongs to it (a photo set, a forgotten page). */
+export const LATE_PAGE_MS = 15 * 60_000;
+/** The steps of a paper that has no questions of its own here (draft-talk.ts). */
+const TALK_STEPS = ["OTHER_DETAIL", "DRAFT_LANG"];
+/** What the reader of papers calls a notice (deed-extractor.service.ts, documentType). */
+const NOTICE_READ = /नोटिस|सूचना\s*पत्र|कारण\s*बताओ|(?<![a-z])(?:notice|show\s*-?\s*cause)(?![a-z])/i;
 
 const YES = /^(हाँ|हां|हा|ha|haan|han|yes|y|1|ok|ठीक है|ठीक)$/i;
 const NO = /^(नहीं|नही|no|n|2|nahi|nahin)$/i;
@@ -373,6 +382,7 @@ export function smartReask(step: string): string {
   return 'माफ़ कीजिए, समझ नहीं पाए। कृपया "हाँ" या "नहीं" लिखें (जैसे: हाँ)। कोई और दस्तावेज़ बनवाना हो तो उसका नाम लिखें (जैसे बंधक पत्र)।' + tail;
 }
 
+const langLine = (d: any): string[] => (d.draftLang ? [`ड्राफ्ट की भाषा: ${LANG_HI[d.draftLang === "en" ? "en" : "hi"]}`] : []);
 const AMOUNT_ASK = "रजिस्ट्री कितनी राशि पर बनानी है? राशि लिखें (जैसे 1500000 या 15 लाख), या \"गाइडलाइन\" लिखें।";
 
 @Injectable()
@@ -392,10 +402,12 @@ export class DraftIntakeService {
   ) {}
 
   // ================= document received =================
-  async handleDocument(ctx: Ctx, file: IncomingFile): Promise<string[]> {
+  async handleDocument(ctx: Ctx, file: IncomingFile, caption = ""): Promise<string[]> {
     const cur = await this.active(ctx.phone);
+    const says = caption.trim();
     if (cur) {
       const data: any = { ...(cur.data as any) };
+      if (data.deedType === "other" && TALK_STEPS.includes(cur.step)) return this.talkPage(cur, data, file, says);
       if (idStepRe.test(cur.step)) return this.receiveIdPhoto(cur, data, file);
       if (idOkRe.test(cur.step)) {
         // Probably a card photo again: keep it with the ID files (deleted on retention), not the documents.
@@ -409,6 +421,16 @@ export class DraftIntakeService {
       return ["अतिरिक्त दस्तावेज़ मिल गया ✅", this.question(cur.step, data)];
     }
 
+    const contact = await Promise.resolve(this.prisma.waContact?.findUnique({ where: { phone: ctx.phone } })).catch(() => null);
+    const said: any = (contact as any)?.state ?? null;
+    const talk = said?.mode === "draft" && !said.usual && Date.now() - (said.at ?? Date.now()) < TALK_FILES_MS ? said : null;
+    // "is notice ka jawab banana hai" under the photo names the paper as well as a message would.
+    const captioned = says ? (wantsDeedMade(says) ?? namedKind(says)) : null;
+    if (!talk && !captioned) {
+      const joined = await this.latePage(ctx.phone, file);
+      if (joined) return joined;
+    }
+
     const deed = await this.extractor.extract(file.buf, file.mime).catch((e) => {
       this.log.error(`deed extract failed: ${e?.message}`);
       return null;
@@ -417,22 +439,34 @@ export class DraftIntakeService {
     // A sale deed → "draft for this property?"; anything else (a bank sanction
     // letter, an unreadable scan, ...) → ask which document they want made.
     // Asked first in words ("sansodhan ka draft bana doge"): that document, not "which one?".
-    const contact = await Promise.resolve(this.prisma.waContact?.findUnique({ where: { phone: ctx.phone } })).catch(() => null);
-    const said: any = (contact as any)?.state ?? null;
     // Papers sent right after a cost was worked out (here or in the app): its figures go to the staff's note,
     // and a gift's or release's cost means that deed, not a registry.
     const worked = said?.mode === "done" && Date.now() - said.at < DONE_MS;
     const note: { staffNote?: string } = (worked || said?.mode === "draft") && said.note ? { staffNote: said.note } : {};
-    const pending: any =
-      said?.mode === "draft" && !said.usual ? said : worked && !["registry", "loan", "other"].includes(said.doc) ? { requested: COST_DOC_HI[said.doc as CostDoc], detail: null } : null;
+    const pending: DraftTalk | null = talk
+      ? { doc: talk.doc, requested: talk.requested, detail: talk.detail ?? null, lang: talk.lang ?? null }
+      : captioned && !captioned.usual
+        ? { doc: captioned.id, requested: safeWords(says).slice(0, 200), detail: null, lang: langInside(says) }
+        : worked && !["registry", "loan", "other"].includes(said.doc)
+          ? { requested: COST_DOC_HI[said.doc as CostDoc], detail: null }
+          : this.noticeTalk(deed);
     if (worked || said?.mode === "draft") await this.prisma.waContact.updateMany({ where: { phone: ctx.phone }, data: { state: null as any } }).catch(() => undefined);
     if (pending) {
-      const data: any = { deedType: "other", requestedDeed: pending.requested, otherDetail: pending.detail ?? null };
+      const kind = talkKind(pending);
+      // More under the photo than the paper's name: what it must say.
+      const more = says && (talk || tellsStory(says)) && !readLang(says, false) ? says : "";
+      const data: any = {
+        deedType: "other",
+        docKind: kind.id,
+        requestedDeed: pending.requested,
+        otherDetail: more ? withDetail(pending.detail, more) : (pending.detail ?? null),
+        draftLang: pending.lang ?? (says ? (readLang(says, false) ?? langInside(says)) : null),
+      };
       const cur: any = await this.prisma.draftIntake.create({
         data: { organizationId: this.orgId, phone: ctx.phone, customerName: ctx.name, step: "OTHER_DETAIL", data, deed: (deed ?? undefined) as any, documentKey: file.key, needsStaff: true, ...note },
       });
-      if (data.otherDetail) return ["दस्तावेज़ मिल गया ✅", ...(await this.submitOther(cur, data))];
-      return ["दस्तावेज़ मिल गया ✅", otherDetailQuestion(data.requestedDeed)];
+      const got = !talk && !captioned && !worked ? `नोटिस मिल गया ✅ इसका जवाब हम बना देंगे। (कुछ और बनवाना हो तो उसका नाम लिखें, बंद करने के लिए "रद्द"।)${kind.say ? `\n${kind.say}` : ""}` : "दस्तावेज़ मिल गया ✅";
+      return [got, ...(await this.talkOn(cur, data))];
     }
     const isSale = !!deed?.isSaleDeed && !!deed.property;
     await this.prisma.draftIntake.create({
@@ -441,7 +475,7 @@ export class DraftIntakeService {
         phone: ctx.phone,
         customerName: ctx.name,
         step: isSale ? "CONFIRM_PROPERTY" : "CHOOSE_DEED",
-        data: {},
+        data: said?.mode === "draft" && said.lang ? { draftLang: said.lang } : {},
         deed: (deed ?? undefined) as any,
         documentKey: file.key,
         needsStaff: !deed,
@@ -449,6 +483,90 @@ export class DraftIntakeService {
       },
     });
     return [isSale ? this.deedSummary(deed) : "दस्तावेज़ मिल गया ✅\n\n" + CHOOSE_DEED_ASK];
+  }
+
+  // ================= a paper without questions of its own: papers, his words, the language =================
+  /** A notice was sent without a word: its answer is most likely what he wants. Court papers are an advocate's. */
+  private noticeTalk(deed: DeedExtract | null): DraftTalk | null {
+    const type = deed && !deed.isSaleDeed ? (deed.documentType ?? "") : "";
+    if (!this.botDraft?.enabled() || !NOTICE_READ.test(type)) return null;
+    const kind = namedKind(`${type} आया है, जवाब`);
+    return kind?.group === "reply" ? { doc: kind.id, requested: kind.hindi, detail: null } : null;
+  }
+
+  /** Photos and pages kept with a request so far. */
+  private pages(cur: any, data: any): number {
+    return (cur.documentKey ? 1 : 0) + (data.extraDocs?.length ?? 0);
+  }
+
+  /** What is still missing is asked; with all of it here the request goes in. */
+  private async talkOn(cur: any, data: any, { noted = false, done = false }: { noted?: boolean; done?: boolean } = {}): Promise<string[]> {
+    if (!this.botDraft?.enabled()) {
+      // Staff writes it: what it must say is enough.
+      if (data.otherDetail != null) return this.submitOther(cur, data);
+      await this.save(cur.id, { data, step: "OTHER_DETAIL" });
+      return [this.question("OTHER_DETAIL", data)];
+    }
+    const files = this.pages(cur, data) > 0;
+    const next = askNext({ doc: data.docKind, requested: data.requestedDeed ?? "", detail: data.otherDetail ?? null, lang: data.draftLang ?? null, noPapers: true }, { files, noted, done });
+    // With the papers here nothing more is waited for: pages that still come join the request (latePage).
+    if (next.step === "go" || (next.step === "more" && files)) return this.submitOther(cur, data);
+    await this.save(cur.id, { data, step: next.step === "lang" ? "DRAFT_LANG" : "OTHER_DETAIL" });
+    return next.reply;
+  }
+
+  /** One more page while his words or the language are awaited: counted, the question is not said again and again. */
+  private async talkPage(cur: any, data: any, file: IncomingFile, says: string): Promise<string[]> {
+    data.extraDocs = [...(data.extraDocs ?? []), file.key];
+    const lang = says ? readLang(says, false) : null;
+    if (lang) data.draftLang = lang;
+    else if (says) data.otherDetail = withDetail(data.otherDetail, says);
+    await this.save(cur.id, { data });
+    const ack = paperAck(this.pages(cur, data));
+    if (says) return [ack, ...(await this.talkOn(cur, data))];
+    return [cur.step === "DRAFT_LANG" ? `${ack} सब भेज दें तो भाषा का नंबर लिखें: 1 हिंदी, 2 English।` : `${ack} सब भेज दें तो ऊपर पूछी बातें लिख दें।`];
+  }
+
+  /** A page that comes right after a request went in belongs to it. null = nothing of that kind. */
+  private async latePage(phone: string, file: IncomingFile): Promise<string[] | null> {
+    if (!this.botDraft?.enabled()) return null;
+    const last: any = await this.prisma.draftIntake.findFirst({ where: { organizationId: this.orgId, phone, status: "SUBMITTED" }, orderBy: { updatedAt: "desc" } }).catch(() => null);
+    const data: any = { ...(last?.data ?? {}) };
+    const at = Number(data.submittedAt ?? 0);
+    if (!last || data.deedType !== "other" || !at || Date.now() - at > LATE_PAGE_MS || last.closedAt) return null;
+    data.extraDocs = [...(data.extraDocs ?? []), file.key];
+    await this.save(last.id, { data });
+    const ref = String(last.id).slice(-6).toUpperCase();
+    const joined = `${paperAck(this.pages(last, data))} यह अनुरोध ${ref} में जोड़ दिया।`;
+    if (this.botDraft.stillWaits(last.id)) {
+      this.botDraft.soon(last.id);
+      return [joined];
+    }
+    // The draft is being written, or lies with the owner: he decides whether it is written again.
+    await this.outbox.alertOwners(`📎 अनुरोध ${ref}: ग्राहक ने एक पन्ना बाद में भेजा। ड्राफ्ट में जोड़ना हो तो लिखें: ड्राफ्ट ${ref} बदलो नए पन्ने के हिसाब से`).catch(() => undefined);
+    return [`${joined}\n(यह किसी नए काम के लिए हो तो दस्तावेज़ का नाम लिखें, फिर भेजें।)`];
+  }
+
+  /** Everything of a paper was said in words, without a file (front-door.service.ts). */
+  async submitTalk(ctx: Ctx, talk: DraftTalk, note?: string | null): Promise<string[]> {
+    const data: any = { deedType: "other", docKind: talkKind(talk).id, requestedDeed: talk.requested, otherDetail: talk.detail ?? null, draftLang: talk.lang ?? null };
+    const cur: any = await this.prisma.draftIntake.create({
+      data: { organizationId: this.orgId, phone: ctx.phone, customerName: ctx.name, step: "OTHER_DETAIL", data, needsStaff: true, ...(note ? { staffNote: note } : {}) },
+    });
+    return this.submitOther(cur, data);
+  }
+
+  /** When the request that is being filled in was last touched (ms); 0 = none is. */
+  async touchedAt(phone: string): Promise<number> {
+    const at = (await this.active(phone))?.updatedAt;
+    return at instanceof Date ? at.getTime() : 0;
+  }
+
+  /** The paper that is being talked over with this number; null = none, or one with its own questions. */
+  async talkOf(phone: string): Promise<DraftKind | null> {
+    const cur = await this.active(phone);
+    const data: any = cur?.data ?? {};
+    return cur && data.deedType === "other" && TALK_STEPS.includes(cur.step) ? talkKind({ doc: data.docKind, requested: data.requestedDeed ?? "", detail: data.otherDetail }) : null;
   }
 
   // ================= text received =================
@@ -500,12 +618,39 @@ export class DraftIntakeService {
       }
 
       case "OTHER_DESC":
-        return this.startDeed(cur, data, "other", raw);
+        return this.startDeed(cur, data, namedKind(raw)?.usual ?? "other", raw);
 
-      case "OTHER_DETAIL":
-        // What the document must say / what to correct -- then submitted and drafted.
-        data.otherDetail = /^(pata\s*nahi|पता\s*नहीं|nahi|नहीं|no|skip|बस|bas)[\s.।!]*$/i.test(v) ? null : raw.trim().slice(0, 1500);
-        return this.submitOther(cur, data);
+      case "OTHER_DETAIL": {
+        // What the document must say / what to correct -- then the language, then it is submitted and drafted.
+        const other = ordersAnother(raw, talkKind({ doc: data.docKind, requested: data.requestedDeed ?? "", detail: null }));
+        if (other) return this.startDeed(cur, { extraDocs: data.extraDocs, draftLang: data.draftLang }, other.usual ?? "other", raw);
+        const lang = readLang(v, false);
+        if (lang) {
+          data.draftLang = lang;
+          return this.talkOn(cur, data);
+        }
+        if (isGreeting(raw) || /^\d$/.test(v) || (isThanks(raw) && data.otherDetail == null)) return [WHEN_READY];
+        const nothing = saysNoPapers(v) || saysDone(v) || /^(pata\s*nahi|पता\s*नहीं|nahi\s*pata|नहीं\s*पता|skip|बस|bas)[\s.।!]*$/i.test(v);
+        // Nothing to say: the papers alone, if there are any, else asked again.
+        data.otherDetail = nothing ? (data.otherDetail ?? "") : withDetail(data.otherDetail, raw);
+        data.draftLang = data.draftLang ?? langInside(raw);
+        return this.talkOn(cur, data, { noted: !nothing });
+      }
+
+      case "DRAFT_LANG": {
+        const lang = readLang(v);
+        if (lang) {
+          data.draftLang = lang;
+          return data.deedType === "other" ? this.talkOn(cur, data, { done: true }) : this.goto(cur.id, data, "FINAL");
+        }
+        if (data.deedType !== "other") return [LANG_ASK];
+        const other = ordersAnother(raw, talkKind({ doc: data.docKind, requested: data.requestedDeed ?? "", detail: null }));
+        if (other) return this.startDeed(cur, { extraDocs: data.extraDocs }, other.usual ?? "other", raw);
+        // Something he forgot, before he chooses the language.
+        if (saysDone(v) || saysNoPapers(v) || isThanks(raw) || isGreeting(raw) || /^\d$/.test(v)) return [LANG_ASK];
+        data.otherDetail = withDetail(data.otherDetail, raw);
+        return this.talkOn(cur, data, { noted: true });
+      }
 
       case "PLOT_BUILDING":
       case "PLOT_CORNER":
@@ -570,7 +715,7 @@ export class DraftIntakeService {
         if (/बदल|change|edit/i.test(v)) {
           // Re-collect the people's details; the deed type and plot answers stay.
           const keep = Object.fromEntries(
-            ["deedType", "docs", "ownerIsCurrent", "registryOwners", "extraDocs", ...PLOT_FIELDS, ...ID_KEEP, ...REGISTRY_KEEP]
+            ["deedType", "draftLang", "docs", "ownerIsCurrent", "registryOwners", "extraDocs", ...PLOT_FIELDS, ...ID_KEEP, ...REGISTRY_KEEP]
               .filter((f) => f in data)
               .map((f) => [f, data[f]]),
           );
@@ -586,7 +731,7 @@ export class DraftIntakeService {
             await this.save(cur.id, { data: r.data });
             return r.replies;
           }
-          return [...r.replies, ...(await this.goto(cur.id, r.data, registryNext(r.data) ?? "FINAL"))];
+          return [...r.replies, ...(await this.goto(cur.id, r.data, "FINAL"))];
         }
         if (reuseOfferRe.test(cur.step) && !YES.test(v) && !NO.test(v)) return this.smart(ctx, cur, data, raw, depth);
         if (idOkRe.test(cur.step) && !YES.test(v) && !NO.test(v) && !/बदल|change|edit|गलत|galat|wrong/i.test(v)) {
@@ -654,7 +799,7 @@ export class DraftIntakeService {
         if (intent.deedType === data.deedType) return reask();
         if (peopleStarted) return ['दस्तावेज़ बदलना हो तो "रद्द" लिखकर नया शुरू करें, या "स्टाफ" लिखें।', q];
         // Start over with the documents already sent.
-        const fresh: any = { extraDocs: data.extraDocs };
+        const fresh: any = { extraDocs: data.extraDocs, draftLang: data.draftLang };
         const said = intent.saysSanction ? `${raw} sanction` : raw;
         return this.startDeed(cur, fresh, intent.deedType!, said);
       }
@@ -669,7 +814,8 @@ export class DraftIntakeService {
   /**
    * Starts the chosen document's questions.
    * sale → plot questions (plots only) → buyer; mortgage → mortgagor + 2 witnesses;
-   * other → recorded for staff and submitted (the bot has no questions for it yet).
+   * other → what it must say and in which language, then submitted and drafted by the bot (draft-talk.ts);
+   * without the bot's drafting it is recorded for staff at once.
    */
   private async startDeed(cur: any, data: any, intent: "sale" | "mortgage" | "other", said?: string): Promise<string[]> {
     const deed = cur.deed as DeedExtract | null;
@@ -706,19 +852,26 @@ export class DraftIntakeService {
       return this.goto(cur.id, data, next, intro.join("\n"));
     }
     data.deedType = "other";
-    data.requestedDeed = (said ?? "").trim().slice(0, 200) || null;
-    // The bot drafts it: first what the document must say (for a correction, what is wrong).
-    if (this.botDraft?.enabled()) return this.goto(cur.id, data, "OTHER_DETAIL");
-    return this.submitOther(cur, data);
+    const words = (said ?? "").trim();
+    data.requestedDeed = safeWords(words).slice(0, 200) || null;
+    const kind = namedKind(words) ?? documentById("other", words)!;
+    data.docKind = kind.id;
+    data.draftLang = data.draftLang ?? langInside(words);
+    if (tellsStory(words)) data.otherDetail = withDetail(null, words);
+    if (!this.botDraft?.enabled()) return this.submitOther(cur, data);
+    return [`ठीक है, ${ofKind(kind)} का ड्राफ्ट बनाते हैं।${kind.say ? `\n${kind.say}` : ""}`, ...(await this.talkOn(cur, data))];
   }
 
   private async submitOther(cur: any, data: any): Promise<string[]> {
+    data.submittedAt = Date.now();
     await this.save(cur.id, { data, step: "FINAL", status: "SUBMITTED", workStatus: "NEW", needsStaff: true });
     await this.alertOwners(cur, data, true);
     const ref = String(cur.id).slice(-6).toUpperCase();
     const drafting = this.botDraft?.enabled();
+    const kind = talkKind({ doc: data.docKind, requested: data.requestedDeed ?? "", detail: data.otherDetail });
     return [
       `✅ आपका अनुरोध दर्ज हो गया।\nअनुरोध नंबर: ${ref}\n` +
+        (drafting ? `${draftLine(kind, data.draftLang === "en" ? "en" : "hi")}\n` : "") +
         (drafting ? "ड्राफ्ट तैयार करके जाँच के बाद आपको यहीं भेजा जाएगा।" : "इस दस्तावेज़ के लिए हमारा स्टाफ आपसे जल्द संपर्क करेगा।"),
     ];
   }
@@ -857,7 +1010,7 @@ export class DraftIntakeService {
           if (d[s.key] !== undefined) lines.push(`${s.label.split(" — ")[1]}: ${shownValue(s)}`);
         }
       }
-      const reg = registrySummaryLines(d);
+      const reg = [...registrySummaryLines(d), ...langLine(d)];
       if (reg.length) lines.push("", ...reg);
       lines.push("", 'सही है तो "हाँ" लिखें। दोबारा भरने के लिए "बदलें" लिखें।');
       return lines.join("\n");
@@ -877,7 +1030,7 @@ export class DraftIntakeService {
       d.amount != null
         ? `₹${inr(d.amount)}${d.amountMode === "GUIDELINE" ? " (गाइडलाइन)" : ""}`
         : "गाइडलाइन (स्टाफ बताएगा)";
-    lines.push(`राशि: ${amt}`, ...registrySummaryLines(d), "", "सही है तो \"हाँ\" लिखें। दोबारा भरने के लिए \"बदलें\" लिखें।");
+    lines.push(`राशि: ${amt}`, ...registrySummaryLines(d), ...langLine(d), "", "सही है तो \"हाँ\" लिखें। दोबारा भरने के लिए \"बदलें\" लिखें।");
     return lines.join("\n");
   }
 
@@ -911,7 +1064,7 @@ export class DraftIntakeService {
    */
   private async alertOwners(cur: any, data: any, needsStaff: boolean): Promise<void> {
     // Every submitted request: the bot drafts the deed for the owner to check (bot-draft.service.ts).
-    this.botDraft?.start(cur.id);
+    this.botDraft?.soon(cur.id);
     // WA_ALERT_NUMBERS, else the office's active owner/admin mobiles (Team page).
     const numbers = await this.outbox.ownerNumbers(cur.organizationId ?? this.orgId);
     if (!numbers.length) return;
@@ -980,7 +1133,8 @@ export class DraftIntakeService {
   /** Saves and asks `step` -- or, before a person's first question, their ID photos. */
   private async goto(id: string, data: any, step: string, prefix?: string): Promise<string[]> {
     // Registry date, time and geo-tag come just before the summary (sale and mortgage).
-    if (step === "FINAL") step = registryNext(data) ?? "FINAL";
+    // Then the language, where the bot writes the draft.
+    if (step === "FINAL") step = registryNext(data) ?? (this.botDraft?.enabled() && !data.draftLang ? "DRAFT_LANG" : "FINAL");
     const person = step.match(personNameRe)?.[1];
     if (person && REUSE_PARTIES.includes(person) && !data.idDone?.[person] && data.reuse?.[person] === undefined) {
       const prev = await this.previousParty(id);
@@ -1227,7 +1381,8 @@ export class DraftIntakeService {
     if (isRegistryStep(step)) return registryAsk(step, data);
     if (step === "CHOOSE_DEED") return CHOOSE_DEED_ASK;
     if (step === "OTHER_DESC") return OTHER_ASK;
-    if (step === "OTHER_DETAIL") return otherDetailQuestion(data.requestedDeed);
+    if (step === "OTHER_DETAIL") return detailQuestion(talkKind({ doc: data.docKind, requested: data.requestedDeed ?? "", detail: data.otherDetail }));
+    if (step === "DRAFT_LANG") return LANG_ASK;
     if (step === "M_FIRST_DOC") return M_FIRST_DOC_ASK;
     if (step === "M_SANCTION") return M_SANCTION_ASK;
     if (step === "M_REGISTRY") return M_REGISTRY_ASK;

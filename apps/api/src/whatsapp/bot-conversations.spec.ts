@@ -118,7 +118,7 @@ describe("customer", () => {
     // Other documents: yes, the bot drafts them -- papers and the main points asked (owner told on submit).
     const will = await w.say("वसीयत बनवानी है");
     expect(will.route).toBe("draft-howto");
-    expect(will.replies[0]).toContain("वसीयतनामा का ड्राफ्ट हम बना देंगे");
+    expect(will.replies[0]).toContain("वसीयतनामे का ड्राफ्ट हम बना देंगे");
     // Inside the cost menu "4" is its fourth document; staff is asked for in words.
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
     expect((await w.say("4")).replies[0]).toContain("पट्टा कितने समय का है");

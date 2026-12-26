@@ -211,7 +211,7 @@ describe("conversations: every document's cost", () => {
   it("will and reconveyance are fixed; the EM limit is said; GDA lease has only the Advocate Fees", async () => {
     const w = world();
     expect(await w.say("वसीयत का खर्च कितना")).toContain("*कुल सरकारी खर्च: ₹1,000*");
-    expect(await w.say("1")).toContain("वसीयतनामा का ड्राफ्ट हम बना देंगे");
+    expect(await w.say("1")).toContain("वसीयतनामे का ड्राफ्ट हम बना देंगे");
     expect(fixedDocText("reconveyance", fees)).toContain("*कुल सरकारी खर्च: ₹6,000*");
     expect(loanText("emBusiness", 500_000_000, fees)).toContain("₹10,00,000 (0.5% = ₹25,00,000, पर ₹10,00,000 से ज़्यादा नहीं लगता)");
     expect(fixedDocText("gdaPatta", fees)).toContain("Advocate Fees: ₹10,000");

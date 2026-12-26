@@ -51,7 +51,9 @@ import {
   registryCostText,
 } from "./wa-smart.js";
 import { isAutomatedMessage } from "./customer-questions.js";
-import { draftWelcome, namedKind, wantsDeedMade } from "./bot-draft.js";
+import { ALL_DRAFTS, asksAllDrafts, namedKind, ordersAnother, refusedDraft, wantsDeedMade } from "./document-words.js";
+import type { DraftKind, DraftLang } from "./documents.js";
+import { askNext, asksInTalk, type DraftNext, type DraftTalk, draftWelcome, langInside, readLang, safeWords, saysDone, saysNoPapers, TALK_MS, talkKind, tellsStory, TOLD_ALREADY, WHEN_READY, withDetail } from "./draft-talk.js";
 import { maskPhone } from "./webhook-diagnostics.js";
 
 export const SPAM_PER_MINUTE = 20;
@@ -136,18 +138,22 @@ type State =
   | { mode: "call"; step: "CHOICE" }
   | { mode: "callback"; step: "WHEN" }
   | { mode: "callback"; step: "PURPOSE"; at: string | null; atText: string | null }
-  /** "draft bana doge sansodhan ka": waiting for the papers; what they write meanwhile is the instruction. */
-  | {
-      mode: "draft";
-      step: "PAPERS";
-      requested: string;
-      detail?: string | null;
-      /** A registry or a mortgage: the intake's own questions, and messages meanwhile are answered as usual. */
-      usual?: boolean;
-      /** The estimate the customer saw, for the staff's note. */
-      note?: string | null;
-    }
+  | DraftState
   | null;
+/** "draft bana doge sansodhan ka": the papers, his own words and the language are awaited (draft-talk.ts). */
+interface DraftState extends DraftTalk {
+  mode: "draft";
+  step: "PAPERS" | "DETAIL" | "LANG" | "MORE";
+  /** When he last wrote in this talk (absent before 26-12-2026). */
+  at?: number;
+  /** A registry or a mortgage: the intake's own questions, and messages meanwhile are answered as usual. */
+  usual?: boolean;
+  /** The estimate the customer saw, for the staff's note. */
+  note?: string | null;
+}
+const TALK_STEP: Record<Exclude<DraftNext["step"], "go">, DraftState["step"]> = { papers: "PAPERS", detail: "DETAIL", lang: "LANG", more: "MORE" };
+/** Puts a finished talk in as a request (draft-intake.service.ts) and gives the customer's reply. */
+export type SubmitTalk = (talk: DraftTalk, note?: string | null) => Promise<string[]>;
 
 /** A registry-cost question (as opposed to "what is the guideline rate"). */
 const COST_WORDS = /खर्च|kharch|kharcha|cost|फीस|fees?\b|शुल्क|shulk|स्टाम्प|स्टांप|stamp|duty|ड्यूटी|कितना लगेगा|kitna lagega/i;
@@ -206,6 +212,12 @@ export class FrontDoorService {
   /** The bot's own row of questions that is open with this number (guide, cost, loan ...); null = none. */
   async openMode(phone: string): Promise<string | null> {
     return ((await this.prisma.waContact.findUnique({ where: { phone } }))?.state as State)?.mode ?? null;
+  }
+
+  /** When this number last wrote in an open talk about a draft (ms); 0 = none is open. */
+  async talkAt(phone: string): Promise<number> {
+    const state = (await this.prisma.waContact.findUnique({ where: { phone } }))?.state as State;
+    return state?.mode === "draft" && !state.usual ? (state.at ?? 0) : 0;
   }
 
   /**
@@ -298,13 +310,13 @@ export class FrontDoorService {
    * A text (already debounced) from a number with no draft conversation.
    * `deedWords` is the old intake reply for messages like "बंधक बनाना है".
    */
-  async handle(phone: string, text: string, deedWords: () => Promise<string[] | null>, now = new Date()): Promise<FrontReply> {
+  async handle(phone: string, text: string, deedWords: () => Promise<string[] | null>, now = new Date(), submit?: SubmitTalk): Promise<FrontReply> {
     // An app's OTP / login code sent to this number: no reply, no question, no lead.
     if (!readAppMessage(text) && isAutomatedMessage(text)) {
       this.log.log(`automated message from ${maskPhone(phone)} ignored`);
       return { replies: [], route: "automated" };
     }
-    const r = await this.route(phone, text, deedWords, now);
+    const r = await this.route(phone, text, deedWords, now, submit);
     await this.markLead(phone, r.route, now).catch(() => this.log.warn("lead not marked"));
     return r;
   }
@@ -316,7 +328,7 @@ export class FrontDoorService {
     else if (LEAD_ENDS.has(route)) await this.prisma.waContact.updateMany({ where: { phone, leadAt: { not: null } }, data: { leadAt: null, leadKind: null } });
   }
 
-  private async route(phone: string, text: string, deedWords: () => Promise<string[] | null>, now: Date): Promise<FrontReply> {
+  private async route(phone: string, text: string, deedWords: () => Promise<string[] | null>, now: Date, submit?: SubmitTalk): Promise<FrontReply> {
     const c = await this.prisma.waContact.findUnique({ where: { phone } });
     let state = (c?.state as State) ?? null;
     // From the calculator app's button: the place, size and name are in its code -- nothing is asked again.
@@ -333,8 +345,17 @@ export class FrontDoorService {
         return { replies: [WRONG_NOTED], route: "wrong-noted", force: true };
       }
     }
+    // The papers, details or language of a draft are awaited: his words belong to it for a day.
+    if (state?.mode === "draft" && !state.usual) {
+      const since = state.at ?? (c?.leadAt instanceof Date ? c.leadAt.getTime() : now.getTime());
+      const r = now.getTime() - since > TALK_MS ? null : await this.draftTurn(phone, state, text, now, submit);
+      if (r) return r;
+      state = null;
+    }
     const goesOn = !!state && state.mode !== "done";
-    if (law === "strong" || (law === "soft" && state) || (every && (asksWho(text) || (goesOn && this.isAside(state, text))))) {
+    // "legal notice bhejna hai" has a word of the law in it, but is an order for a paper.
+    const orders = law === "strong" && !looksLikeQuestion(text) && !!wantsDeedMade(text);
+    if ((law === "strong" && !orders) || (law === "soft" && state) || (every && (asksWho(text) || (goesOn && this.isAside(state, text))))) {
       const a = await this.answerAll(phone, text, now, { aside: goesOn && !law });
       if (a) return goesOn && ANSWERED.has(a.route) ? { ...a, replies: [...a.replies, GO_ON] } : a;
     }
@@ -395,29 +416,21 @@ export class FrontDoorService {
       const s = await this.attendance.settings(this.orgId).catch(() => null);
       if (s) return { replies: [officeInfoText(s, "78984 75648")], route: "office-info", force: true };
     }
+    // "kaun kaun se draft bante hain"; "talaq ka draft banana hai": what is made here, and what an advocate has to write.
+    if (!state) {
+      if (asksAllDrafts(text)) return { replies: [ALL_DRAFTS], route: "draft-howto", force: true };
+      const no = refusedDraft(text);
+      if (no) return { replies: [no], route: "faq-not-ours", force: true };
+    }
     // "naksha pass karane ki fees", "vasiyat badal sakte hai kya": a rule's word in it, but another question.
     if (every && !state && forAssistant(text, choice)) {
       const a = await this.answerAll(phone, text, now);
       if (a) return a;
     }
-    // "draft bana doge kya sansodhan ka": yes -- papers and what to correct; the intake picks it up with the file.
-    const wanted = wantsDeedMade(text);
-    if (wanted && (!state || state.mode === "draft")) {
-      await this.setContact(phone, { state: { mode: "draft", step: "PAPERS", requested: text.trim().slice(0, 200), detail: null } });
-      return { replies: [draftWelcome(wanted)], route: "draft-howto", force: true };
-    }
-    if (state?.mode === "draft") {
-      // "Buyer's father name", "pita ka naam galat hai": the instruction, kept for the draft.
-      // "Hi" or a bare menu number leaves it; "Registry", "pita ka naam" are the instruction.
-      if (isGreeting(text) || /^\s*\d\s*[.)।]?\s*$/.test(normDigits(text))) {
-        await this.setContact(phone, { state: null });
-        state = null;
-      } else {
-        const detail = [state.detail, text.trim()].filter(Boolean).join("\n").slice(0, 1500);
-        await this.setContact(phone, { state: { ...state, detail } });
-        return { replies: ["नोट कर लिया ✅ अब पुरानी रजिस्ट्री की PDF या सभी पन्नों की फ़ोटो भेज दें।"], route: "draft-howto", force: true };
-      }
-    }
+    // "draft bana doge kya sansodhan ka", "service provider ka notice aaya hai": yes, and what is needed for it.
+    // In the middle of a cost's questions too, when it is a short, clear order.
+    const wanted = !state ? wantsDeedMade(text) : state.mode === "guide" || state.mode === "loan" ? ordersAnother(text, { id: "" }) : null;
+    if (wanted && !wanted.usual) return this.startTalk(phone, wanted, text, now);
     // "1 एकड़ में कितने वर्गफुट", "20 लाख, 9%, 20 साल की किस्त": the app's small tools; an open question stays open.
     const small = quickSum(text);
     if (small && !(state?.mode === "guide" && guideFacts(text).area)) return { replies: [small], route: "faq-sum", force: true };
@@ -520,7 +533,7 @@ export class FrontDoorService {
       case 1:
         // Already asked for (from the app, or after its cost): the same papers again, its figures kept.
         if (papersFor && (/^\s*1\s*[.)।]?\s*$/.test(normDigits(text)) || wantsThisOne(text))) return { replies: [papersFor === COST_DOC_HI.loan ? LOAN_PAPERS : DRAFT_HOWTO], route: "draft-howto", force: true };
-        await this.setContact(phone, { state: null });
+        await this.setContact(phone, { state: this.usualIn(text, now) });
         // "kya NRI ki registry ho sakti hai": a question about a registry, not "make one" -- the office answers it too.
         if (looksLikeQuestion(text) && text.trim().split(/\s+/).length >= 4 && !WANTS_ONE.test(text)) {
           const learned = await this.questions?.learnedAnswer(text).catch(() => null);
@@ -581,6 +594,110 @@ export class FrontDoorService {
     return { replies: [menuText(callOn, every)], route: isGreeting(text) ? "greeting" : "menu" };
   }
 
+  // ---------- a draft's talk ----------
+  /** "registry ka draft English me chahiye": the usual questions, but the language is kept. */
+  private usualIn(text: string, now: Date): DraftState | null {
+    const lang = langInside(text);
+    return lang ? { mode: "draft", step: "PAPERS", requested: COST_DOC_HI[wantsDeedMade(text)?.usual === "mortgage" ? "loan" : "registry"], detail: null, usual: true, lang, at: now.getTime() } : null;
+  }
+
+  /** Yes, this paper is made here: what to send, and his first words kept. `brief` = its point of law has just been said. */
+  private async startTalk(phone: string, kind: DraftKind, text: string, now: Date, { lang, brief }: { lang?: DraftLang | null; brief?: boolean } = {}): Promise<FrontReply> {
+    const said = langInside(text) ?? lang ?? null;
+    const state: DraftState = { mode: "draft", step: "PAPERS", requested: safeWords(text.trim()).slice(0, 200), doc: kind.id, detail: tellsStory(text) ? withDetail(null, text) : null, lang: said, at: now.getTime() };
+    if (!kind.papers) state.step = "DETAIL";
+    await this.setContact(phone, { state });
+    return { replies: [`${draftWelcome(kind, said, brief)}${state.detail ? `\n${TOLD_ALREADY}` : ""}`], route: "draft-howto", force: true };
+  }
+
+  /** One message while the papers, details or language of a draft are awaited; null = he left it: the message goes the usual way. */
+  private async draftTurn(phone: string, state: DraftState, text: string, now: Date, submit?: SubmitTalk): Promise<FrontReply | null> {
+    const kind = talkKind(state);
+    const howto = (replies: string[]): FrontReply => ({ replies, route: "draft-howto", force: true });
+    const lang = readLang(text, state.step === "LANG");
+    const done = saysDone(text) || isThanks(text);
+    // "बस" ends the talk only where nothing was said yet; later it means "that is all".
+    if (isClose(text) && !(done && state.step !== "PAPERS")) {
+      await this.setContact(phone, { state: null });
+      return { replies: [CLOSED_TEXT], route: "closed", force: true };
+    }
+    const bare = !lang && /^\s*\d\s*[.)।]?\s*$/.test(normDigits(text));
+    if (isGreeting(text) || bare) {
+      // What he has told already is not thrown away for a "hello" or a mistyped number; "मेनू" leaves it.
+      if ((state.detail || state.noPapers || state.step === "LANG") && !/मेनू|menu|start|शुरू/i.test(text)) return howto(askNext(state).reply);
+      await this.setContact(phone, { state: null });
+      return null;
+    }
+    if (isThanks(text) && state.detail == null) return howto([WHEN_READY]);
+    if (asksAllDrafts(text)) return howto([ALL_DRAFTS]);
+    const no = text.trim().split(/\s+/).length <= 14 ? refusedDraft(text) : null;
+    if (no) return howto([no]);
+    const other = lang ? null : ordersAnother(text, kind);
+    if (other?.usual) {
+      await this.setContact(phone, { state: null });
+      return null;
+    }
+    if (other) return this.startTalk(phone, other, text, now, { lang: state.lang });
+    // The same order once more: what to send, once more.
+    if (!lang && kind.id !== "amendment" && text.trim().split(/\s+/).length <= 4 && !/\d/.test(text) && wantsDeedMade(text)?.id === kind.id) return howto([draftWelcome(kind, state.lang)]);
+    if (!lang && !done && asksInTalk(text)) {
+      const a = await this.askedInTalk(phone, kind, text, now);
+      if (a) return a;
+    }
+    const next: DraftState = { ...state, doc: kind.id === "other" ? (state.doc ?? null) : kind.id, at: now.getTime() };
+    let noted = false;
+    let finished = done;
+    if (lang) {
+      next.lang = lang;
+      finished = true;
+    } else if (state.step === "PAPERS" && kind.papers && saysNoPapers(text)) next.noPapers = true;
+    else if (state.step === "MORE" && saysNoPapers(text)) finished = true;
+    else if (!done && !(state.step === "DETAIL" && (saysNoPapers(text) || DONT_KNOW_WORDS.test(text)) && text.trim().split(/\s+/).length <= 4)) {
+      next.detail = withDetail(state.detail, text);
+      next.lang = state.lang ?? langInside(text);
+      noted = true;
+    }
+    const ask = askNext(next, { done: finished, noted });
+    if (ask.step === "go" && submit) {
+      await this.setContact(phone, { state: null });
+      return howto(await submit(next, state.note));
+    }
+    await this.setContact(phone, { state: { ...next, step: ask.step === "go" ? "MORE" : TALK_STEP[ask.step] } });
+    return howto(ask.step === "go" ? askNext(next).reply : ask.reply);
+  }
+
+  /** "kharcha kitna lagega?", "kitne din lagenge?" while a draft is being talked over: answered, and the talk stays open. null = no answer: his words are a detail. */
+  private async askedInTalk(phone: string, kind: DraftKind, text: string, now: Date): Promise<FrontReply | null> {
+    // "daan patra ka kharch kitna": the document named, so the whole estimate; its last line leads back to the draft.
+    const costOf = docCostAsked(text);
+    if (costOf) return this.startDoc(phone, costOf, text, parseMoney(text), null);
+    if (asksOffice(text)) {
+      const s = await this.attendance.settings(this.orgId).catch(() => null);
+      if (s) return { replies: [officeInfoText(s, "78984 75648"), GO_ON], route: "office-info", force: true };
+    }
+    if (costAsked(text)) return { replies: [await this.costInTalk(phone, kind, text, now), GO_ON], route: "draft-howto", force: true };
+    if (!looksLikeQuestion(text)) return null;
+    const a = await this.answerAll(phone, `${text} (${kind.hindi})`, now, { aside: true });
+    if (a) return ANSWERED.has(a.route) ? { ...a, replies: [...a.replies, GO_ON] } : a;
+    if (!/[?？]/.test(text)) return null;
+    // A plain question without an answer here: the office's, never a line of the paper.
+    await this.forwardQuestion(phone, `${text} (${kind.hindi})`, now);
+    return { replies: [QUESTION_NOTED, GO_ON], route: "question-forwarded", force: true };
+  }
+
+  /** What this paper costs, in words, without leaving its talk. */
+  async costInTalk(phone: string, kind: DraftKind, text: string, now = new Date()): Promise<string> {
+    if (kind.id === "will" || kind.id === "reconveyance") return fixedDocText(kind.id, await this.fees()).split("\n\n")[0]!;
+    const a = await this.answerAll(phone, `${text} (${kind.hindi})`, now, { aside: true });
+    if (a?.route === "law" && a.replies.length) return a.replies.join("\n");
+    const doc = costDocOf(kind.hindi);
+    return kind.group !== "deed"
+      ? "इस कागज़ पर सरकारी खर्च हो तो ऑफिस बताएगा।"
+      : doc && doc !== "other"
+        ? `सरकारी खर्च संपत्ति की जगह और आकार से निकलता है। पूरा हिसाब अभी चाहिए तो लिखें: "${COST_DOC_HI[doc]} का खर्च"।`
+        : "सरकारी खर्च ऑफिस कागज़ देख कर यहीं बताएगा।";
+  }
+
   /**
    * The customer's question answered from the law book, in his language. null = not switched on for this number,
    * or the assistant was not reached: the usual flow answers. The owner asking on his own number (`owner`) gets
@@ -612,10 +729,17 @@ export class FrontDoorService {
       return { replies: !said.length ? [none] : a.missed ? [...said, none] : said, route: "law", force: true };
     }
     if (a.act === "cost" || a.act === "draft" || a.act === "staff") {
-      const h = a.act === "cost" ? await box.startGuideline(text) : a.act === "draft" ? await box.startDraft() : await box.talkToStaff("बात करना चाहते हैं");
+      const h = a.act === "cost" ? await box.startGuideline(text) : a.act === "draft" ? await this.draftAsked(phone, text, now, said.length > 0) : await box.talkToStaff("बात करना चाहते हैं");
       return { replies: [...said, ...h.replies], route: h.route as FrontRoute, force: true };
     }
     return { replies: [...said, a.act === "status" ? await box.myRequests() : await box.officeInfo()], route: a.act === "status" ? "status" : "office-info", force: true };
+  }
+
+  /** The assistant says "make its draft": the paper named in the question, else what every draft needs. */
+  private async draftAsked(phone: string, text: string, now: Date, brief: boolean): Promise<FrontReply> {
+    const kind = namedKind(text) ?? wantsDeedMade(text);
+    if (kind && !kind.usual) return this.startTalk(phone, kind, tellsStory(text) ? kind.hindi : text, now, { brief });
+    return { replies: [kind?.usual === "mortgage" ? LOAN_PAPERS : DRAFT_HOWTO], route: "draft-howto" };
   }
 
   /** The front door's own answers, as the assistant's tools (ai-chat.ts). */
@@ -639,7 +763,7 @@ export class FrontDoorService {
         const g = await this.guideStart(phone, amount, said, amount != null || COST_WORDS.test(said));
         return { replies: g.replies, route: g.route };
       },
-      startDraft: async () => ({ replies: [DRAFT_HOWTO], route: "draft-howto" }),
+      startDraft: async (said) => (said ? this.draftAsked(phone, said, now, false) : { replies: [DRAFT_HOWTO], route: "draft-howto" }),
       myRequests: () => this.myRequests(phone),
       officeInfo: async () => {
         const s = await this.attendance.settings(this.orgId).catch(() => null);
@@ -671,8 +795,6 @@ export class FrontDoorService {
    */
   private isAside(state: State, text: string): boolean {
     if (!state || state.mode === "done" || !looksLikeQuestion(text) || text.trim().split(/\s+/).length < 3) return false;
-    // While papers are awaited a sentence is mostly what to correct; only a plain question is one.
-    if (state.mode === "draft" && !/[?？]|कितन|कब|कैसे|कहाँ|कहां|(?<![a-z])(?:kitn[a-z]*|kab|kaise|kese|kaha|kahan|how|when|where)(?![a-z])/i.test(text)) return false;
     if (/\d/.test(normDigits(text)) || parseMoney(text) !== null || costAsked(text) || readCostDoc(text) !== null || asksGuideline(text) || isClose(text) || DONT_KNOW_WORDS.test(text)) return false;
     const f = guideFacts(text);
     return !f.area && !f.type && !f.district && !placeNamed(text) && !RATE_ASKED.test(text);
@@ -998,7 +1120,7 @@ export class FrontDoorService {
     const usual = state.doc === "registry" || state.doc === "loan";
     const kind = usual || state.doc === "other" ? null : namedKind(COST_DOC_HI[state.doc]);
     if (!usual && !kind) return { replies: [DRAFT_HOWTO], route: "draft-howto", force: true };
-    await this.setContact(phone, { state: { mode: "draft", step: "PAPERS", requested: COST_DOC_HI[state.doc], detail: null, usual, note: state.note } });
+    await this.setContact(phone, { state: { mode: "draft", step: kind && !kind.papers ? "DETAIL" : "PAPERS", requested: COST_DOC_HI[state.doc], doc: kind?.id, detail: null, usual, note: state.note, at: Date.now() } });
     return { replies: [kind ? draftWelcome(kind) : state.doc === "loan" ? LOAN_PAPERS : DRAFT_HOWTO], route: "draft-howto", force: true };
   }
 
@@ -1015,7 +1137,7 @@ export class FrontDoorService {
     const note = noteOf("ऐप का हिसाब", lines.join("\n"), now);
     const usual = doc === "registry" || doc === "loan";
     const kind = usual ? null : namedKind(COST_DOC_HI[doc]);
-    await this.setContact(phone, { state: { mode: "draft", step: "PAPERS", requested: COST_DOC_HI[doc], detail: null, usual, note } });
+    await this.setContact(phone, { state: { mode: "draft", step: kind && !kind.papers ? "DETAIL" : "PAPERS", requested: COST_DOC_HI[doc], doc: kind?.id, detail: null, usual, note, at: now.getTime() } });
     await this.outbox.alertOwners(`📲 ऐप से नया ग्राहक (${COST_DOC_HI[doc]}): ${fullPhone(phone)}\n${lines.join("\n").replace(/\*/g, "")}`).catch(() => undefined);
     this.log.log(`from the app: ${doc}`);
     return { replies: [reply, kind ? draftWelcome(kind) : doc === "loan" ? LOAN_PAPERS : APP_PAPERS], route: "draft-howto", force: true };

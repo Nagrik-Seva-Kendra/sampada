@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { Injectable, Logger, Optional } from "@nestjs/common";
+import { Injectable, Logger, type OnModuleInit, Optional } from "@nestjs/common";
 import { AI_DRAFT_MODEL, readStream } from "../ai-draft/claude.js";
 import { type AiPropertyType, aiPropertyTypeOf, classifyPropertyType, leakCount, maskArchive } from "../ai-draft/archive-text.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { BOT_DRAFT_SYSTEM, type DraftAnswer, type DraftCommand, deedDocx, draftKind, ownerDraftText, parseDraftAnswer } from "./bot-draft.js";
+import { afterText, type DraftAnswer, type DraftCommand, deedDocx, draftKind, draftSystem, ownerDraftText, paperNotes, parseDraftAnswer, strayWords } from "./bot-draft.js";
+import { documentById, type DraftKind, type DraftLang } from "./documents.js";
+import { langInside } from "./draft-talk.js";
 import { fullPhone } from "./chat-words.js";
 import { askedOwnerText, asksMoney, type PayCommand, type PayState, sendLines, stillWaitingText, waitsForMoney } from "./draft-pay.js";
 import { DraftPayService } from "./draft-pay.service.js";
@@ -12,16 +14,24 @@ import { readMedia, putMedia } from "./wa-media.js";
 import { requestRef } from "./wa-requests.mapper.js";
 import { WA_TEMPLATES } from "@sampada/shared";
 
+const indianDate = (d: Date): string => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10).split("-").reverse().join("-");
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MIME_BY_EXT: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 /** Files sent to the model, and their total size (the API's request limit is ~32 MB). */
-const MAX_FILES = 8;
+const MAX_FILES = 16;
 const MAX_BYTES = 20 * 1024 * 1024;
+/** Pages sent one by one a moment after the request still belong to it: the drafting starts when nothing more comes. */
+const waitMs = (): number => {
+  const n = Number(process.env.WA_DRAFT_WAIT_MS ?? (process.env.NODE_ENV === "test" ? 0 : 40_000));
+  return Number.isFinite(n) && n >= 0 ? n : 40_000;
+};
+const RESUME_AFTER_MS = 3 * 60_000;
+const RESUME_WITHIN_MS = 3 * 3600_000;
 const DRAFT_ASK_CUSTOMER = 'कृपया पढ़कर बताएं — सब सही हो तो "सही" लिखें, कुछ बदलना हो तो लिखें क्या बदलना है।';
 
 /** Request data the model may see: no file keys, no ID card files, Aadhaar to the last 4 digits. */
 export function factsForModel(data: Record<string, unknown>): string {
-  const skip = /^(docs|extraDocs|idFiles|draftReview|draftPay|botDraft|tapChoices|lastPrompt|geo)/;
+  const skip = /^(docs|extraDocs|idFiles|draftReview|draftPay|botDraft|tapChoices|lastPrompt|geo|docKind|draftLang|requestedDeed|otherDetail|submittedAt|noDraft)/;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data ?? {})) {
     if (skip.test(k) || v == null || v === "") continue;
@@ -42,7 +52,7 @@ export function factsForModel(data: Record<string, unknown>): string {
  * Logs carry request refs only -- never names, numbers or deed text.
  */
 @Injectable()
-export class BotDraftService {
+export class BotDraftService implements OnModuleInit {
   private readonly log = new Logger("BotDraft");
   private readonly running = new Set<string>();
 
@@ -60,64 +70,129 @@ export class BotDraftService {
     return !!process.env.ANTHROPIC_API_KEY && process.env.BOT_DRAFT !== "off";
   }
 
-  /** Fire-and-forget after submit: never throws into the conversation. */
-  start(requestId: string, change?: string): void {
+  /** A restart of the server (a new version going live) cuts off what was being drafted: begun again a little later. */
+  onModuleInit(): void {
+    if (process.env.NODE_ENV === "test" || !this.enabled()) return;
+    setTimeout(() => void this.resume().catch((e) => this.log.warn(`drafts not resumed (${e?.name ?? "error"})`)), RESUME_AFTER_MS).unref?.();
+  }
+  /** Requests of the last hours without a draft and without a word that there will be none. */
+  async resume(now = new Date()): Promise<number> {
+    const org = process.env.WA_DEFAULT_ORG_ID;
+    const rows: any[] = await this.prisma.draftIntake.findMany({
+      where: { status: "SUBMITTED", workStatus: "NEW", updatedAt: { gte: new Date(now.getTime() - RESUME_WITHIN_MS) }, ...(org ? { organizationId: org } : {}) },
+      select: { id: true, data: true },
+      take: 30,
+    });
+    const cut = rows.filter((r) => r.data?.deedType && !r.data.botDraft && !r.data.noDraft && !this.running.has(r.id) && !this.waiting.has(r.id));
+    for (const r of cut) this.start(r.id);
+    if (cut.length) this.log.log(`${cut.length} draft(s) begun again after a restart`);
+    return cut.length;
+  }
+
+  private readonly waiting = new Map<string, NodeJS.Timeout>();
+  /** After a request is in: drafts once no further page has come for a moment (WA_DRAFT_WAIT_MS). Called again, it waits anew. */
+  soon(requestId: string): void {
+    if (!this.enabled()) return;
+    clearTimeout(this.waiting.get(requestId));
+    const ms = waitMs();
+    if (!ms) return this.start(requestId);
+    this.waiting.set(
+      requestId,
+      setTimeout(() => {
+        this.waiting.delete(requestId);
+        this.start(requestId);
+      }, ms),
+    );
+  }
+  /** The drafting of this request has not begun yet: a page more can still go in. */
+  stillWaits(requestId: string): boolean {
+    return this.waiting.has(requestId);
+  }
+
+  /** Fire-and-forget: never throws into the conversation. */
+  start(requestId: string, change?: string, lang?: DraftLang): void {
     if (!this.enabled() || this.running.has(requestId)) return;
     this.running.add(requestId);
-    void this.draft(requestId, change)
+    void this.draft(requestId, change, lang)
       .catch((e) => this.log.error(`bot draft ${requestRef(requestId)} failed: ${e?.message ?? "error"}`))
       .finally(() => this.running.delete(requestId));
   }
 
-  async draft(requestId: string, change?: string): Promise<boolean> {
+  async draft(requestId: string, change?: string, wanted?: DraftLang): Promise<boolean> {
     const row: any = await this.prisma.draftIntake.findFirst({ where: { id: requestId } });
     if (!row) return false;
     const ref = requestRef(row.id);
     const data: any = { ...(row.data ?? {}) };
-    const kind = draftKind(data.deedType, [data.requestedDeed, data.otherDetail].filter(Boolean).join(" "));
+    const kind = draftKind(data.deedType, data.requestedDeed, data.docKind, data.otherDetail);
+    const lang: DraftLang = wanted ?? (data.draftLang === "en" || (!data.draftLang && langInside(`${data.requestedDeed ?? ""} ${data.otherDetail ?? ""}`) === "en") ? "en" : "hi");
     const prev: string | null = change ? await this.currentText(row) : null;
 
     const content: any[] = [];
+    let keys: string[] = [];
     const old: string[] = []; // names and numbers of the examples: none of them may come out in the new deed
+    // All his papers; on a change only the pages that came after the draft was written.
+    const seen: string[] = prev ? (data.botDraft?.seen ?? this.keysOf(row, data)) : [];
+    const files = await this.files(row, data, seen);
+    keys = files.map((f) => f.key);
+    content.push(...files.map((f) => f.block));
     if (!prev) {
-      for (const f of await this.files(row, data)) content.push(f);
-      const example = await this.example(row.organizationId, kind.archiveType, aiPropertyTypeOf(row.deed?.property?.propertyType));
+      const example = kind.example && (await this.example(row.organizationId, kind.archiveType, aiPropertyTypeOf(row.deed?.property?.propertyType)));
       if (example) {
         content.push({ type: "text", text: `ARCHIVE EXAMPLE (${kind.archiveType}, personal details masked):\n${example.text}` });
         old.push(...example.originals);
       }
     }
+    const name = `${kind.hindi} (${kind.group === "deed" ? kind.archiveType : kind.english})`;
     const ask = prev
-      ? `Here is the current draft of a ${kind.hindi}. The owner asks for this change: "${change}". Apply only that change (and anything it necessarily affects), keep everything else as it is, and answer in the same three-block format.\n\nCURRENT DRAFT:\n${prev}`
+      ? `Here is the current draft of a ${name}. The owner asks for this change: "${change}". Apply only that change (and anything it necessarily affects), keep everything else as it is, keep to the language of the instructions, and answer in the same format.${keys.length ? ` The customer has sent ${keys.length} more page(s) since then, attached above: take over what they say.` : ""}\n\n${paperNotes(kind)}\n\nCURRENT DRAFT:\n${prev}`
       : [
-          `Draft a ${kind.hindi} (${kind.archiveType}) for this request.`,
-          data.requestedDeed ? `Customer asked for: "${String(data.requestedDeed).slice(0, 300)}"` : "",
-          data.otherDetail ? `Customer's instruction (what the deed must do / what to correct): "${String(data.otherDetail).slice(0, 1500)}"` : "",
+          `Draft a ${name} for this request.`,
+          paperNotes(kind),
+          data.requestedDeed ? `Customer asked for: "${String(data.requestedDeed).slice(0, 600)}"` : "",
+          data.otherDetail ? `Customer's instruction (what the paper must do / what to correct): "${String(data.otherDetail).slice(0, 4000)}"` : "",
           change ? `The office's owner has seen an earlier draft and asks for this: "${change.slice(0, 1500)}". It comes before everything else.` : "",
           row.deed ? `Details already read from the customer's old registry: ${JSON.stringify(row.deed).slice(0, 4000)}` : "",
           `Request data (from the WhatsApp questions): ${factsForModel(data)}`,
-          content.length ? "The customer's papers are attached above." : "No papers were attached: leave every unknown fact as ________.",
+          `Today is ${indianDate(new Date())}.`,
+          keys.length ? `The customer's papers are attached above: ${keys.length} file(s), numbered from 1 in that order.` : "No papers were attached: leave every unknown fact as ________.",
         ]
           .filter(Boolean)
           .join("\n\n");
     content.push({ type: "text", text: ask });
 
-    const res = await this.call(content);
+    const res = await this.call(content, lang, kind);
     const answer = parseDraftAnswer(res.text);
     if (!answer) {
       this.log.warn(`bot draft ${ref}: no deed in the answer (stop=${res.stopReason})`);
+      await this.noDraft(row.id);
       await this.outbox.alertOwners(`⚠️ अनुरोध ${ref} का ड्राफ्ट बॉट नहीं बना सका — स्टाफ बनाए।`).catch(() => undefined);
       return false;
     }
+    if (!answer.deed) {
+      await this.noDraft(row.id);
+      await this.outbox.alertOwners([`⚠️ अनुरोध ${ref} (${kind.hindi}), ग्राहक ${fullPhone(row.phone)}: बॉट ने यह ड्राफ्ट नहीं बनाया।`, ...answer.notes.map((n) => `• ${n}`), "ग्राहक से बात कर लें।"].join("\n")).catch(() => undefined);
+      this.log.log(`bot draft ${ref}: not written, reason to the owner (${kind.id})`);
+      return true;
+    }
+    if (res.stopReason === "max_tokens") answer.notes.unshift("ड्राफ्ट बहुत लंबा होने से बीच में कट गया है, पूरा नहीं है।");
+    const stray = strayWords(answer.deed, lang);
+    if (stray.length) answer.notes.push(`${lang === "en" ? "अंग्रेज़ी ड्राफ्ट में हिंदी" : "हिंदी ड्राफ्ट में अंग्रेज़ी"} के शब्द रह गए: ${stray.join(", ")}`);
     if (old.length && leakCount(answer.deed, old, [JSON.stringify([row.deed ?? {}, data])]) > 0) answer.notes.unshift("पुराने ड्राफ्ट का कोई नाम या नंबर इसमें आ गया हो सकता है, भेजने से पहले पूरा पढ़ लें।");
-    await this.deliverToOwner(row, ref, kind.hindi, kind.archiveType, answer);
-    this.log.log(`bot draft ${ref}: ok (${kind.archiveType}) in=${res.inputTokens} out=${res.outputTokens}${change ? " (changed)" : ""}`);
+    await this.deliverToOwner(row, ref, kind, lang, answer, answer.cards.map((n) => keys[n - 1]).filter((k): k is string => !!k), [...seen, ...keys]);
+    this.log.log(`bot draft ${ref}: ok (${kind.id}, ${lang}) in=${res.inputTokens} out=${res.outputTokens}${change ? " (changed)" : ""}`);
     return true;
   }
 
+  /** The owner knows that he gets none for this request: it is not tried again by itself. */
+  private async noDraft(id: string): Promise<void> {
+    const fresh: any = await this.prisma.draftIntake.findFirst({ where: { id } });
+    if (fresh) await this.prisma.draftIntake.update({ where: { id }, data: { data: { ...(fresh.data ?? {}), noDraft: true } } });
+  }
+
   /** Stores the deed (review pending), the Word file, and sends both to the owner. */
-  private async deliverToOwner(row: any, ref: string, kindHindi: string, archiveType: string, a: DraftAnswer): Promise<void> {
-    const buf = await deedDocx(a.deed);
+  private async deliverToOwner(row: any, ref: string, kind: DraftKind, lang: DraftLang, a: DraftAnswer, cards: string[], seen: string[]): Promise<void> {
+    const kindHindi = kind.hindi;
+    const buf = await deedDocx(a.deed, lang);
     const key = `whatsapp/${row.organizationId}/drafts/${row.id}-bot-${Date.now()}.docx`;
     await putMedia(key, buf, DOCX_MIME);
     const owner = await this.prisma.membership.findFirst({ where: { organizationId: row.organizationId, role: "OWNER" }, select: { userId: true } }).catch(() => null);
@@ -129,7 +204,7 @@ export class BotDraftService {
           data: {
             id: deedId,
             organizationId: row.organizationId,
-            type: archiveType,
+            type: kind.archiveType,
             title: `${kindHindi} — अनुरोध ${ref} (बॉट ड्राफ्ट)`,
             content: a.deed,
             status: "active",
@@ -148,10 +223,16 @@ export class BotDraftService {
     // Drafting takes minutes: the request as it stands now (he may have paid, or changed something, meanwhile).
     const fresh: any = (await this.prisma.draftIntake.findFirst({ where: { id: row.id } })) ?? row;
     const data: any = { ...(fresh.data ?? {}) };
-    data.botDraft = { key, deedId, kind: kindHindi, status: "AWAITING_OWNER", at: new Date().toISOString(), fill: a.fill, notes: a.notes };
-    await this.prisma.draftIntake.update({ where: { id: row.id }, data: { data, ...(deedId && !fresh.deedTemplateId ? { deedTemplateId: deedId } : {}) } });
+    data.draftLang = lang;
+    // Aadhaar and PAN photos sent among the pages: deleted with the other ID photos some time after the work is closed.
+    if (cards.length) data.idFiles = [...new Set([...(data.idFiles ?? []), ...cards])];
+    data.botDraft = { key, deedId, kind: kindHindi, doc: kind.id, lang, seen, status: "AWAITING_OWNER", at: new Date().toISOString(), fill: a.fill, notes: a.notes };
+    await this.prisma.draftIntake.update({
+      where: { id: row.id },
+      data: { data, ...(deedId && !fresh.deedTemplateId ? { deedTemplateId: deedId } : {}) },
+    });
     const pay = (await this.pay?.settings(row.organizationId).catch(() => null)) ?? null;
-    const text = ownerDraftText(ref, kindHindi, a, fullPhone(row.phone), sendLines(pay, ref, data.draftPay));
+    const text = ownerDraftText(ref, kindHindi, a, fullPhone(row.phone), sendLines(pay, ref, data.draftPay), lang);
     for (const to of await this.outbox.ownerNumbers(row.organizationId)) {
       await this.outbox
         .send({ organizationId: row.organizationId, draftIntakeId: row.id, kind: "ALERT", to, text, document: { key, fileName: `draft-${ref}.docx`, mime: DOCX_MIME } })
@@ -178,8 +259,8 @@ export class BotDraftService {
     }
     if (cmd.kind === "change") {
       if (!this.enabled()) return ["AI सेट नहीं है (ANTHROPIC_API_KEY)।"];
-      this.start(row.id, cmd.change);
-      return [`🔄 अनुरोध ${ref} का ड्राफ्ट बदल रहा हूँ — 2-3 मिनट में नया ड्राफ्ट आएगा।`];
+      this.start(row.id, cmd.change, cmd.lang);
+      return [`🔄 अनुरोध ${ref} का ड्राफ्ट ${cmd.lang ? `${cmd.lang === "en" ? "अंग्रेज़ी" : "हिंदी"} में लिख` : "बदल"} रहा हूँ — 2-3 मिनट में नया ड्राफ्ट आएगा।`];
     }
     if (bd.status === "SENT") return [`अनुरोध ${ref} का ड्राफ्ट पहले ही ग्राहक को भेजा जा चुका है।`];
     const money: PayState | undefined = row.data?.draftPay;
@@ -204,7 +285,7 @@ export class BotDraftService {
       draftIntakeId: row.id,
       kind: "DRAFT",
       to: row.phone,
-      text: `अनुरोध नंबर ${ref} का ड्राफ्ट (${bd.kind}) — केवल जाँच हेतु।\n${DRAFT_ASK_CUSTOMER}`,
+      text: `अनुरोध नंबर ${ref} का ड्राफ्ट (${bd.kind}) — केवल जाँच हेतु।\n${DRAFT_ASK_CUSTOMER}${afterText(documentById(bd.doc))}`,
       template: { name: WA_TEMPLATES.draft.name, language: WA_TEMPLATES.draft.language, params: [ref] },
       document: { key: bd.key, fileName: `draft-${ref}.docx`, mime: DOCX_MIME },
     });
@@ -265,19 +346,22 @@ export class BotDraftService {
     return d?.content ?? null;
   }
 
-  /** The customer's papers (registry, sanction letter, extra pages) as model blocks; ID card photos are left out. */
-  private async files(row: any, data: any): Promise<any[]> {
-    const keys = [row.documentKey, ...Object.values(data.docs ?? {}), ...(data.extraDocs ?? [])].filter((k): k is string => typeof k === "string");
-    const out: any[] = [];
+  private keysOf(row: any, data: any): string[] {
+    return [...new Set([row.documentKey, ...Object.values(data.docs ?? {}), ...(data.extraDocs ?? [])].filter((k): k is string => typeof k === "string"))];
+  }
+
+  /** The customer's papers (registry, sanction letter, extra pages) as model blocks, without those in `not`; ID card photos are left out. */
+  private async files(row: any, data: any, not: string[] = []): Promise<{ key: string; block: any }[]> {
+    const out: { key: string; block: any }[] = [];
     let total = 0;
-    for (const key of [...new Set(keys)].slice(0, MAX_FILES)) {
+    for (const key of this.keysOf(row, data).filter((k) => !not.includes(k)).slice(0, MAX_FILES)) {
       const mime = MIME_BY_EXT[key.split(".").pop()?.toLowerCase() ?? ""];
       if (!mime) continue;
       const buf = await readMedia(key).catch(() => null);
       if (!buf || total + buf.length > MAX_BYTES) continue;
       total += buf.length;
       const source = { type: "base64", media_type: mime, data: buf.toString("base64") };
-      out.push(mime === "application/pdf" ? { type: "document", source } : { type: "image", source });
+      out.push({ key, block: mime === "application/pdf" ? { type: "document", source } : { type: "image", source } });
     }
     return out;
   }
@@ -300,17 +384,18 @@ export class BotDraftService {
     return { text: m.text, originals: m.originals };
   }
 
-  private async call(content: any[]) {
+  private async call(content: any[], lang: DraftLang, kind: DraftKind) {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": process.env.ANTHROPIC_API_KEY as string, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: AI_DRAFT_MODEL(),
-        max_tokens: 16000,
+        max_tokens: 32000,
         stream: true,
         thinking: { type: "adaptive" },
-        output_config: { effort: "high" },
-        system: BOT_DRAFT_SYSTEM,
+        // A receipt or an application needs less thought than a deed or a reply to a notice: it costs less, too.
+        output_config: { effort: kind.group === "deed" || kind.group === "reply" ? "high" : "medium" },
+        system: draftSystem(lang),
         messages: [{ role: "user", content }],
       }),
     });

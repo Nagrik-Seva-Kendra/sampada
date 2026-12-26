@@ -8,7 +8,7 @@ vi.mock("./wa-media.js", () => ({
   readMedia: vi.fn(async (k: string) => media.get(k) ?? Buffer.from("%PDF-1.4")),
   deleteMedia: vi.fn(async () => undefined),
 }));
-import { wantsDeedMade } from "./bot-draft.js";
+import { wantsDeedMade } from "./document-words.js";
 import { BotDraftService } from "./bot-draft.service.js";
 import { DraftIntakeService } from "./draft-intake.service.js";
 import { FrontDoorService } from "./front-door.service.js";
@@ -84,7 +84,7 @@ function phone() {
   const settings = { ...DEFAULT_ATTENDANCE_SETTINGS, startTime: "10:30", endTime: "19:00", weeklyOff: [0] };
   // The AI assistant is on in production: here it never answers, so the rule-based path must.
   const front = new FrontDoorService(prisma, outbox, {} as any, { lookup: async () => null } as any, { create: async () => ({ number: 7 }) } as any, { reply: async () => null } as any, { settings: async () => settings, holidays: async () => [] } as any);
-  const ctx = { phone: C, name: "विपिन" };
+  const ctx = { phone: C, name: "दिनेश" };
   return {
     sent,
     rows,
@@ -112,9 +112,9 @@ const ASKS = [
   ["dan patra banwana hai", "दान पत्र"],
   ["daan patra chahiye", "दान पत्र"],
   ["hak tyag ka draft bana do", "हक त्याग पत्र"],
-  ["वसीयत लिखवानी है", "वसीयतनामा"],
-  ["mukhtarnama banwana hai", "मुख्तारनामा"],
-  ["kirayanama chahiye", "किरायानामा"],
+  ["वसीयत लिखवानी है", "वसीयतनामे"],
+  ["mukhtarnama banwana hai", "मुख्तारनामे"],
+  ["kirayanama chahiye", "किरायानामे"],
   ["anubandh banwana hai", "अनुबंध पत्र"],
   ["batwara ka draft chahiye", "बंटवारा"],
 ];
@@ -133,8 +133,9 @@ describe("asked in words first (07-12: 'Draft bana doge kya sansodhan ka' went t
     expect(await p.text("Draft bana doge kya sansodhan ka...??")).toContain("संशोधन विलेख का ड्राफ्ट हम बना देंगे");
     expect(await p.text("Buyer's father name")).toContain("नोट कर लिया");
     expect(await p.text("Registry")).toContain("नोट कर लिया");
-    const r = await p.file();
-    expect(r).toContain("अनुरोध दर्ज");
+    expect(await p.file()).toContain("ड्राफ्ट किस भाषा में चाहिए? नंबर लिखें:\n1. हिंदी\n2. English");
+    expect(calls).toHaveLength(0);
+    expect(await p.text("1")).toContain("अनुरोध दर्ज");
     await p.settle();
     expect(calls).toHaveLength(1);
     const ask = calls[0].messages[0].content.at(-1).text;
@@ -148,9 +149,10 @@ describe("asked in words first (07-12: 'Draft bana doge kya sansodhan ka' went t
     const p = phone();
     await p.text("sansodhan ka draft chahiye");
     expect(await p.file()).toContain("क्या गलत लिखा है");
-    expect(await p.text("kreta ke pita ka naam arun pratap galat hai sahi ant ram hai")).toContain("अनुरोध दर्ज");
+    expect(await p.text("kreta ke pita ka naam ramlal galat hai sahi rampal hai")).toContain("किस भाषा में");
+    expect(await p.text("hindi me")).toContain("अनुरोध दर्ज");
     await p.settle();
-    expect(calls[0].messages[0].content.at(-1).text).toContain("arun pratap galat");
+    expect(calls[0].messages[0].content.at(-1).text).toContain("ramlal galat");
   });
 
   it("PDF first, then the words (the old way) still works", async () => {

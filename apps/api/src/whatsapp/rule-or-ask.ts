@@ -3,9 +3,9 @@
  * फीस", "सोने का रेट", "वसीयत बदल सकते हैं क्या" hold a word of a rule but ask something else: those are the
  * assistant's. Pure (rule-or-ask.spec.ts).
  */
-import { wantsDeedMade } from "./bot-draft.js";
 import { costAsked, costDocOf } from "./cost-docs.js";
 import { isGuideMeaning } from "./customer-faq.js";
+import { wantsDeedMade } from "./document-words.js";
 import { isEveryday } from "./everyday-words.js";
 import { guideFacts, placeNamed } from "./guideline-chat.js";
 import { normDigits } from "./intake-rules.js";
@@ -75,7 +75,7 @@ export function forCalculator(text: string): boolean {
   return !!f.type || !leftOver(text).length;
 }
 
-/** A court's order, decree or auction: such a deed is not made like the usual ones, so it is never just "send the papers". */
+/** A court's order, decree or auction: asked about, it has to be explained first; ordered ("... par vikray patra banwana hai"), it has a talk of its own. */
 const COURT_MATTER =
   /न्यायालय|अदालत|कोर्ट|डिक्री|डिग्री\s*के\s*पालन|निष्पादन\s*प्रकरण|आर्बिट्रेट|मध्यस्थ|कुर्की|नीलाम|(?<![a-z])(?:court|adaa?lat|nyayalaya?|decree|dikree|dikri|arbitrat[a-z]*|auction|nee?laa?mi?|kurki)(?![a-z])/i;
 
@@ -86,9 +86,11 @@ const COURT_MATTER =
 export function forAssistant(text: string, choice: MenuChoice | null): boolean {
   if (/^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text)) || text.trim().split(/\s+/).length < 2) return false;
   // "कोर्ट की डिक्री पर विक्रय पत्र का ड्राफ्ट है किसी के पास": a draft, but one that has to be explained first.
-  if (COURT_MATTER.test(text) || asksAround(text)) return true;
+  if (asksAround(text)) return true;
+  const wanted = wantsDeedMade(text);
+  if (COURT_MATTER.test(text)) return !wanted || !ORDER.test(text) || /[?？]/.test(text);
   // "खसरे में गलत नाम है": the tehsil's record, no correction deed; "registry me khasra number galat" is one.
-  if (wantsDeedMade(text)) return (LAND_RECORD.test(text) && !DEED.test(text)) || (HOW.test(text) && !ORDER.test(text));
+  if (wanted) return (wanted.id === "amendment" && LAND_RECORD.test(text) && !DEED.test(text)) || (HOW.test(text) && !ORDER.test(text));
   if (choice === 2 || costAsked(text) || RATE.test(text) || asksGuideline(text)) return !forCalculator(text);
   if (MUTATION.test(text)) return HOW.test(text) || /[?？]/.test(text) || PRICE.test(text) || !WANTS_MUTATION.test(text) || text.trim().split(/\s+/).length > 9;
   if (choice === 3) return !OWN_WORK.test(text) && text.trim().split(/\s+/).length > 3;

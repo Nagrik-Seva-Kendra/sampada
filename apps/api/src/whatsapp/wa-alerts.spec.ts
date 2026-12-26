@@ -84,7 +84,7 @@ describe("submit → owner alert", () => {
     const other = { id: "cmg1abcdefxyz123", organizationId: "org-1", phone: "919876543210", step: "OTHER_DESC", status: "ACTIVE", data: { idDone: {} }, needsStaff: false };
     const a = run(other, "9111111111");
     expect((await a.say("दान पत्र"))!.join()).toContain("अनुरोध दर्ज");
-    expect((a.outbox.send.mock.calls[0] as any)[0].text).toContain("अन्य दस्तावेज़ (दान पत्र)");
+    expect((a.outbox.send.mock.calls[0] as any)[0].text).toContain("दस्तावेज़: दान पत्र");
 
     const none = run({ id: "x", step: "FINAL", status: "ACTIVE", data: { ...full }, needsStaff: false }, "");
     await none.say("हाँ");

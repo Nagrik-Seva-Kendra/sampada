@@ -14,7 +14,10 @@ import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
 import { looksLikeQuestion } from "./customer-faq.js";
-import { costAsked } from "./cost-docs.js";
+import { costAsked, docCostAsked } from "./cost-docs.js";
+import { ordersNext } from "./document-words.js";
+import { asksInTalk } from "./draft-talk.js";
+import { isGreeting } from "./wa-smart.js";
 import { forCalculator } from "./rule-or-ask.js";
 import { OWNER_DRAFT_HELP, OwnerAssistantService } from "./owner-assistant.service.js";
 import { StaffModeService } from "./staff-mode.service.js";
@@ -278,7 +281,7 @@ export class WhatsappService {
         // Asked for his draft's fee and nothing else open: the picture is most likely the payment's screenshot.
         const says = String(media.caption ?? "");
         const viaPay = viaCost || (busy && !readsPaid(says, new Date())) ? null : ((await this.pay?.customerFile(from, file, says)) ?? null);
-        let replies = viaCost ? viaCost.replies : (viaPay ?? (await this.intake.handleDocument(ctx, file)));
+        let replies = viaCost ? viaCost.replies : (viaPay ?? (await this.intake.handleDocument(ctx, file, says)));
         if (!viaCost && !viaPay) await this.linkTask(from);
         if (this.pay) replies = await this.pay.priced(replies);
         await this.send(from, replies, this.tongueFor(from));
@@ -440,21 +443,33 @@ export class WhatsappService {
       const aside = every && /[?？]|क्या|कितन|कैसे|(?<![a-z])(?:kya|kitn[a-z]*|kaise|kese|what|how|can|is|do)(?![a-z])/i.test(text) ? lawAsk(text) : null;
       const asks = aside === "strong" || (aside === "soft" && /[?？]/.test(text)) || (every && (asksWho(text) || (/[?？]/.test(text) && !/\d/.test(text) && looksLikeQuestion(text) && !costAsked(text))));
       // While a draft is being checked, words of a correction ("naam galat hai, theek kar doge?") are the correction.
-      const waits = asks && ((await this.intake.hasActive(from)) || ((aside === "strong" || !CORRECTS.test(text)) && (await this.drafts.awaiting?.(from))));
+      // While a paper is being talked over, "is notice me dhara 27 likhi hai" is a detail of it; only a plain question is one.
+      const active = await this.intake.hasActive(from);
+      const paper = active ? ((await this.intake.talkOf?.(from)) ?? null) : null;
+      const waits = asks && (active ? !paper || asksInTalk(text) : ((aside === "strong" || !CORRECTS.test(text)) && (await this.drafts.awaiting?.(from))));
       const answered = waits ? await this.front.answerAll(from, text, new Date(), { aside: true }) : null;
-      const review = answered ? null : await this.drafts.handleReply(from, text);
+      // A finished draft waits for his "सही" or his corrections. What belongs to a newer talk is neither, nor is a hello,
+      // the cost of a deed or the order for another paper.
+      const waiting = answered ? null : ((await this.drafts.waiting?.(from)) ?? null);
+      const elsewhere = !!waiting && (isGreeting(text) || !!docCostAsked(text) || ordersNext(text, waiting.doc) || Math.max(await this.intake.touchedAt(from), await this.front.talkAt(from)) > waiting.at);
+      const review = answered || elsewhere ? null : await this.drafts.handleReply(from, text);
       if (answered) {
         route = answered.route;
         replies = answered.route === "law" || answered.route === "learned" || answered.route === "who" ? [...answered.replies, GO_ON] : answered.replies;
       } else if (review) {
         route = "draft-review";
         replies = review;
-      } else if (await this.intake.hasActive(from)) {
+      } else if (active) {
         await this.front.clearGibberish(from);
         route = "flow";
-        replies = (await this.front.appWhileBusy(from, text)) ?? (await this.intake.handleText(ctx, text)) ?? [];
+        // "kharcha kitna lagega?" while a paper is being talked over is no detail of it.
+        replies = paper && costAsked(text) && asksInTalk(text) ? [await this.front.costInTalk(from, paper, text), GO_ON] : ((await this.front.appWhileBusy(from, text)) ?? (await this.intake.handleText(ctx, text)) ?? []);
       } else {
-        const r = await this.front.handle(from, text, () => this.intake.handleText(ctx, text));
+        const r = await this.front.handle(from, text, () => this.intake.handleText(ctx, text), new Date(), async (talk, note) => {
+          const said = await this.intake.submitTalk(ctx, talk, note);
+          await this.linkTask(from);
+          return said;
+        });
         route = r.route;
         // Generic answers are never repeated within 10 minutes; answers to the customer's own question always go.
         replies = r.force ? r.replies : await this.front.withoutRepeats(from, r.replies);
@@ -481,7 +496,8 @@ export class WhatsappService {
     const said = await this.pay.customerText(from, text, busy);
     if (said) return { route: "draft-pay", replies: said };
     const price = asksDraftPrice(text) ? await this.pay.priceNow() : null;
-    return price && { route: "draft-price", replies: busy ? [feeLine(price), GO_ON] : [`${feeLine(price)}\nड्राफ्ट बनवाना हो तो "1" लिखें।`] };
+    const open = busy || (await this.front.openMode(from).catch(() => null)) === "draft";
+    return price && { route: "draft-price", replies: open ? [feeLine(price), GO_ON] : [`${feeLine(price)}\nड्राफ्ट बनवाना हो तो "1" लिखें।`] };
   }
 
   /** Papers from a party the owner asked for (task outreach): link the request to that task. */

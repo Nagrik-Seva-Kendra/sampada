@@ -15,7 +15,8 @@ export interface AiToolbox {
   faq(question: string): Promise<string | null>;
   forwardQuestion(question: string): Promise<void>;
   startGuideline(text: string): Promise<Handover>;
-  startDraft(): Promise<Handover>;
+  /** `said` = his own words: the paper named in them is started. */
+  startDraft(said?: string): Promise<Handover>;
   myRequests(): Promise<string>;
   officeInfo(): Promise<string>;
   talkToStaff(reason: string): Promise<Handover>;

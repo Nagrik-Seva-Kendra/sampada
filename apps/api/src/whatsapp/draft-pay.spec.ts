@@ -239,7 +239,7 @@ describe("the QR and the page", () => {
 const CUSTOMER = "919000005648";
 const OWNER = "919111111111";
 const SECOND = "919222222222";
-const DEED = `संशोधन विलेख\nयह संशोधन विलेख आज दिनांक ________ को ग्वालियर में प्रथम पक्ष श्री मुकेश पुत्र श्री सुन्दर एवं द्वितीय पक्ष श्री विपिन पुत्र श्री अंत राम के मध्य निष्पादित किया गया।\n1. मूल विक्रय पत्र में क्रेता के पिता का नाम "अरुण प्रताप" गलत लिखा गया है, सही नाम "अंत राम" है।\n2. इस विलेख से कोई नया अंतरण नहीं हो रहा है, अन्य सभी शर्तें यथावत रहेंगी।`;
+const DEED = `संशोधन विलेख\nयह संशोधन विलेख आज दिनांक ________ को ग्वालियर में प्रथम पक्ष श्री मुकेश पुत्र श्री सुन्दर एवं द्वितीय पक्ष श्री दिनेश पुत्र श्री रामपाल के मध्य निष्पादित किया गया।\n1. मूल विक्रय पत्र में क्रेता के पिता का नाम "रामलाल" गलत लिखा गया है, सही नाम "रामपाल" है।\n2. इस विलेख से कोई नया अंतरण नहीं हो रहा है, अन्य सभी शर्तें यथावत रहेंगी।`;
 
 function sse(text: string) {
   const ev = [
@@ -349,7 +349,7 @@ function world(o: { archive?: any[] } = {}) {
   const outbox = new WaOutboxService(prisma);
   const pay = new DraftPayService(prisma, outbox);
   const botDraft = new BotDraftService(prisma, outbox, pay);
-  const extractor: any = { extract: async () => ({ isSaleDeed: true, documentType: "विक्रय पत्र", sellers: [{ name: "मुकेश", relation: null }], buyers: [{ name: "विपिन", relation: null }], property: { propertyType: "house" } }) };
+  const extractor: any = { extract: async () => ({ isSaleDeed: true, documentType: "विक्रय पत्र", sellers: [{ name: "मुकेश", relation: null }], buyers: [{ name: "दिनेश", relation: null }], property: { propertyType: "house" } }) };
   const intake = new DraftIntakeService(prisma, extractor, {} as any, {} as any, outbox, { classify: async () => null } as any, undefined, botDraft);
   const attendance: any = { settings: async () => null, holidays: async () => [] };
   const front = new FrontDoorService(prisma, outbox, extractor, { lookup: async () => null } as any, { create: async () => ({ number: 7 }) } as any, { reply: async () => null } as any, attendance);
@@ -379,7 +379,8 @@ function world(o: { archive?: any[] } = {}) {
       await w.customerFile("document");
       await w.customer("3");
       await w.customer("संशोधन विलेख बनवाना है");
-      await w.customer("kreta ke pita ka naam galat hai, sahi ant ram hai");
+      await w.customer("kreta ke pita ka naam galat hai, sahi rampal hai");
+      await w.customer("1"); // in Hindi
       await settle();
       return w.ref();
     },
@@ -430,7 +431,8 @@ describe("₹99 for a draft, from the first word to the file", () => {
     const q = to(await w.customer("संशोधन विलेख बनवाना है"), CUSTOMER).join("\n");
     expect(q).toContain(feeLine(PAY));
     w.contacts.set(SECOND, { lastInboundAt: new Date() });
-    await w.customer("kreta ke pita ka naam galat hai, sahi ant ram hai");
+    await w.customer("kreta ke pita ka naam galat hai, sahi rampal hai");
+    await w.customer("1");
     await w.settle();
     const ref = w.ref();
     expect(w.posts.filter((p) => p.to === OWNER && p.type === "document").at(-1).document.caption).toContain(`ड्राफ्ट ${ref} भेजो (पहले उससे ₹99 माँगे जाएँगे)`);
@@ -570,6 +572,7 @@ describe("₹99 for a draft, from the first word to the file", () => {
     const x = world();
     await x.ready();
     await x.owner(`UPI ${UPI}`);
+    await x.customer("daan patra banwana hai");
     await x.customerFile("document");
     expect(to(await x.customer("draft ka charge kitna hai"), CUSTOMER)).toEqual([feeLine(PAY), GO_ON]);
   });

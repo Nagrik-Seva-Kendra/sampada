@@ -174,7 +174,7 @@ export const feeLine = (p: DraftPay): string => `ड्राफ्ट का �
 
 /** Replies that offer to draft or ask for the last yes: the fee is said there. In the check list it stands above "हाँ लिखें". */
 export function withFee(reply: string, p: DraftPay): string {
-  if (/^(?:ड्राफ्ट के लिए पहले पुरानी रजिस्ट्री|बंधक पत्र का ड्राफ्ट बनाने के लिए यहीं भेजें|हाँ, .+ का ड्राफ्ट हम बना देंगे|पुरानी रजिस्ट्री में क्या गलत लिखा है|इस दस्तावेज़ की मुख्य बातें)/.test(reply)) return `${reply}\n${feeLine(p)}`;
+  if (/^(?:ड्राफ्ट के लिए पहले पुरानी रजिस्ट्री|बंधक पत्र का ड्राफ्ट बनाने के लिए यहीं भेजें|हाँ, .+ का ड्राफ्ट हम बना देंगे|पुरानी रजिस्ट्री में क्या गलत लिखा है|इस दस्तावेज़ की मुख्य बातें|और पन्ने या बातें हों|हम ये सब ड्राफ्ट बनाते हैं)/.test(reply)) return `${reply}\n${feeLine(p)}`;
   if (!reply.startsWith("कृपया विवरण जाँचें:")) return reply;
   const at = reply.lastIndexOf("\n\n");
   return at < 0 ? `${reply}\n${feeLine(p)}` : `${reply.slice(0, at)}\n\n${feeLine(p)}${reply.slice(at + 1)}`;

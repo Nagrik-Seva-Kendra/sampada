@@ -234,7 +234,8 @@ export function toDetail(row: DraftIntakeRow, assigneeName: string | null, canMa
           registryOwners: Array.isArray(d.registryOwners) ? d.registryOwners.filter((x): x is string => typeof x === "string") : [],
         }
       : null,
-    requestedDeed: str(d.requestedDeed),
+    // All that he wrote about the paper he wants.
+    requestedDeed: str([d.requestedDeed, d.otherDetail].filter(Boolean).join("\n")),
     plot: plotAsked
       ? { hasBuilding: tri(d.plotHasBuilding), corner: tri(d.plotCorner), boundaryWall: tri(d.plotBoundary) }
       : null,

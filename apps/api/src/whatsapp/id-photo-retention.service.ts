@@ -25,6 +25,9 @@ export function idPhotoKeys(data: any): string[] {
 /** The request's data after its photos are deleted: photo slots read "deleted", raw card readings dropped. */
 export function purgedData(data: any): any {
   const out = { ...(data ?? {}) };
+  // Cards that came among the pages of a paper (bot-draft.service.ts).
+  const gone = idPhotoKeys(data);
+  if (Array.isArray(out.extraDocs)) out.extraDocs = out.extraDocs.filter((k: unknown) => !gone.includes(k as string));
   if (out.idPhotos) {
     out.idPhotos = Object.fromEntries(
       Object.entries(out.idPhotos).map(([p, kinds]) => [
@@ -73,7 +76,7 @@ export class IdPhotoRetentionService implements OnModuleInit, OnModuleDestroy {
     const cutoff = new Date(now.getTime() - retentionDays() * DAY_MS);
     const due = await this.prisma.draftIntake.findMany({
       where: { closedAt: { lte: cutoff }, idPhotosPurgedAt: null, workStatus: { in: ["DONE", "REJECTED"] } },
-      select: { id: true, data: true },
+      select: { id: true, data: true, documentKey: true },
       take: 200,
     });
     let done = 0;
@@ -92,7 +95,7 @@ export class IdPhotoRetentionService implements OnModuleInit, OnModuleDestroy {
         this.log.warn(`request ${requestRef(row.id)}: ${failed}/${keys.length} ID photos not deleted yet`);
         continue;
       }
-      await this.prisma.draftIntake.update({ where: { id: row.id }, data: { data: purgedData(row.data), idPhotosPurgedAt: now } });
+      await this.prisma.draftIntake.update({ where: { id: row.id }, data: { data: purgedData(row.data), ...(row.documentKey && keys.includes(row.documentKey) ? { documentKey: null } : {}), idPhotosPurgedAt: now } });
       this.log.log(`request ${requestRef(row.id)}: ${keys.length} ID photos deleted (retention)`);
       done++;
     }

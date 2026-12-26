@@ -1,0 +1,925 @@
+/**
+ * Every paper the bot drafts (documents.spec.ts): how customers name it, what is asked of them, what the drafting
+ * model is told about it, and what the customer has to do with the finished paper. Pure, no I/O.
+ *
+ * To add one: a row in DOCUMENTS and phrases in the spec. Which row a sentence means is decided in document-words.ts.
+ * `law` are lines of the law book, `office` those of office-law.ts: the model may name no other section, so a fact
+ * of law belongs there (with its source), not into `guide`.
+ */
+import type { LawId } from "./law-book.js";
+import type { OfficeLawId } from "./office-law.js";
+
+/** Drafts are written wholly in one of these two. */
+export type DraftLang = "hi" | "en";
+export const LANG_HI: Record<DraftLang, string> = { hi: "हिंदी", en: "अंग्रेज़ी (English)" };
+
+export interface DraftKind {
+  id: string;
+  hindi: string;
+  /** The same before "का ड्राफ्ट", where that is not simply नामा → नामे. */
+  of?: string;
+  english: string;
+  /** Where the draft is kept in the office's archive (one of its eleven types). */
+  archiveType: string;
+  /** The archive has deeds of this kind to learn from. */
+  example?: boolean;
+  /** "reply" = to a notice; "letter" = an application or a notice of his own; "paper" = signed by one or both, no property passes. */
+  group: "deed" | "paper" | "letter" | "reply";
+  /** The papers without which it cannot be written; "" = his own words are enough. */
+  papers: string;
+  /** What he writes or sends besides, one line each. */
+  ask: string[];
+  /** Said with the first answer: a point of law he should know before he goes on. */
+  say?: string;
+  law?: readonly LawId[];
+  office?: readonly OfficeLawId[];
+  guide: string;
+  /** Sent with the finished draft: what he does with it. */
+  after: string[];
+  /** The intake asks its own questions for these. */
+  usual?: "sale" | "mortgage";
+}
+
+/** One spelling for Hindi letters: no nukta (ज़ = ज), ँ = ं. */
+const oneSpelling = (t: string): string =>
+  t
+    .normalize("NFC")
+    .replace(/[\u093c\u200b-\u200d]/g, "")
+    .replace(/\u0901/g, "\u0902");
+/** The text as every pattern here reads it: one spelling, small Latin letters. */
+export const plain = (t: string): string => oneSpelling(t).toLowerCase();
+
+/** Latin spellings as whole words; Hindi ones from the beginning of a word on ("वसीयत" also in "वसीयतनामा"). */
+export const named = (latin: string, hindi: string): RegExp => new RegExp(`(?<![a-z])(?:${latin})(?![a-z])|(?<![\\u0900-\\u097f])(?:${oneSpelling(hindi)})`, "i");
+/** End of a Hindi word, for short ones that begin others (दान, not दाना). */
+const E = "(?![\\u0900-\\u097f])";
+
+const PROPERTY = "संपत्ति की पुरानी रजिस्ट्री या खसरे";
+const BOTH = "दोनों पक्षों के आधार की फ़ोटो (आगे-पीछे), या नाम, पिता/पति का नाम और पता";
+const OWN = "आपके आधार की फ़ोटो (आगे-पीछे), या नाम, पिता/पति का नाम और पता";
+const REGISTER = "इसका पंजीयन ज़रूरी है: सभी पक्ष और 2 गवाह अपने मूल आधार के साथ आएँ।";
+const RECEIPT = "जमा करके दूसरी प्रति पर मुहर और तारीख वाली पावती ज़रूर लें।";
+const SIGN2 = "दोनों पक्ष और 2 गवाह हर पन्ने पर दस्तख़त करें।";
+
+export interface DocumentRow extends DraftKind {
+  /** How it is named; /$^/ = never by one word: document-words.ts decides from the whole sentence. */
+  re: RegExp;
+}
+
+export const DOCUMENTS: DocumentRow[] = [
+  // ================================================================ letters about notices and the licence
+  {
+    id: "licence-revision",
+    re: /$^/, // chosen in namedKind: an ID or licence already stopped, by order
+    hindi: "लाइसेंस / ID के निलंबन या निरस्ती के विरुद्ध आवेदन",
+    english: "Application against suspension or cancellation of the licence",
+    archiveType: "agreement",
+    group: "reply",
+    papers: "निलंबन, निरस्ती या ब्लॉक के आदेश (या जो संदेश आया हो) और पहले के नोटिस",
+    ask: [
+      "ID या लाइसेंस किस तारीख से बंद है और क्या कारण बताया गया",
+      "क्या पहले नोटिस मिला था, और क्या आपको सुना गया",
+      "हर आरोप पर आपकी सच्ची बात, और आपके पास क्या सबूत है (उनकी फ़ोटो भी)",
+      "आपका नाम, लाइसेंस / सेवा प्रदाता नंबर और काम की जगह",
+    ],
+    say: "⚖️ लाइसेंस निरस्त करने से पहले सुनवाई का मौका देना ज़रूरी है। आदेश के विरुद्ध क्षेत्रीय उप महानिरीक्षक पंजीयन के सामने पुनरीक्षण लगता है: आदेश से 60 दिन के अंदर लगा दें।",
+    office: ["SPR27", "SPR27A", "SPR28", "DWR20", "DWR21", "DWR22", "DWR13", "GORKHA", "ORYX"],
+    guide: `Application of a service provider (or document writer) whose licence or ID was suspended, blocked or cancelled. Where a written order was passed: a revision to the Regional Deputy Inspector General of Registration (क्षेत्रीय उप महानिरीक्षक पंजीयन); where the ID was only blocked without an order: a representation to the District Registrar as licensing authority, asking for the order or for the ID to be opened. Order of the text: who he is and since when licensed; what was done, on which date, with which reference; that he was not heard, or what was left out of account (only if he says so); every ground answered with his facts and proofs; the law from the list that fits; what his customers and pending registrations suffer; prayer: call for the record, set the order aside, open the ID at once or at least until the decision, a personal hearing, a written reasoned order. If the sixty days are over, say so openly with the reason he gives and ask that the delay be excused.`,
+    after: [RECEIPT, "आदेश के 60 दिन के अंदर जमा करें, साथ में आदेश की नकल और सबूत लगाएँ।", "सुनवाई की तारीख पर कागज़ लेकर खुद जाएँ।"],
+  },
+  {
+    id: "licence-reply",
+    re: /$^/, // chosen in namedKind: a notice and the words of a service provider
+    hindi: "सेवा प्रदाता / दस्तावेज़ लेखक के नोटिस का जवाब",
+    of: "सेवा प्रदाता / दस्तावेज़ लेखक के नोटिस के जवाब",
+    english: "Reply to a show cause notice to a service provider or document writer",
+    archiveType: "agreement",
+    group: "reply",
+    papers: "नोटिस के सभी पन्नों",
+    ask: [
+      "हर आरोप पर आपकी सच्ची बात: क्या हुआ, कब हुआ",
+      "आपके पास क्या सबूत है (रसीद, रजिस्टर, स्क्रीनशॉट): उनकी फ़ोटो भी",
+      "आपका नाम, लाइसेंस / सेवा प्रदाता नंबर और काम की जगह",
+      "नोटिस किस तारीख को मिला, और पहले कभी नोटिस मिला था या नहीं",
+    ],
+    say: "⚖️ काम की बात: लाइसेंस निरस्त करने से पहले सुनवाई का मौका देना ज़रूरी है, और यह कार्यवाही नोटिस की तारीख से तीन सप्ताह में पूरी होनी है (म.प्र. स्टाम्प नियम, नियम 27)। इसलिए जवाब आख़िरी तारीख से पहले जाना चाहिए।",
+    office: ["SPR27", "SPR27A", "DWR20", "DWR21", "DWR13", "GORKHA", "ORYX"],
+    guide: `Reply of a service provider (सेवा प्रदाता) or document writer to the District Registrar's show cause notice about his licence or ID. The aim is that no ground is left on which the licence could be suspended or cancelled, by true facts, proofs and the rule itself. Order of the text: who he is, licence number, since when, his record so far (only what he says); each charge of the notice answered one by one in its order: what happened, on which date, which paper proves it; what is true is admitted plainly, with what he has already done to put it right and to prevent it again; then what the notice itself lacks, only what can be seen in it (no clause of the rule named, no date, deed number or complaint given, no papers sent along, the action proposed not said, guilt already taken as proved, too little time); then the law from the list that fits, with the ground of the rule that is NOT made out; then what a stopped ID would do to parties whose slots and deeds are pending. Prayer: drop the notice; do not suspend, block or cancel the licence or ID meanwhile; give copies of the complaint and the record; a personal hearing before any order; if any lapse is still found, end the matter with a caution, because (his reasons); a written order with reasons, so that he can use the remedy of revision. List of enclosures. If the notice speaks of a crime (forged papers, a false person, money taken), say in NOTES that he should show it to an advocate before he files it.`,
+    after: ["नोटिस की आख़िरी तारीख से पहले जमा करें।", RECEIPT, "सुनवाई की तारीख पर सबूत लेकर खुद जाएँ।", "आदेश विरुद्ध हो जाए तो उसकी नकल लें और 60 दिन के अंदर उप महानिरीक्षक पंजीयन के सामने पुनरीक्षण लगाएँ: वह भी यहीं बन जाएगा।"],
+  },
+  {
+    id: "office-reply",
+    re: /$^/, // chosen in namedKind: a notice and the words of the registration or stamp office
+    hindi: "पंजीयन / स्टाम्प कार्यालय के नोटिस का जवाब",
+    of: "पंजीयन / स्टाम्प कार्यालय के नोटिस के जवाब",
+    english: "Reply to a notice of the registration or stamp office",
+    archiveType: "agreement",
+    group: "reply",
+    papers: "नोटिस (या वापसी की सूचना) और उस दस्तावेज़ के सभी पन्नों",
+    ask: ["आपकी बात: क्या हुआ, आप क्या चाहते हैं", "कौन से कागज़ पहले दे चुके हैं", "आपका नाम, पिता/पति का नाम और पता"],
+    office: ["R19", "R20", "R35", "G21", "G71", "G72", "G77", "M16B", "M33", "M40A", "M40B", "M40D", "M48B", "M47X", "K1", "TANDON", "BABU"],
+    guide: `Reply of a party (or his deed writer) to a letter of the Sub-Registrar, District Registrar or Collector of Stamps: a document returned, impounded or refused, stamp duty said to be short, a recovery. Facts first, then the law from the list, then the prayer. Look at the date of the deed before naming section 47-A. If the answers show that the office is right, do not argue: accept, say what will be done and ask for time. Write no rate of penalty. Prayer: exactly what helps: the missing paper named in writing, registration, withdrawal of the notice, a hearing, time, or a reasoned order with a copy.`,
+    after: ["नोटिस की आख़िरी तारीख से पहले जमा करें।", RECEIPT, "सुनवाई की तारीख हो तो कागज़ लेकर खुद जाएँ।"],
+  },
+  {
+    id: "reply",
+    re: /$^/, // chosen in namedKind: any other notice, with "जवाब"
+    hindi: "नोटिस का जवाब",
+    of: "नोटिस के जवाब",
+    english: "Reply to a notice",
+    archiveType: "agreement",
+    group: "reply",
+    papers: "नोटिस के सभी पन्नों",
+    ask: ["हर बात पर आपकी सच्ची बात: क्या हुआ, कब हुआ", "आपके पास क्या सबूत है: उनकी फ़ोटो भी", "आपका नाम, पिता/पति का नाम और पता"],
+    law: ["RENTNOTICE", "CHEQUE", "EARNEST"],
+    guide: `Reply of the person who got the notice, in his own name (never as an advocate), to whoever sent it: a municipal office, a bank, an authority, a neighbour, a tenant, another party's advocate. Reference to the notice (number, date, date of receipt); each point answered in its order with his facts and proofs; what is true is admitted; what he asks for. Of law name only what stands in the notice itself or in the lines given. A summons, plaint or notice of a court and a notice of the police must not be answered here: leave the text empty and say in NOTES that an advocate has to do it. An income tax or GST notice: write it, and say in NOTES that a CA should see it first.`,
+    after: ["नोटिस की आख़िरी तारीख से पहले भेजें।", "हाथ से दें तो पावती लें, डाक से भेजें तो रजिस्टर्ड डाक की रसीद रखें।"],
+  },
+  {
+    id: "notice",
+    re: named(
+      "legal\\s*noti[cs]e?|kaa?noo?ni\\s*notis?[ce]?e?|noti[cs]e?|notis|notish",
+      "नोटिस|कानूनी\\s*नोटिस|लीगल\\s*नोटिस|सूचना\\s*पत्र",
+    ),
+    hindi: "सूचना पत्र (नोटिस)",
+    english: "Notice",
+    archiveType: "agreement",
+    group: "letter",
+    papers: "",
+    ask: ["नोटिस किसको भेजना है: नाम और पता", "पूरी बात: क्या तय हुआ था, क्या नहीं हुआ, तारीखें और रकम", "आप क्या चाहते हैं और कितने दिन में", BOTH],
+    say: "यह नोटिस आपके अपने नाम और दस्तख़त से जाएगा। वकील के लेटरहेड वाला नोटिस वकील ही देते हैं।",
+    law: ["RENTNOTICE", "CHEQUE", "EARNEST", "NOPOSSESS"],
+    guide: `Notice sent by the party himself, in his own name and signature: to a tenant to leave or pay, to a seller or buyer to complete the registry or return money, for a bounced cheque, to a neighbour. Not on behalf of a client, no advocate's words. Sender, addressee, subject; the facts with dates and sums; the demand; the time given (a tenant without a written term: as the line on rent says; a cheque: payment of the cheque's sum within 15 days of receipt); what he will do otherwise ("वैधानिक कार्यवाही"), without threats, insults or a charge of crime. For a cheque put number, date, bank, sum, date and reason of the bank's memo, and in NOTES the last day by the line given.`,
+    after: ["रजिस्टर्ड डाक (पावती सहित) से भेजें, रसीद और एक प्रति अपने पास रखें।", "चेक बाउंस का हो तो बैंक की सूचना के 30 दिन के अंदर भेजना ज़रूरी है।"],
+  },
+  // ================================================================ applications
+  {
+    id: "appeal-refusal",
+    re: /$^/, // chosen in namedKind: अपील + registration refused
+    hindi: "पंजीयन से इंकार के विरुद्ध अपील",
+    english: "Appeal against refusal of registration",
+    archiveType: "agreement",
+    group: "letter",
+    papers: "इंकार के आदेश और उस दस्तावेज़ के सभी पन्नों",
+    ask: ["इंकार किस तारीख को हुआ", "आपका कहना: कारण क्यों सही नहीं है", OWN],
+    say: "⚖️ उप पंजीयक के इंकार के विरुद्ध रजिस्ट्रार को अपील 30 दिन के अंदर लगती है।",
+    office: ["R35", "G21", "G71", "G72", "G77"],
+    guide: `Appeal to the Registrar (जिला पंजीयक) under section 72 of the Registration Act against the Sub-Registrar's refusal. Appellant and respondent; the document, its date and number; date and reasons of the refusal; that the appeal is within 30 days (or by how many days late, with the reason); grounds, numbered, each on one reason of the refusal; prayer: set the refusal aside and direct registration, a hearing. Not possible where the person who is said to have signed denies it: then say so in NOTES.`,
+    after: ["इंकार के आदेश की तारीख से 30 दिन के अंदर जमा करें।", RECEIPT],
+  },
+  {
+    id: "application-registrar",
+    re: /$^/, // chosen in namedKind: आवेदन + words of the registration office
+    hindi: "पंजीयन कार्यालय को आवेदन",
+    english: "Application to the registration office",
+    archiveType: "agreement",
+    group: "letter",
+    papers: "",
+    ask: [
+      "क्या चाहिए: जैसे नकल, घर आकर पंजीयन, स्टाम्प या शुल्क की वापसी, देरी की माफ़ी, लाइसेंस का नवीनीकरण, ID चालू करना, छुट्टी की अनुमति, शिकायत",
+      "किस कार्यालय को: उप पंजीयक, जिला पंजीयक या महानिरीक्षक",
+      "दस्तावेज़ का नंबर और तारीख, या ई-स्टाम्प नंबर, जो भी हो",
+      OWN,
+    ],
+    law: ["COPY", "HOMEVISIT", "FOURMONTH", "REFUSE", "DENY", "WILLREG"],
+    office: ["SPR27", "SPR27A", "DWR20", "DWR13", "R19", "R20", "R35", "G71", "G72", "M40A"],
+    guide: `Application to a Sub-Registrar, the District Registrar (as Registrar, as licensing authority or as Collector of Stamps) or the Inspector General of Registration: a certified copy or search; registration at home for one too ill to come; condonation of delay in presenting; registration of a will; return of an unused or spoiled e-stamp or of a fee (e-stamp code, date, sum, why it was not used, that it was used nowhere else, the bank account left as ________); a document kept waiting or returned without a clear reason; an opinion on the duty; renewal of a licence, change of the place of work, a new ID or password, opening of a blocked ID, permission beforehand to be away for more than a month; a complaint about a delay, in measured words about facts, without an accusation against a person. Addressee and office, subject, reference, 2 to 5 short paragraphs of facts, one of law only if a line given fits, one clear request, enclosures, place, date, signature of the applicant.`,
+    after: [RECEIPT, "आवेदन में लिखे कागज़ों की नकल साथ लगाएँ।"],
+  },
+  {
+    id: "application-tehsil",
+    re: /$^/, // chosen in namedKind: आवेदन + words of the tehsil
+    hindi: "तहसील / राजस्व कार्यालय को आवेदन",
+    english: "Application to the revenue office",
+    archiveType: "agreement",
+    group: "letter",
+    papers: "",
+    ask: ["क्या चाहिए: नामांतरण, सीमांकन, बंटवारा, खसरे में सुधार, डायवर्सन की सूचना, रास्ता, या और कुछ", "ज़मीन: ग्राम, खसरा नंबर, रकबा, तहसील", "पूरी बात और तारीखें", OWN, "खसरा, रजिस्ट्री या मृत्यु प्रमाण पत्र हो तो उसकी फ़ोटो"],
+    law: ["MUTATE", "MUTATEHOW", "MEASURE", "SPLIT", "DIVERT", "WRONGENTRY", "HEIRPAPER", "PATH", "GRABBED", "APPEAL", "NAZUL"],
+    guide: `Application to the Tahsildar, Naib Tahsildar or SDO: mutation after a sale, gift, will or death; demarcation; partition of a joint holding; correction of a wrong entry in the khasra; notice of diversion; a blocked way; a certified copy. Name the officer whom the line given names. Applicant and, where others are concerned, their names as opposite parties; land with village, patwari halka, survey number, area, tehsil, district; facts with dates; the section from the line given; the request; enclosures; place, date, signature. For a mutation after a death: name and date of death, and the list of all heirs with their relation: leave none out, a missing one goes into NOTES.`,
+    after: [RECEIPT, "खसरे की नई नकल और लिखे हुए कागज़ साथ लगाएँ।", "लोक सेवा केंद्र से भी जमा हो सकता है।"],
+  },
+  {
+    id: "application",
+    re: named(
+      "aa?veda[nm]\\w*|appl?ication|aplication|applica?tion|arzi|arji|darkhaa?st|prarthna\\s*patra?|prathna\\s*patra?|shikaa?yat\\s*(?:patra?|letter|likh\\w*)|(?:nazul|patt?[ae]|lease|licen\\w*|laisen?s)\\s*(?:ka|ke|ki)?\\s*(?:renew\\w*|nav[ie]+nikaran\\w*)",
+      "आवेदन|अर्जी|दरखास्त|दरख्वास्त|प्रार्थना\\s*पत्र|एप्लीकेशन|एप्लिकेशन|अप्लीकेशन|शिकायत\\s*(?:पत्र|लिख)|(?:नजूल|पट्टा|पट्टे|लीज|लाइसेंस|अनुज्ञप्ति)\\s*(?:का|के|की)?\\s*नवीनीकरण",
+    ),
+    hindi: "आवेदन पत्र",
+    english: "Application",
+    archiveType: "agreement",
+    group: "letter",
+    papers: "",
+    ask: ["किस कार्यालय या अधिकारी को", "क्या चाहिए और क्यों: पूरी बात, तारीखें और नंबर", OWN, "इससे जुड़ा कोई कागज़ हो तो उसकी फ़ोटो"],
+    law: ["COPY", "MUTATE", "BANKPAPERS", "REDEEM"],
+    guide: `Application to a public office, a bank, an authority (GDA, Housing Board), a municipality, the electricity company or another body. Addressee and office, subject, reference, 2 to 5 short paragraphs of facts with dates and numbers, one clear request, enclosures, place, date, name, address, mobile, signature. Of law name only what the lines given hold and what fits. A complaint: facts in measured words, no accusation that he has not told.`,
+    after: [RECEIPT],
+  },
+  // ================================================================ ending what was made before
+  {
+    id: "will-cancel",
+    re: /$^/,
+    hindi: "वसीयत निरस्तीकरण पत्र",
+    english: "Deed of Revocation of Will",
+    archiveType: "will-deed",
+    group: "deed",
+    papers: "",
+    ask: ["रद्द की जा रही वसीयत की तारीख, पंजीकृत हो तो नंबर और कार्यालय (उसकी फ़ोटो भी)", "वसीयत करने वाले के आधार की फ़ोटो, या नाम, पिता/पति का नाम, उम्र और पता", "2 गवाहों के नाम और पते"],
+    say: "वसीयत करने वाला जीते-जी जब चाहे उसे रद्द कर सकता है। रद्द करने का कागज़ भी वसीयत की तरह बनता है: उनके दस्तख़त और 2 गवाह। नई वसीयत करनी हो तो अलग से रद्द करने की ज़रूरत नहीं, उसी में लिख देते हैं।",
+    law: ["WILL", "WILLREG"],
+    guide: `Revocation of a will by its maker (Indian Succession Act, 1925, section 70: by a writing that declares the intention to revoke, executed like a will). Maker with age, of sound mind, of his own wish; the will that is revoked: date, registration number and office, in whose favour; the plain sentence that this will and every earlier will and codicil is revoked and nobody has any right under it; signed by the maker before two witnesses, who sign too, with the attestation written out. No consideration, no transfer.`,
+    after: ["वसीयत करने वाला 2 गवाहों के सामने दस्तख़त करे और गवाह भी उसी समय करें।", "पुरानी वसीयत पंजीकृत थी तो यह भी उसी कार्यालय में पंजीकृत करा लें।"],
+  },
+  {
+    id: "poa-cancel",
+    re: /$^/,
+    hindi: "मुख्तारनामा निरस्तीकरण पत्र",
+    english: "Deed of Revocation of Power of Attorney",
+    archiveType: "power-of-attorney",
+    group: "deed",
+    papers: "पुराने मुख्तारनामे",
+    ask: ["किस तारीख से रद्द करना है", "मुख्तार अब तक कौन से काम कर चुका है (जो पता हो)", BOTH],
+    say: "मुख्तारनामा देने वाला उसे रद्द कर सकता है। रद्द होने से पहले मुख्तार जो काम कर चुका है, वह बना रहता है।",
+    law: ["POADEATH", "POAPRESENT"],
+    guide: `Revocation of a power of attorney by the one who gave it. The power: date, registration number and office, to whom, for which property; that all authority under it ends from the date given; that acts done before stay as they are; the holder is to return the original and do nothing more under it; anyone dealing with him afterwards does so at his own risk. A list of whom to inform (the holder, the registration office, a buyer, the bank). If the papers show that the power was given for money or to secure the holder's own right in the property (section 202 of the Contract Act), do not write it as a simple revocation: say so in NOTES, a lawyer has to look at it.`,
+    after: ["मुख्तार को इसकी एक प्रति रजिस्टर्ड डाक से भेजें और रसीद रखें।", "मुख्तारनामा पंजीकृत था तो इसका पंजीयन भी उसी कार्यालय में करा लें।"],
+  },
+  {
+    id: "agreement-cancel",
+    re: /$^/,
+    hindi: "अनुबंध निरस्तीकरण पत्र",
+    english: "Deed of Cancellation of Agreement",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "पुराने अनुबंध",
+    ask: ["दोनों पक्ष राज़ी हैं या नहीं, और क्यों रद्द कर रहे हैं", "बयाना या रकम कितनी थी, कितनी वापस हुई, कैसे (चेक / UPI नंबर, तारीख)", "कब्ज़ा दिया था तो वापस हुआ या नहीं", BOTH],
+    law: ["EARNEST", "CASH", "MUSTMP"],
+    guide: `Cancellation of an agreement by consent of all who signed it. The agreement: date, registration number, property, price, earnest money; that both end it from today of their own wish; what was paid back, how and when, or what is kept and why, exactly as told; possession returned; originals returned; neither side has any claim left. If only one side wants it, do not write that both agree: say in NOTES that a notice or the court is the way.`,
+    after: [SIGN2, "पुराना अनुबंध पंजीकृत था तो इसका पंजीयन भी उसी कार्यालय में कराएँ।"],
+  },
+  {
+    id: "lease-surrender",
+    re: named(
+      "(?:patt?[ae]|lease|leez|kira[iy]\\w*|dukaa?n|makaa?n)\\s*(?:ka|ki|ke)?\\s*(?:surrender|sarendar|samarpan)|surrender\\s*(?:deed|of\\s*lease)|samarpan\\s*(?:vilekh|patra?)",
+      "(?:पट्टा|पट्टे|लीज|किराय\\S*|दुकान|मकान)\\s*(?:का|की|के)?\\s*(?:समर्पण|सरेंडर)|समर्पण\\s*(?:विलेख|पत्र)",
+    ),
+    hindi: "पट्टा / किरायेदारी समर्पण विलेख",
+    english: "Deed of Surrender of Lease",
+    archiveType: "lease-deed",
+    group: "deed",
+    papers: "पट्टा विलेख या किरायानामे",
+    ask: ["किस तारीख से खाली करना / वापस करना है", "किराया और बिजली-पानी का हिसाब, जमानत राशि कितनी वापस होगी", BOTH],
+    law: ["RENTSTAY", "RENTDEED"],
+    guide: `Surrender of a lease or tenancy: the lessee gives up his interest and the lessor accepts, by agreement (Transfer of Property Act, section 111). The lease: date, registration number, property, term; the date from which it ends; possession handed back and in what state; rent, bills and deposit settled with sums; fixtures; neither side has a claim left. Both sign.`,
+    after: [SIGN2, "पट्टा पंजीकृत था तो इसका पंजीयन भी उसी कार्यालय में कराएँ।"],
+  },
+  {
+    id: "partnership-end",
+    re: named(
+      "(?:partnership|partner|saa?jhe?daa?ri|bhaa?gidaa?ri|farm|firm)\\w*\\s*(?:ka|ki|ko|se)?\\s*(?:vigh?at\\w*|vightan|dissol\\w*|samapt\\w*|kha?t[ao]?m\\w*|band|alag|retire\\w*|nikal\\w*)|dissolution\\w*|retirement\\s*deed",
+      "(?:साझेदारी|भागीदारी|पार्टनरशिप|फर्म)\\s*(?:का|की|को|से)?\\s*(?:विघटन|समाप्त|खत्म|बंद|अलग)|विघटन\\s*(?:विलेख|पत्र)",
+    ),
+    hindi: "साझेदारी विघटन विलेख",
+    english: "Deed of Dissolution of Partnership",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "साझेदारी विलेख",
+    ask: ["फर्म बंद करनी है, या एक साझेदार अलग हो रहा है", "किस तारीख से, और हिसाब: किसको कितना मिलेगा, कैसे", "फर्म का माल, उधारी और देनदारी किसके ज़िम्मे", "सभी साझेदारों के आधार की फ़ोटो"],
+    guide: `Dissolution of a partnership firm by consent of all partners, or the retirement of one while the others go on (then the title is "साझेदार निवृत्ति विलेख" / "Retirement Deed"). The firm, its deed and registration number; the date; accounts settled: assets, stock, bank balance, debts, who takes and who pays what; the name and goodwill; what stays to be collected or paid and by whom; tax and GST registration to be closed or changed; no further claims. All partners sign. Say in NOTES that public notice and a notice to the Registrar of Firms belong to it.`,
+    after: ["सभी साझेदार और 2 गवाह दस्तख़त करें।", "फर्म पंजीकृत है तो रजिस्ट्रार, फर्म्स को इसकी सूचना दें और बैंक, GST में बदलाव कराएँ।"],
+  },
+  {
+    id: "gift-cancel",
+    re: /$^/,
+    hindi: "दान पत्र निरस्तीकरण विलेख",
+    english: "Deed of Cancellation of Gift Deed",
+    archiveType: "gift-deed",
+    group: "deed",
+    papers: "दान पत्र",
+    ask: ["दान लेने वाला राज़ी है या नहीं", "क्यों रद्द करना है", BOTH],
+    say: "⚖️ पूरा हो चुका दान सिर्फ़ मन बदलने से वापस नहीं होता:\n• लेने वाला राज़ी हो: दोनों मिल कर निरस्तीकरण विलेख बनाएँगे।\n• देने वाले 60 साल से ऊपर हैं और सेवा की शर्त पूरी नहीं हुई: SDM के अधिकरण में आवेदन, वह भी यहीं बन जाएगा।\n• धोखे या दबाव से लिखवाया गया: सिविल न्यायालय, वकील के ज़रिए।",
+    law: ["GIFTBACK", "SENIOR", "CANCEL"],
+    guide: `If giver and receiver both agree: a cancellation deed signed by both, which recites the gift deed (date, registration number, office), says why it is ended, that the receiver gives the property back without consideration, possession returned, the mutation to be changed back; the property described as in the gift deed. If the receiver does not agree and the giver is a parent or 60 or older who gave on the condition of being looked after: write instead an application to the Maintenance Tribunal (SDM) by the line given. If he does not agree and none of this is the case: write no one-sided deed; write only the title, and say in NOTES that only the civil court can end it.`,
+    after: [REGISTER, "एक पक्ष अकेले रजिस्टर्ड दान रद्द नहीं कर सकता।"],
+  },
+  {
+    id: "deed-cancel",
+    re: named("nirastika?ran\\w*|cancell?ation\\s*(?:deed|vilekh|patra?)|cancel\\s*deed", "निरस्तीकरण|निरस्ती\\s*(?:विलेख|पत्र)|कैंसिलेशन\\s*डीड"),
+    hindi: "निरस्तीकरण विलेख",
+    english: "Deed of Cancellation",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "रद्द किए जाने वाले दस्तावेज़ के सभी पन्नों",
+    ask: ["सभी पक्ष राज़ी हैं या नहीं, और क्यों रद्द कर रहे हैं", "पैसा कितना वापस हुआ, कैसे (चेक / UTR नंबर, तारीख)", "कब्ज़ा वापस हुआ या नहीं", BOTH],
+    say: "⚖️ पंजीकृत दस्तावेज़ एक पक्ष अकेले रद्द नहीं कर सकता। सभी पक्ष राज़ी हों तो निरस्तीकरण विलेख बनेगा। धोखे या जालसाज़ी की बात हो तो सिविल न्यायालय में दावा लगता है, पता चलने के 3 साल के अंदर।",
+    law: ["CANCEL", "CASH"],
+    guide: `Cancellation of a registered deed by consent of ALL who made it: same parties; the deed recited with date, registration number and office; why; the money returned with mode, number and date; the property goes back to the one who gave it and possession is returned; the mutation to be changed back; no claims left; the property described as in the old deed. If the papers or his words show that one side does not agree, write no one-sided cancellation: only the title, and say in NOTES that the civil court is the way (line given). Always say in NOTES that after a completed sale the registration office may ask for duty as on a new transfer, so nature and duty are to be settled with it first.`,
+    after: [REGISTER, "एक पक्ष अकेले पंजीकृत दस्तावेज़ रद्द नहीं कर सकता।"],
+  },
+  // ================================================================ property passes
+  {
+    id: "court-sale",
+    re: /$^/, // chosen in namedKind: डिक्री + विक्रय पत्र
+    hindi: "विक्रय पत्र (न्यायालय की डिक्री के पालन में)",
+    english: "Sale Deed in Execution of a Decree",
+    archiveType: "sale-deed",
+    example: true,
+    group: "deed",
+    papers: "निर्णय, डिक्री और अधिकारी नियुक्त करने वाले आदेश के सभी पन्नों",
+    ask: ["अधिकारी का नाम और पद (आदेश में लिखा होता है)", "न्यायालय में पैसा जमा करने की रसीद या चालान", "खरीदने वाले के आधार और PAN की फ़ोटो", "संपत्ति की पुरानी रजिस्ट्री या खसरा"],
+    say: "⚖️ इसमें हारे हुए विक्रेता की जगह न्यायाधीश या न्यायालय का नियुक्त अधिकारी (नाज़िर, कमिश्नर) दस्तख़त करता है। प्रारूप पहले न्यायालय में दाखिल होता है, वहाँ से मंज़ूर होकर पंजीयन होता है।",
+    law: ["DECREEDEED", "DECREE"],
+    guide: `Sale deed that a court has ordered (Code of Civil Procedure, Order 21 rule 34). Seller: the judgment-debtor by name, "through" the officer whom the court appointed, with his post and the date and number of that order: the officer signs for him and gives no promise of his own. Buyer: the decree-holder. Recite: court and place, suit number, parties, date of judgment and decree, the agreement on which it rests, appeal or none, execution case number, the order that approved the draft and appointed the officer. Property, price and terms word for word from the decree: no term that the decree does not hold, and no praise of the title. Price: what was paid earlier and what was deposited in court, with receipt or challan number and date. Possession: as the decree says. The effect is the same as if the judgment-debtor had signed.`,
+    after: ["पहले इसे निष्पादन प्रकरण में न्यायालय में दाखिल करें: न्यायालय दूसरे पक्ष की आपत्ति सुन कर मंज़ूर करता है।", "मंज़ूरी के बाद नियुक्त अधिकारी ई-स्टाम्प पर दस्तख़त करके पंजीयन कराता है।"],
+  },
+  {
+    id: "vehicle",
+    re: named(
+      "(?:gaa?di|gaa?ri|car|bike|vehicle|vaa?han|scooter|scooty|tractor|truck|auto|motorcycle)\\s*(?:ka|ki|ke|bechne\\s*(?:ka|ki)?|sale|sell)?\\s*(?:agreement|anubandh|sale\\s*letter|bikri\\s*(?:patra?|nama)|vi[ck]?kra?y\\s*patra?|sale\\s*deed|ikraa?r\\w*|kaa?gaz)",
+      "(?:गाडी|कार|बाइक|वाहन|स्कूटर|स्कूटी|ट्रैक्टर|ट्रक|ऑटो|मोटरसाइकिल)\\s*(?:का|की|के|बेचने\\s*का)?\\s*(?:अनुबंध|एग्रीमेंट|इकरार|विक्रय\\s*(?:पत्र|अनुबंध)|बिक्री\\s*(?:पत्र|नामा)|सेल\\s*लेटर|कागज)",
+    ),
+    hindi: "वाहन विक्रय पत्र",
+    english: "Vehicle Sale Agreement",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "गाड़ी की RC",
+    ask: ["कितने में बिकी, पैसा कैसे मिला, बाकी कितना और कब तक", "गाड़ी किस तारीख और समय पर सौंपी", "लोन, चालान या बीमा की स्थिति", BOTH],
+    guide: `Sale of a vehicle. Registration, chassis and engine number, make, year from the RC; price and payments; date AND hour of handing over, from which the buyer answers for accidents, challans and tax, the seller for all before; loan or hypothecation, insurance, papers and keys given; the buyer has the transfer done at the RTO, by a date; the seller signs the transfer forms. Sold as it stands. Both sign, two witnesses.`,
+    after: [SIGN2, "RTO में नाम बदलवाना ज़रूरी है: इस कागज़ से गाड़ी का पंजीयन अपने आप नहीं बदलता।"],
+  },
+  {
+    id: "coownership",
+    re: named(
+      "(?:co|ko)[\\s-]*(?:owner|onar|onership)\\w*|(?:seh|sah|saha|sehe)[\\s-]*(?:swa|sva|sua)\\w*|joint\\s*owner\\w*",
+      "सह\\s*-?\\s*स्वाम|को\\s*-?\\s*ओनर",
+    ),
+    hindi: "सह-स्वामित्व विलेख",
+    english: "Co-ownership Deed",
+    archiveType: "gift-deed",
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["मालिक किसे सह-स्वामी बना रहे हैं और क्या रिश्ता है", "हर एक का हिस्सा कितना रहेगा (जैसे आधा-आधा)", BOTH],
+    say: "पत्नी या पुत्री को सह-स्वामी बनाने के लिए म.प्र. ने 2019 से अलग, कम शुल्क रखा है। आज की दर ऑफिस SAMPADA पर देख कर बताएगा। बेटे या किसी और को हिस्सा देना हो तो दान पत्र बनता है।",
+    law: ["GIFT"],
+    guide: `Co-ownership deed: the owner takes his wife or daughter(s) in as co-owner of a property that is his alone, without any consideration, out of affection; he stays co-owner himself. Name the instrument "सह-स्वामित्व विलेख" and nothing else, so that it cannot be read as a sale or as the gift of the whole. The owner and how he got the property; relation of each person taken in; the share of each from today (as told; not told = ________ and in FILL); joint possession and joint names in the municipal and land records; no price paid; free of loan and dispute; the share taken in is accepted; both sign, two witnesses. If the person is NOT the wife or a daughter, write a gift deed (दान पत्र) of the undivided share instead, and say so in NOTES. Say in NOTES that the reduced duty is to be looked up on SAMPADA.`,
+    after: [REGISTER],
+  },
+  {
+    id: "release",
+    re: named("ha[kq]+\\s*-?\\s*tyaa?g\\w*|release(?:\\s*(?:deed|vilekh|patra?))?|relinquish\\w*", "हक्?क?\\s*-?\\s*त्याग|हकत्याग|रिलीज"),
+    hindi: "हक त्याग पत्र",
+    english: "Release Deed",
+    archiveType: "release-deed",
+    example: true,
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["कौन अपना हिस्सा किसके लिए छोड़ रहा है, और कितना (जैसे 1/3)", "दोनों को यह संपत्ति कैसे मिली: वारिस हैं तो मूल मालिक का नाम, मृत्यु की तारीख और सभी वारिस", "बदले में कोई रकम दी जा रही है या नहीं", BOTH],
+    law: ["MUST", "ODEAD"],
+    guide: `Release: a co-owner or heir gives up his share in favour of another who ALREADY is co-owner or heir of the same property. How they became co-owners (the late owner, date of death, all heirs, mutation order; or a joint deed); the exact share given up and what each holds afterwards; with or without consideration, as told; no claim left, not even of his heirs; possession. If the receiver is not a co-owner, do not hide it: say in NOTES that a gift or sale deed is needed instead. An heir who is left out goes into NOTES.`,
+    after: [REGISTER],
+  },
+  {
+    id: "gift",
+    re: named("daa?n(?:\\s*(?:patra?|vilekh|deed))?|daa?npatra?|gift(?:\\s*deed)?|donation\\s*deed|hiba\\s*nama|hibanama|hiba", `दान${E}|दानपत्र|दान-पत्र|गिफ्ट|हिबा`),
+    hindi: "दान पत्र",
+    english: "Gift Deed",
+    archiveType: "gift-deed",
+    example: true,
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["कौन किसको दे रहा है और क्या रिश्ता है", "पूरी संपत्ति या उसका हिस्सा (कितना)", BOTH],
+    law: ["GIFT", "GIFTBACK", "SENIOR", "MINORSELL", "PATTA", "TRIBAL"],
+    guide: `Gift: given of his own wish, out of affection, without any consideration, and accepted by the receiver in the same deed while the giver lives. Relation of the two; how the giver got the property; the property with boundaries; the whole or the exact share; possession given; from today the receiver is the owner and may have the mutation done; the giver and his heirs keep no claim; free of loan and dispute. If the giver wants to be looked after or to live there, write it as a clear condition of its own; otherwise no condition. Value for the stamp duty: ________. A gift of money or goods: name them, no property clauses.`,
+    after: ["दान पत्र का पंजीयन ज़रूरी है: देने वाला, लेने वाला और 2 गवाह अपने मूल आधार के साथ आएँ।"],
+  },
+  {
+    id: "family-settlement",
+    re: named(
+      "(?:family|parivari?k|paa?rivaa?ri?k|pariwari?k|gharelu)\\s*(?:settlement|samjh?au?t\\w*|vyavastha\\w*|byavastha\\w*|bandobast)\\w*|settlement\\s*deed|vyavasthapan\\s*(?:patra?|vilekh)|bandobast\\s*patra?",
+      "पारिवारिक\\s*(?:समझौत|व्यवस्था|सेटलमेंट|बंदोबस्त)|फैमिली\\s*सेटलमेंट|व्यवस्थापन\\s*(?:पत्र|विलेख)|बंदोबस्त\\s*पत्र|सेटलमेंट\\s*डीड",
+    ),
+    hindi: "पारिवारिक व्यवस्था पत्र",
+    english: "Family Settlement",
+    archiveType: "partition-deed",
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["परिवार में कौन-कौन है और संपत्ति किसकी थी", "किसको क्या मिला या मिलेगा", "बँटवारा पहले मुँह से हो चुका है (कब), या इसी कागज़ से हो रहा है", "सभी सदस्यों के आधार की फ़ोटो"],
+    law: ["SETTLE", "MUST"],
+    guide: `Family settlement. Two different papers: (a) a memorandum that only records what the family settled by word of mouth earlier and already follows: write it so ONLY if he says so, with the date, in the past tense; (b) a deed that itself divides or gives up shares: present tense, and it must be registered. Which one was written, and why, goes into NOTES. The family tree; whose property and how acquired; the properties, each described; who has or gets which; the reason (peace in the family); all members sign, none left out: one who is missing or a minor goes into NOTES.`,
+    after: ["सभी सदस्य और 2 गवाह दस्तख़त करें।", "जो कागज़ खुद हिस्सा देता है उसका पंजीयन ज़रूरी है; पहले हो चुके बँटवारे की सिर्फ़ याददाश्त का नहीं।"],
+  },
+  {
+    id: "partition",
+    re: named("ba[nm]?t?waa?ra\\w*|batv?aa?ra\\w*|bantvara\\w*|vibhaa?jan\\w*|partition\\w*|hiss[ae]\\s*(?:baa?nt|bat)\\w*", "बंटवारा|बंटवारे|बटवारा|बटवारे|विभाजन|पार्टीशन"),
+    hindi: "बंटवारा (विभाजन) पत्र",
+    english: "Partition Deed",
+    archiveType: "partition-deed",
+    example: true,
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["सभी हिस्सेदारों के नाम और हर एक का हिस्सा", "किसको कौन सा भाग मिलेगा: नाप और चारों सीमाएँ", "क्या साझा रहेगा (रास्ता, सीढ़ी, बोरिंग), और किसी ने किसी को रकम दी या नहीं", "सभी के आधार की फ़ोटो"],
+    law: ["MUST", "SPLIT", "MYSHARE"],
+    guide: `Partition of a joint property between ALL co-owners. How they came to hold it and their shares; the whole property; then a schedule for each: portion, measure, boundaries, floor; what stays common; money paid to make the shares equal, with mode and date; from today each is sole owner of his portion and gives up his right in the others; possession; mutation; maintenance of common parts. All sign. A co-owner left out or a minor goes into NOTES. Farm land: say in NOTES that the Tahsildar can also divide it (line given).`,
+    after: [REGISTER, "नक्शा, जिसमें हर हिस्सा अलग दिखे, साथ लगाएँ।"],
+  },
+  {
+    id: "exchange",
+    re: named("vini?ma?y\\w*|vinmay|adla\\s*-?\\s*badli|adlabadli|exchange(?:\\s*deed)?", "विनिमय|अदला\\s*-?\\s*बदली|एक्सचेंज"),
+    hindi: "विनिमय पत्र",
+    english: "Exchange Deed",
+    archiveType: "sale-deed",
+    group: "deed",
+    papers: "दोनों संपत्तियों की पुरानी रजिस्ट्री या खसरे",
+    ask: ["किसकी कौन सी संपत्ति किसको मिल रही है", "बराबरी के लिए कोई रकम दी जा रही हो तो कितनी, कैसे", BOTH],
+    law: ["SWAP", "MUST", "PATTA", "TRIBAL"],
+    guide: `Exchange of one property for another (Transfer of Property Act, section 118). First party's property and title, second party's property and title, each fully described in its own schedule; each gives his to the other; the money paid to make them equal, with mode and date, or that none is paid; the value of each for the stamp duty ________; possession of both on the same day; each makes good a defect in the title of what he gave; mutation of both. If one gives no land or house but only money, it is a sale: NOTES.`,
+    after: [REGISTER],
+  },
+  {
+    id: "lease-transfer",
+    re: named(
+      "(?:gda|g\\.d\\.a\\.?|patt?[ae]|lease|leez|leij|housing\\s*board|nazul|najul)\\s*(?:wal[aei]\\s*)?(?:ka|ki|ke|plot|makaa?n|dukaa?n)?\\s*(?:ka|ki|ke|patt?[ae])?\\s*(?:transfer|antara[nm]|hastaa?nt\\w*|assign\\w*|naa?m\\s*kar\\w*)\\w*|assignment\\s*(?:deed|of\\s*lease)|patt?a\\s*antaran",
+      "(?:जीडीए|पट्टा|पट्टे|लीज|हाउसिंग\\s*बोर्ड|नजूल)\\s*(?:वाल\\S+\\s*)?(?:का|की|के|प्लॉट|प्लाट|मकान)?\\s*(?:का|की|के|पट्टा|पट्टे)?\\s*(?:अंतरण|अन्तरण|हस्तांतर|ट्रांसफर|नाम\\s*कर)",
+    ),
+    hindi: "पट्टा अंतरण विलेख (GDA / हाउसिंग बोर्ड / नजूल)",
+    english: "Deed of Transfer of Lease",
+    archiveType: "lease-deed",
+    example: true,
+    group: "deed",
+    papers: "मूल पट्टा विलेख और अंतरण की अनुमति या NOC",
+    ask: ["कौन किसको दे रहा है: बेच कर या बिना पैसे", "रकम कितनी, कैसे मिली (चेक / UTR नंबर, तारीख)", "भू-भाटक (ground rent) कब तक जमा है", BOTH],
+    law: ["OGDA", "NAZUL", "CASH"],
+    guide: `Transfer of the lessee's right in a plot or house on lease from a development authority, the Housing Board or nazul: only the remaining term passes, not ownership of the land. The original lease: lessor, date, registration number, term, plot, area; later transfers; the authority's permission or NOC with number and date (missing = ________ and first in FILL and NOTES: without it the deed should not be registered); price and payments, or that none is paid; ground rent and dues paid up to; the new holder is bound by all terms of the lease and pays from today; possession; change of name in the authority's register.`,
+    after: [REGISTER, "प्राधिकरण या बोर्ड की अनुमति (NOC) के बिना पंजीयन न कराएँ।"],
+  },
+  // ================================================================ letting
+  {
+    id: "farm-lease",
+    re: named(
+      "bata[iy]\\w*|adhiya|(?:khet|khe?ti|zam[ie]+n|jam[ie]+n)\\s*(?:ka|ki|ko|ke)?\\s*(?:theka|theke|thek[ae]\\s*par|kira[iy]\\w*|lease|leez|patt?[ae])",
+      "बटाई|अधिया|(?:खेत|खेती|जमीन|कृषि\\s*भूमि)\\s*(?:का|की|को|के)?\\s*(?:ठेका|ठेके|किराय|लीज|पट्टा|पट्टे)",
+    ),
+    hindi: "कृषि भूमि बटाई / ठेका अनुबंध",
+    english: "Farm Land Lease Agreement",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "खसरे",
+    ask: ["कितनी ज़मीन, किस तारीख से कितने समय के लिए", "ठेके की रकम या बटाई का हिस्सा, और कब देना है", "खाद, बीज, पानी, बिजली का खर्च किसका", BOTH],
+    law: ["RENTDEED"],
+    guide: `Farm land given for a season or a year on rent (ठेका) or for a share of the crop (बटाई). Land with village, survey number, area; from when to when; rent or share, when paid; seed, manure, water, electricity, labour by whom; loss of the crop; no building, no sub-letting, no change of land use, no claim to the land; handed back after the harvest. Say in NOTES that Madhya Pradesh has a law of its own on sharecropping and on how long a landholder may let farm land, so term and form have to be checked against it.`,
+    after: [SIGN2, "एक साल से ज़्यादा का हो तो पंजीयन ज़रूरी है। अवधि पहले ऑफिस से पूछ लें।"],
+  },
+  {
+    id: "licence-use",
+    re: named("leave\\s*(?:and|&|n)?\\s*licen\\w*|licen[cs]e\\s*(?:deed|agreement)", "लीव\\s*एंड\\s*लाइसेंस|अनुज्ञप्ति\\s*(?:विलेख|अनुबंध)"),
+    hindi: "अनुज्ञप्ति अनुबंध (लीव एंड लाइसेंस)",
+    english: "Leave and Licence Agreement",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["कौन सी जगह, किस काम के लिए, कितने महीने", "हर महीने की रकम और जमानत राशि", BOTH],
+    guide: `Leave and licence: a bare permission to use a place for a time; the owner keeps possession in law, and no tenancy or interest passes. Premises, purpose, term, monthly charge, deposit, bills, rules of use, no sub-letting, ending by notice, handing back. Do not use the words rent, tenant or lease in it.`,
+    after: [SIGN2],
+  },
+  {
+    id: "rent",
+    re: named("kira[iy]e?a?\\s*-?\\s*nama\\w*|kira[iy]\\w*\\s*(?:ka|ki|ke)?\\s*(?:agree?me?nt|agrim\\w*|anubandh|ikraa?r\\w*|likha\\w*|kaa?gaz\\w*|draft|deed|dastavej)|rent(?:al)?\\s*(?:ka\\s*)?(?:agree?me?nt|agrim\\w*|deed|contract|draft)|bhaa?da\\s*nama|bhadanama", "किराया\\s*-?\\s*नाम|किराय[ाे]\\s*(?:का|की|के)?\\s*(?:अनुबंध|एग्रीमेंट|इकरार|लिखा|कागज|ड्राफ्ट|दस्तावेज)|किराए\\s*(?:का|की|के)?\\s*(?:अनुबंध|एग्रीमेंट|इकरार|लिखा|कागज|ड्राफ्ट|दस्तावेज)|रेंट\\s*(?:का\\s*)?(?:एग्रीमेंट|अनुबंध|डीड)|भाडा\\s*नामा"),
+    hindi: "किरायानामा",
+    english: "Rent Agreement",
+    archiveType: "lease-deed",
+    example: true,
+    group: "deed",
+    papers: "",
+    ask: ["कौन सी जगह (मकान / दुकान का पूरा पता), किस काम के लिए", "किराया, जमानत राशि, किस तारीख से कितने महीने", "बिजली-पानी कौन देगा, किराया कितना और कब बढ़ेगा", BOTH],
+    law: ["RENTDEED", "MAY", "RENTNOTICE"],
+    guide: `Rent agreement of a house, shop or office. Owner, tenant, premises, use; from when to when; rent, by which day, deposit and when it is returned; bills; yearly rise; no sub-letting, no change to the building; repairs small and large; ending: notice of one month if nothing else is told; handing back in good state. Up to 11 months unless told otherwise. If the term is more than one year, title it "पट्टा विलेख" / "Lease Deed" and say in NOTES that it must be registered.`,
+    after: [SIGN2, "11 महीने तक के किरायानामे का पंजीयन ज़रूरी नहीं है; एक साल से ज़्यादा का हो तो ज़रूरी है।", "किरायेदार का पुलिस सत्यापन भी करा लें।"],
+  },
+  {
+    id: "lease",
+    // "pata" alone is an address, or "I don't know"
+    re: named("patta(?:\\s*(?:vilekh|patra?|deed))?|pata\\s*(?:vilekh|patra?|deed)|patte|lease(?:\\s*deed)?|leez|lij|leij", "पट्टा|पट्टे|लीज|लीस"),
+    hindi: "पट्टा विलेख",
+    english: "Lease Deed",
+    archiveType: "lease-deed",
+    example: true,
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["किस तारीख से कितने साल के लिए, किस काम के लिए", "किराया, एकमुश्त रकम (premium), जमानत राशि, कितना बढ़ेगा", "किरायेदार वहाँ निर्माण कर सकेगा या नहीं", BOTH],
+    law: ["RENTDEED", "MUST", "RENTSTAY"],
+    guide: `Lease (Transfer of Property Act, section 105) for more than one year: lessor, lessee, how the lessor got the property, the property with boundaries; term with first and last day; rent, premium, deposit, rise; taxes and bills by whom; use; building and fixtures, and whose they are at the end; sub-letting only as told; renewal; breach and ending; handing back. No ownership passes. BOTH sign, on each page.`,
+    after: [REGISTER],
+  },
+  // ================================================================ after death, for others
+  {
+    id: "will",
+    re: named(
+      "vasiha?[iy]?y?at\\w*|vasi[iy]?at\\w*|was[ie]+[iy]?at\\w*|vasee?yat\\w*|testament|codicil|(?<!(?:i|we|he|she|they|you|it)\\s)will\\s*(?:cancel|revoke|radd)|will\\s*(?:deed|draft|ka|ki|ke|banw\\w*|banv\\w*|banan\\w*|bana|likhw\\w*|likhn\\w*|chahiye|register\\w*|regist\\w*|karw\\w*)|(?:a|my|his|her|their|father'?s|mother'?s|papa\\s*ki|pita\\s*ki|registered)\\s*will",
+      `वसीयत|वसियत|वसीहत|विल${E}\\s*(?:बन|लिख|का|की|ड्राफ्ट)`,
+    ),
+    hindi: "वसीयतनामा",
+    english: "Will",
+    archiveType: "will-deed",
+    example: true,
+    group: "deed",
+    papers: "",
+    ask: ["वसीयत करने वाले का नाम, पिता/पति का नाम, उम्र और पता (आधार की फ़ोटो)", "परिवार में कौन-कौन है", "किसको क्या मिलेगा: संपत्ति की रजिस्ट्री या खसरे की फ़ोटो भी", "किसी को नहीं दे रहे हों तो उसका नाम", "2 गवाहों के नाम और पते"],
+    law: ["WILL", "WILLREG", "MUSLIM", "ANCESTRAL"],
+    guide: `Will. Maker with age, of sound mind and free will; his family by name; that earlier wills are revoked (if there is one: its date and number); his own property, each described: only what is his, not other members' shares in ancestral property; who gets what after his death, to the last item, and what happens to the rest; what he keeps in his lifetime: everything, and he may change the will; one line for a near heir who gets nothing, with the reason he gives; an executor only if told. Then the attestation: the maker signed before the two witnesses and they signed before him. Beneficiaries are not witnesses: if one is named so, NOTES. No stamp clause, no consideration, no possession clause. A change to an earlier will: a fresh will that revokes the old one.`,
+    after: ["वसीयत करने वाला 2 गवाहों के सामने दस्तख़त करे और गवाह भी उसी समय करें।", "जिसे संपत्ति मिल रही है उसे गवाह न बनाएँ।", "पंजीयन ज़रूरी नहीं, पर करा लेना अच्छा है।"],
+  },
+  {
+    id: "poa",
+    re: named(
+      "(?:aa?m\\s*|khaa?s\\s*)?mukht?[iy]?yaa?r\\w*|mukhtaa?r\\w*|power\\s*of\\s*(?:att?|at)\\w*|powe?r\\s*off?\\s*at\\w*|pawar\\s*(?:of\\s*)?at\\w*|p\\.?o\\.?a\\.?|g\\.?p\\.?a\\.?|(?:general|special)\\s*power|attorney",
+      "मुख्तार|मुख्त्यार|मुखत्यार|आममुख्तार|आम\\s*मुख्तार|पावर\\s*ऑफ|पावर\\s*आफ|पॉवर\\s*ऑफ|पॉवर\\s*आफ|पीओए",
+    ),
+    hindi: "मुख्तारनामा",
+    english: "Power of Attorney",
+    archiveType: "power-of-attorney",
+    example: true,
+    group: "deed",
+    papers: "",
+    ask: ["कौन किसको अधिकार दे रहा है और क्या रिश्ता है", "कौन से काम: जैसे देखरेख, किराया, सरकारी दफ़्तर, कोर्ट, बेचना और रजिस्ट्री", "संपत्ति की बात हो तो उसकी रजिस्ट्री या खसरे की फ़ोटो", BOTH],
+    law: ["MUSTMP", "POAPRESENT", "GPA", "POADEATH", "ABROAD"],
+    guide: `Power of attorney: general (आम) for several acts, special (खास) for one. Giver, holder, relation; why the giver cannot act himself, if told; the property, if any; the powers one by one, exactly those he named and no more; whether the holder may sell, take the price, sign and present deeds: only if told, and then the price goes into the giver's own bank account; the holder keeps account; the giver stays owner; valid until revoked or as told. No consideration, no possession to the holder, no words that make it irrevocable, unless he says so: then NOTES. The holder signs his acceptance.`,
+    after: ["संपत्ति बेचने का अधिकार दिया हो तो इसका पंजीयन ज़रूरी है: देने वाला और 2 गवाह आधार के साथ आएँ।", "देने वाला विदेश में हो तो वहीं भारतीय दूतावास में सत्यापित कराएँ।"],
+  },
+  {
+    id: "adoption",
+    re: named("god\\s*nama\\w*|godnama\\w*|god\\s*(?:lena|lene|liya|dena|lekar|patra?)\\w*|goad\\s*nama|dattak\\w*|adoption\\w*|adopt\\w*", "गोदनामा|गोद\\s*(?:नामा|लेन|लिय|लेकर|देन|पत्र)|दत्तक|एडॉप्शन"),
+    hindi: "दत्तक ग्रहण विलेख (गोदनामा)",
+    english: "Adoption Deed",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "",
+    ask: ["बच्चे का नाम, जन्म तारीख, और असली माता-पिता के नाम", "गोद लेने वाले पति-पत्नी के नाम, उम्र, और उनके अपने बच्चे हैं या नहीं", "गोद लेने की रस्म किस तारीख को, कहाँ हुई", "सभी के आधार की फ़ोटो, बच्चे का जन्म प्रमाण पत्र"],
+    say: "⚖️ हिंदू कानून में गोद लेने के लिए बच्चा 15 साल से छोटा हो, पति-पत्नी दोनों की सहमति हो, और बच्चा देने-लेने की रस्म हो चुकी हो। अनाथ या छोड़े गए बच्चे का रास्ता अलग है (CARA)।",
+    law: ["ADOPT"],
+    guide: `Adoption deed under the Hindu Adoptions and Maintenance Act, 1956: it records an adoption that has taken place. Those who give (natural father and mother, both consenting), those who take (husband with the wife's consent; both named), the child with date of birth; ceremony of giving and taking with date and place; from then on the child belongs to the new family; name after the adoption; no money given or taken. Signed by those who give and those who take, two witnesses. Check and put into NOTES whatever is not met or not told: the child is a Hindu, not adopted before, unmarried, under 15 years; no son of their own when a son is adopted, no daughter when a daughter is; at least 21 years between the adopter and a child of the other sex; ceremony held. An orphan or abandoned child, or other religions: this deed does not serve, NOTES.`,
+    after: ["देने वाले, लेने वाले और 2 गवाह दस्तख़त करें।", "पंजीयन करा लें: पंजीकृत गोदनामे को तब तक सही माना जाता है जब तक कोई गलत साबित न करे।", "एक बार हुआ दत्तक ग्रहण बाद में रद्द नहीं होता।"],
+  },
+  // ================================================================ loans
+  {
+    id: "reconveyance",
+    re: named(
+      "bandhak\\s*(?:mukti|mukt)|nirmochan\\w*|re-?convey\\w*|(?:loan|lone|karz[ae]?|karj[ae]?)\\s*(?:close|kha?ta?m|chuk\\w*|mukti|poora|pura)\\w*|release\\s*of\\s*mortgage|mortgage\\s*release|charge\\s*release",
+      "बंधक\\s*(?:मुक्त|मुक्ति|विमोचन)|निर्मोचन|मोचन\\s*पत्र|लोन\\s*(?:क्लोज|खत्म|चुक|पूरा)",
+    ),
+    hindi: "निर्मोचन (पुनर्हस्तांतरण) विलेख",
+    english: "Reconveyance Deed",
+    archiveType: "reconveyance-deed",
+    example: true,
+    group: "deed",
+    papers: "पुराने बंधक पत्र और बैंक के NOC",
+    ask: ["बैंक और शाखा का नाम, लोन खाता नंबर", "बैंक की ओर से कौन दस्तख़त करेगा (नाम, पद)", "असली कागज़ वापस मिले या नहीं"],
+    law: ["REDEEM", "BANKPAPERS"],
+    guide: `Reconveyance (release of a mortgage). The lender through its authorised officer, the borrower/owner; the mortgage: date, registration number, office, loan account, sum; that the whole loan with interest is repaid, with date and NOC number; the property described as in the mortgage is freed and the lender keeps no charge or claim; original papers returned, listed. No new consideration, no transfer of ownership.`,
+    after: ["बैंक का अधिकृत अधिकारी दस्तख़त करेगा; फिर उसी उप पंजीयक कार्यालय में पंजीयन कराएँ।"],
+  },
+  {
+    id: "mortgage",
+    re: named("bandhak\\w*|bandak\\s*(?:patra?|nama)|girvi\\w*|girwi\\w*|re?han\\s*nama|mortgage\\w*|morgage|em\\s*(?:deed|patra?|draft|banw\\w*|karw\\w*|cancel\\w*|radd|release)|equitable\\w*", "बंधक|गिरवी|रेहन|रहननामा|मॉर्गेज|मोर्टगेज|मॉरगेज|साम्यिक"),
+    hindi: "बंधक पत्र",
+    english: "Mortgage Deed",
+    archiveType: "equitable-mortgage-deed",
+    example: true,
+    group: "deed",
+    papers: "बैंक के सैंक्शन लेटर और संपत्ति की रजिस्ट्री",
+    ask: [],
+    law: ["LOANDEED", "REDEEM"],
+    guide: `Mortgage. Equitable mortgage (Transfer of Property Act, section 58(f)): the borrower/owner has deposited the title papers with the bank as security for the loan; the memorandum lists each paper with number, date and pages, the loan, its account or sanction number and date, the branch and its officer, the property; no possession is given and no ownership passes. A simple mortgage: the borrower binds himself to repay, the property is security, on default the lender may have it sold through the court; signed by the borrower before two witnesses.`,
+    after: ["पंजीयन के लिए बंधककर्ता, बैंक का अधिकारी और 2 गवाह आधार के साथ आएँ।"],
+    usual: "mortgage",
+  },
+  {
+    id: "promissory",
+    re: named("promiss?ory\\w*|promis[ae]r[iy]\\w*|pro\\s*-?\\s*note|pronote|hundi", "प्रॉमिसरी|प्रोमिसरी|प्रोनोट|प्रो\\s*नोट|हुंडी"),
+    hindi: "वचन पत्र (प्रॉमिसरी नोट)",
+    english: "Promissory Note",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["कौन किसको कितनी रकम देगा, और कब तक (या माँगने पर)", "ब्याज हो तो कितना", "रकम कैसे मिली (चेक / UTR नंबर, तारीख)", BOTH],
+    law: ["CASH"],
+    guide: `Promissory note: one short unconditional promise in writing to pay a certain sum to a named person (or order) on demand or on a fixed date, with interest if told, for value received (how and when). Signed by the one who promises, over a revenue stamp. No conditions, no property clauses; witnesses are not needed but may sign.`,
+    after: ["पैसा लेने वाला रेवेन्यू स्टाम्प पर दस्तख़त करे, असली पत्र पैसा देने वाले के पास रहे।"],
+  },
+  {
+    id: "loan-agreement",
+    re: named(
+      "(?:udhaa?r|karz[ae]?|karj[ae]?|rin|loan|paise|paisa|rupa?ye|rakam|len\\s*-?\\s*den)\\s*(?:ka|ki|ke|len\\s*den\\s*(?:ka|ki)?)?\\s*(?:agreement|agrim\\w*|anubandh|ikraa?r\\w*|likha\\s*-?\\s*pa[dr]hi|likhapadhi|kaa?gaz\\w*|dastavej)",
+      "(?:उधार|कर्ज|कर्जा|कर्जे|ऋण|लोन|पैसे|रकम|लेन\\s*-?\\s*देन)\\s*(?:का|की|के)?\\s*(?:लेन\\s*देन\\s*का\\s*)?(?:एग्रीमेंट|अनुबंध|इकरार|लिखा\\s*-?\\s*पढी|लिखापढी|कागज|दस्तावेज)",
+    ),
+    hindi: "ऋण अनुबंध",
+    english: "Loan Agreement",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["किसने किसको कितनी रकम दी, किस तारीख को, कैसे (चेक / UTR नंबर)", "ब्याज, किस्त और लौटाने की आख़िरी तारीख", "कोई गारंटी या गारंटर", BOTH],
+    law: ["CASH", "LOANDEED"],
+    guide: `Loan between private persons: lender, borrower, sum in figures and words, how and when paid; purpose; interest as told or that none is charged; how and by when it is repaid; receipts; default; guarantor. If a house or land is to be security, that needs a registered mortgage deed: do not write it into this paper, say so in NOTES. Cash of ₹20,000 or more goes into NOTES.`,
+    after: [SIGN2],
+  },
+  // ================================================================ firms, trusts, societies
+  {
+    id: "trust",
+    re: named("trust\\s*(?:deed|vilekh|patra?|draft|nama|ka|ki|ke|registr\\w*|panji\\w*|gathan|banan?\\w*|banw\\w*|bana|kholn\\w*)|(?:charitable|family|private|public|religious|dharmik|sarvajanik|seva|mandir)\\s*trust|nyaa?s(?:\\s*(?:patra?|vilekh|nama))?", `न्यास|ट्रस्ट`),
+    hindi: "न्यास विलेख (ट्रस्ट डीड)",
+    english: "Trust Deed",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "",
+    ask: ["ट्रस्ट का नाम, पता और उद्देश्य (जैसे शिक्षा, मंदिर, सेवा)", "ट्रस्ट बनाने वाले का नाम और शुरू में दी जा रही रकम या संपत्ति (संपत्ति हो तो उसकी रजिस्ट्री)", "ट्रस्टियों के नाम, पते, और अध्यक्ष / सचिव / कोषाध्यक्ष कौन", "ट्रस्टी कितने समय के लिए, और बैंक खाता कौन चलाएगा", "सभी के आधार की फ़ोटो"],
+    guide: `Trust deed. The author (settlor), the first trustees, name, office and area of work; the property given to the trust today (sum, or land described: then the deed must be registered; Indian Trusts Act, 1882, section 5); the objects in numbered lines, all lawful; for whom (public or named family: say which it is); trustees: number, term, how one is added, resigns or is removed, office bearers and their work; meetings, quorum, majority; bank account and who operates it; what trustees may do and what only by resolution (sale or mortgage of land); accounts and yearly audit; no profit to trustees; amendment without changing the objects; on closing, what is left goes to a trust with like objects. Say in NOTES whether it was written as a public or a private trust, and that a public one is registered separately with the Registrar of Public Trusts.`,
+    after: ["ट्रस्ट बनाने वाला, सभी ट्रस्टी और 2 गवाह दस्तख़त करें।", "मकान-ज़मीन दी हो तो पंजीयन ज़रूरी है।", "धार्मिक या सेवा वाले (लोक) न्यास का पंजीयन अलग से लोक न्यास पंजीयक के यहाँ भी होता है।"],
+  },
+  {
+    id: "society",
+    re: named(
+      "(?:societ[iy]\\w*|samiti|sanstha|ngo|mandal)\\s*(?:ka|ki|ke)?\\s*(?:panjiyan|registr\\w*|niyama?vali|bye?-?\\s*laws?|memorandum|gathan|banan\\w*|banw\\w*|kaa?gaz\\w*|draft)|niyama?vali|bye?-?\\s*laws",
+      "(?:सोसायटी|सोसाइटी|समिति|संस्था|मंडल)\\s*(?:का|की|के)?\\s*(?:पंजीयन|रजिस्ट्र|नियमावली|ज्ञापन|गठन|बनान|बनवान|कागज|ड्राफ्ट)|नियमावली",
+    ),
+    hindi: "समिति का ज्ञापन और नियमावली",
+    of: "समिति के ज्ञापन और नियमावली",
+    english: "Memorandum and Rules of a Society",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["समिति का नाम, पता, काम करने का क्षेत्र और उद्देश्य", "कम से कम 7 संस्थापक सदस्यों के नाम, पते, काम और पद", "सदस्यता शुल्क, कार्यकाल, बैठक का नियम"],
+    guide: `Memorandum of association and rules of a society to be registered in Madhya Pradesh. Memorandum: name, registered office, area, objects, names, addresses, occupations and posts of the first governing body, declaration of the founders (at least seven, all signing). Rules: members and how they join and leave, fee, general body and yearly meeting, governing body, its term, powers and duties of the office bearers, quorum, money and bank account by two signatures, accounts and audit, list of members, amendment, closing and what happens to the property. Say in NOTES that the Registrar of Firms and Societies has model rules against which it is to be compared.`,
+    after: ["सभी संस्थापक सदस्य दस्तख़त करें, फिर रजिस्ट्रार, फर्म्स एवं संस्थाएँ के पोर्टल पर आवेदन करें।"],
+  },
+  {
+    id: "partnership",
+    re: named("partner\\s*-?\\s*ship\\w*|partnar\\s*ship\\w*|saa?jhe?daa?ri\\w*|sajhidari\\w*|bhaa?gidaa?ri\\w*", "साझेदारी|भागीदारी|पार्टनरशिप|साझीदारी"),
+    hindi: "साझेदारी विलेख",
+    english: "Partnership Deed",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "",
+    ask: ["फर्म का नाम, काम, पता, और किस तारीख से", "हर साझेदार की पूँजी और लाभ-हानि का हिस्सा", "बैंक खाता कौन चलाएगा, किसको वेतन या ब्याज मिलेगा", "सभी साझेदारों के आधार और PAN की फ़ोटो"],
+    guide: `Partnership deed (Indian Partnership Act, 1932). Firm's name, business, principal place, date of beginning, at will or for a time; each partner's capital, share in profit AND loss (they must add up to 100%: if not, NOTES); salary to working partners and interest on capital only as told; duties; bank account and who signs; books, yearly accounts; what needs the consent of all (loans, guarantees, sale of property, new partner); leaving, death, expulsion and how the account is settled; the firm goes on or ends; no competing business; disputes. All partners sign, two witnesses.`,
+    after: ["सभी साझेदार और 2 गवाह दस्तख़त करें।", "फर्म का पंजीयन रजिस्ट्रार, फर्म्स के यहाँ करा लें: बिना पंजीयन की फर्म अपने सौदों का दावा न्यायालय में नहीं कर पाती।"],
+  },
+  {
+    id: "authority",
+    re: named("authority\\s*letter|authori[sz]ation\\s*letter|a?dhikaa?r\\s*patra?|board\\s*resolution|resolution", "अधिकार\\s*पत्र|प्राधिकार\\s*पत्र|अथॉरिटी\\s*लेटर|संकल्प\\s*पत्र"),
+    hindi: "अधिकार पत्र / प्रस्ताव",
+    english: "Authority Letter / Resolution",
+    archiveType: "power-of-attorney",
+    group: "paper",
+    papers: "",
+    ask: ["कौन (व्यक्ति, फर्म, कंपनी, समिति) किसको अधिकार दे रहा है", "किस काम के लिए, किस कार्यालय में, कब तक", OWN],
+    law: ["OFIRM", "POAPRESENT"],
+    guide: `For a firm, company, trust or society: a resolution (प्रस्ताव) of its partners, directors, trustees or governing body, with date and place of the meeting, who was present, and that the named person may sign the named paper; signed by the others. For a person: a letter that lets another hand in or fetch papers. It cannot replace a power of attorney for signing or presenting a deed: then NOTES.`,
+    after: ["अधिकार देने वाले सभी दस्तख़त करें; फर्म या संस्था हो तो मुहर भी लगाएँ।"],
+  },
+  // ================================================================ agreements
+  {
+    id: "builder",
+    re: named(
+      "builder\\w*\\s*(?:ka|ke|se)?\\s*(?:saa?th\\s*)?(?:agreement|agrim\\w*|anubandh|contract)|develop(?:er|ment)?\\w*\\s*agreement|vikaa?s\\s*anubandh|joint\\s*venture\\w*|collaboration\\s*agreement|jv\\s*agreement",
+      "बिल्डर\\s*(?:का|के|से)?\\s*(?:साथ\\s*)?(?:अनुबंध|एग्रीमेंट)|विकास\\s*अनुबंध|डेवलपमेंट\\s*एग्रीमेंट|ज्वाइंट\\s*वेंचर|जॉइंट\\s*वेंचर",
+    ),
+    hindi: "विकास अनुबंध (भूमिस्वामी और बिल्डर)",
+    english: "Development Agreement",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "ज़मीन की रजिस्ट्री या खसरे",
+    ask: ["कौन सी ज़मीन, क्या बनेगा, कितने समय में", "किसको कितना हिस्सा या रकम मिलेगी", "अनुमतियाँ (नक्शा, RERA) और खर्च किसका", "ज़मीन वाले को अभी कितनी रकम मिली, कैसे", BOTH],
+    law: ["MUSTMP", "RERA", "CASH"],
+    guide: `Development agreement between landowner and builder. Land and title; what is built, by whose money, by which plan; permissions and RERA by whom; time from which event, delay and its price; the share of each in area or money, floor by floor if told; deposit and when it is returned; what the builder may sell and from when; title stays with the owner until a deed is registered; quality, taxes, accidents and labour on the builder; stop and ending. A power to sell needs its own registered power of attorney: NOTES. Say in NOTES that duty and registration of this agreement are to be settled beforehand.`,
+    after: ["पंजीयन और स्टाम्प पहले ऑफिस से तय करा लें।", SIGN2],
+  },
+  {
+    id: "work-contract",
+    re: named(
+      "(?:theka|theke|thekedaa?r\\w*|contractor|nirmaa?n|construction|lab(?:ou)?r|mazdoori|makaa?n\\s*banan\\w*)\\s*(?:ka|ke|ki|se)?\\s*(?:saa?th\\s*)?(?:agreement|agrim\\w*|anubandh|contract|karaa?r\\w*|ikraa?r\\w*|likha\\s*pa[dr]hi)|work\\s*(?:contract|order)",
+      "(?:ठेका|ठेके|ठेकेदार|निर्माण|लेबर|मकान\\s*बनान\\S*)\\s*(?:का|के|की|से)?\\s*(?:साथ\\s*)?(?:अनुबंध|एग्रीमेंट|करार|इकरार|लिखा\\s*पढी)",
+    ),
+    hindi: "निर्माण (ठेका) अनुबंध",
+    english: "Construction Contract",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["क्या काम, कहाँ, कितना (वर्गफुट), किस दर से", "सामान किसका, पैसा कब-कब", "कब तक पूरा होगा, देरी हुई तो क्या", BOTH],
+    law: ["CASH"],
+    guide: `Contract for building or repair work. Owner, contractor, site; the work in numbered lines, plan and materials with quality; rate or fixed sum; material by whom; payments stage by stage; begin and end, delay and its price as told; extra work only in writing; defects put right for a time; workers, their wages and safety are the contractor's; stop, ending and settling. No land passes.`,
+    after: [SIGN2],
+  },
+  {
+    id: "agreement-sale",
+    re: named(
+      "agree?me?nt\\s*(?:to|two|of|for)\\s*(?:sell?|sale)\\w*|(?:sale|sell)\\s*(?:agree?me?nt|agrim\\w*|contract)|vi[ck]?kra?y\\s*anubandh\\w*|(?:bayaa?n[ae]|biyaa?n[ae]|bya?a?na)\\s*(?:ka|ki|ke)?\\s*(?:nama|agree?me?nt|agrim\\w*|anubandh\\w*|ikraa?r\\w*|kaa?gaz\\w*|patra?|chitthi)|bayanama|saud[ae]\\s*(?:ka|ki|ke)?\\s*(?:agree?me?nt|agrim\\w*|anubandh\\w*|ikraa?r\\w*|chitth?i|kaa?gaz\\w*|patra?)|satt?a\\s*(?:patra?|chitthi)|(?:plot|makaa?n|zam[ie]+n|jam[ie]+n|dukaa?n|flat|khet)\\s*(?:ka|ke|ki|bechne\\s*ka|kharidne\\s*ka)\\s*(?:agree?me?nt|agrim\\w*|anubandh\\w*|ikraa?r\\w*)",
+      "विक्रय\\s*(?:का\\s*)?(?:अनुबंध|इकरार)|बयान[ाे]\\s*(?:का|की|के)?\\s*(?:नामा|अनुबंध|एग्रीमेंट|इकरार|कागज|पत्र|चिट्ठी)|बयानानामा|सौद[ाे]\\s*(?:का|की|के)?\\s*(?:अनुबंध|एग्रीमेंट|इकरार|चिट्ठी|कागज|पत्र)|एग्रीमेंट\\s*(?:टू|टु)\\s*से|(?:प्लॉट|प्लाट|मकान|जमीन|दुकान|फ्लैट|खेत)\\s*(?:का|के|की|बेचने\\s*का|खरीदने\\s*का)\\s*(?:अनुबंध|एग्रीमेंट|इकरार)",
+    ),
+    hindi: "विक्रय अनुबंध पत्र",
+    english: "Agreement to Sell",
+    archiveType: "agreement",
+    example: true,
+    group: "deed",
+    papers: PROPERTY,
+    ask: ["कुल सौदा कितने का, बयाना कितना और कैसे मिला (चेक / UTR नंबर, तारीख)", "रजिस्ट्री किस तारीख तक होगी, खर्च किसका", "कब्ज़ा अभी दे रहे हैं या रजिस्ट्री पर", "सौदा टूटा तो बयाने का क्या होगा", BOTH],
+    law: ["MUSTMP", "AGREE", "EARNEST", "CASH", "PATTA", "TRIBAL"],
+    guide: `Agreement to sell a house or land: a promise, not a sale; ownership passes only by the registered sale deed. Seller, buyer, how the seller got the property, the property with boundaries; price, earnest money and later payments with mode, number, date; the last date for the sale deed and who does what until then (papers shown, loan cleared, mutation, permission); costs by whom; possession at the sale deed (if it is given now, write it and say in NOTES that the duty is higher); the buyer backs out: only the earnest money is forfeited, if they agreed so; the seller backs out: he returns it (and what they agreed on top), or the buyer may have the deed made through the court; free of loan and dispute. Both sign.`,
+    after: ["मध्यप्रदेश में मकान-ज़मीन के विक्रय अनुबंध का पंजीयन ज़रूरी है: दोनों पक्ष और 2 गवाह आधार के साथ आएँ।"],
+  },
+  {
+    id: "compromise",
+    re: named("samjh?au?t\\w*|raa?ji+\\s*nama\\w*|razi+\\s*nama\\w*|compromise\\w*|sulah\\s*nama\\w*", "समझौता|समझौते|राजीनामा|सुलहनामा|सुलह\\s*नामा"),
+    hindi: "समझौता पत्र",
+    english: "Settlement Agreement",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["किस बात का विवाद था और किनके बीच", "क्या तय हुआ: कौन क्या देगा, करेगा, कब तक", "कोर्ट में कोई केस चल रहा है या नहीं (नंबर)", BOTH],
+    law: ["SETTLE"],
+    guide: `Settlement of a dispute out of court: the dispute in a few neutral lines, nobody called guilty; what each gives or does, sums with mode and date; that nothing is left after it; what happens if one does not keep it. A pending case: the advocates file it there: NOTES. Nothing that hides a crime or buys a witness: then write only the title and say why in NOTES. If land or a share passes by it, it must be registered: NOTES.`,
+    after: [SIGN2, "न्यायालय में केस चल रहा हो तो वकील के ज़रिए इसे वहाँ पेश कराएँ।"],
+  },
+  {
+    id: "surety",
+    re: named("(?:jama?a?nat|zama?a?nat)\\s*(?:nama|patra?)|jama?a?natnama|zama?a?natnama|guarant\\w*\\s*(?:patra?|letter|agree?me?nt|deed|bond|nama|ka\\s*draft|banw\\w*|bana\\w*|likh\\w*)|surety\\s*(?:bond|patra?|letter|deed)|pratibhuti\\s*patra?", "जमानतनामा|जमानत\\s*(?:नामा|पत्र)|गारंटी\\s*(?:पत्र|लेटर|बांड|एग्रीमेंट|का\\s*ड्राफ्ट|बन|लिख)|प्रतिभूति\\s*पत्र"),
+    hindi: "जमानतनामा (गारंटी पत्र)",
+    english: "Deed of Guarantee",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["कौन किसकी जमानत ले रहा है, किसके सामने", "किस रकम या काम के लिए, कब तक", OWN],
+    guide: `Guarantee: surety, the one he stands for, the one to whom; for which debt or duty, up to which sum, until when; when he has to pay (after a written demand); his right to get it back from the one he paid for. No bail in a criminal case: that is the court's own form, NOTES. If property is given as security it needs a registered mortgage: NOTES.`,
+    after: [SIGN2],
+  },
+  {
+    id: "indemnity",
+    re: named("inde?mn?[ie]ty\\w*|indemnity\\s*bond|kshati\\s*-?\\s*purti\\w*|ch?hati\\s*-?\\s*purti\\w*", "क्षतिपूर्ति|क्षति\\s*पूर्ति|इंडेमनिटी|इन्डेमनिटी|इंडेम्निटी"),
+    hindi: "क्षतिपूर्ति बंध पत्र",
+    english: "Indemnity Bond",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["किस कार्यालय, बैंक या व्यक्ति को देना है और किस काम के लिए", "कौन सा कागज़ खोया, या किस नुकसान की भरपाई का वचन है", "रकम की सीमा, अगर माँगी गई हो", OWN],
+    guide: `Indemnity bond: who gives it to whom and why (a lost paper, payment to one heir, a duplicate certificate); the facts; the promise to make good any loss, claim or cost that comes from it, up to the sum if told; that a lost original will be handed over if found; binding on his heirs. Signed by him, two witnesses.`,
+    after: ["कार्यालय या बैंक जितने का स्टाम्प कहे उस पर, नोटरी के सामने दस्तख़त करें।"],
+  },
+  // ================================================================ one person's own statement
+  {
+    id: "affidavit",
+    re: named(
+      "sha?pa?th\\s*-?\\s*patra?\\w*|sapa?th\\s*-?\\s*patra?\\w*|shapathpatra?|halaf\\s*nama\\w*|halafnama|affida\\w*|affidevit\\w*|afida\\w*|afidevit\\w*|affadavit|varisa+n?\\s*(?:pramaa?n\\s*patra?|patra?|list|suchi|affidavit|nama)|varisa+n|vansh?a?vali|sajra|shajra|heirs?\\s*(?:certificate|list|affidavit)",
+      "शपथ\\s*-?\\s*पत्र|शपथपत्र|हलफनामा|हलफ|एफिडेविट|एफीडेविट|ऐफिडेविट|अफिडेविट|वारिसान|वारिस\\s*(?:प्रमाण|सूची)|वंशावली|सजरा|शजरा",
+    ),
+    hindi: "शपथ पत्र",
+    english: "Affidavit",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["किस बात का शपथ पत्र: जैसे नाम का अंतर, वारिसों की सूची, निवास, आय, खोया कागज़", "किस कार्यालय में देना है", "पूरी सच्ची बात, तारीखें और नंबर", OWN],
+    law: ["OCORRECT", "HEIRPAPER"],
+    guide: `Affidavit. Heading, the office it is for, deponent with age, occupation, address; then numbered statements in the first person, one fact each, only what he told; nothing he cannot know himself. For heirs: the late person, date of death, every heir with relation, age and address, that there is no other. For two spellings of a name: both, and that they are one person. At the end the verification: which paragraphs are true to his own knowledge, nothing hidden, place and date. Only the deponent signs, twice; a line for the notary or oath commissioner. No witnesses, no argument. A certificate of heirs is given by the office or court, not by this paper: NOTES if he asked for one.`,
+    after: ["दस्तख़त पहले से न करें: नोटरी या शपथ आयुक्त के सामने करें, आधार साथ रखें।", "झूठा शपथ पत्र अपराध है, हर बात एक बार पढ़ कर ही दस्तख़त करें।"],
+  },
+  {
+    id: "consent",
+    re: named("sa?e?hma?ti\\s*(?:patra?\\w*|vilekh|nama|letter|ka\\s*draft|banw\\w*|bana\\w*|likh\\w*)|consent\\s*(?:letter|deed|patra?|draft)|no\\s*objection\\s*(?:letter|certificate|patra?)?|anaa?patti\\s*(?:patra?|praman\\s*patra?)?|n\\.?o\\.?c\\.?\\s*(?:letter|draft|banw\\w*|bana\\w*|likh\\w*|ka|ki)", "सहमति\\s*(?:पत्र|विलेख|नामा|लेटर|का\\s*ड्राफ्ट|बन|लिख)|अनापत्ति|एनओसी\\s*(?:बन|लिख|ड्राफ्ट|का|की)"),
+    hindi: "सहमति / अनापत्ति पत्र",
+    english: "Consent / No Objection Letter",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["कौन किसको किस काम की सहमति दे रहा है", "संपत्ति या बात का पूरा विवरण", OWN],
+    law: ["SELLSHARE"],
+    guide: `Consent or no-objection: who consents, how he is concerned (co-owner, heir, neighbour, spouse, landlord), to exactly which act of whom; that he does so freely and will raise no objection later; limits, if told. No share or right passes by it: if a co-owner really gives up his share, a release deed is needed: NOTES. Signed by the one who consents, two witnesses.`,
+    after: ["सहमति देने वाला और 2 गवाह दस्तख़त करें; कार्यालय माँगे तो नोटरी कराएँ।"],
+  },
+  {
+    id: "receipt",
+    re: named(
+      "(?:bayaa?n[ae]|biyaa?n[ae]|bya?a?na|advance|token|paise|paisa|rakam|bhugtaa?n|payment|money)\\s*(?:ki|ka|ke)?\\s*(?:prapti\\s*(?:ki)?\\s*)?(?:ras[ie]+d|receipt)|ras[ie]+d\\s*(?:banw\\w*|bana\\w*|likh\\w*|ka\\s*draft|draft)|money\\s*receipt",
+      "(?:बयान[ाे]|एडवांस|टोकन|पैसे|रकम|भुगतान)\\s*(?:की|का|के)?\\s*(?:प्राप्ति\\s*(?:की\\s*)?)?रसीद|रसीद\\s*(?:बन|लिख|का\\s*ड्राफ्ट|ड्राफ्ट)",
+    ),
+    hindi: "धन प्राप्ति रसीद",
+    english: "Receipt",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["किससे किसको कितनी रकम मिली, किस तारीख को, कैसे (चेक / UTR नंबर)", "किस बात के लिए, और बाकी कितनी है", BOTH],
+    law: ["CASH", "MUSTMP", "EARNEST"],
+    guide: `Receipt: who received which sum (figures and words) from whom, when, how, for what; what is left and when due. An earnest money receipt names the property and the price in one line and says that an agreement or sale deed follows: it is no agreement to sell itself (NOTES: that has to be registered in Madhya Pradesh). Signed by the receiver over a revenue stamp; two witnesses. One page at most.`,
+    after: ["पैसा लेने वाला रेवेन्यू स्टाम्प पर दस्तख़त करे।"],
+  },
+  {
+    id: "possession",
+    re: named("(?:ka[bv]z[ae]|kabj[ae]|possession|aadhipatya)\\s*(?:ka|ki|ke|dene\\s*ka)?\\s*(?:patra?|letter|ras[ie]+d|nama|kaa?gaz\\w*)|kabzanama", "(?:कब्जा|कब्जे|आधिपत्य)\\s*(?:का|की|के|देने\\s*का)?\\s*(?:पत्र|लेटर|रसीद|नामा|कागज)|कब्जानामा"),
+    hindi: "आधिपत्य (कब्ज़ा) पत्र",
+    english: "Possession Letter",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["कौन किसको किस संपत्ति का कब्ज़ा दे रहा है, किस तारीख को", "किस रजिस्ट्री या अनुबंध के आधार पर (नंबर, तारीख)", "मीटर रीडिंग, चाबी, सामान", BOTH],
+    law: ["NOPOSSESS"],
+    guide: `Letter that possession was handed over: on the basis of which registered deed (number, date), which property, date and hour, state of it, keys, meter readings, fittings; dues up to that day by the giver. It makes nobody the owner. If there is no registered deed behind it: NOTES. Both sign.`,
+    after: [SIGN2],
+  },
+  {
+    id: "easement",
+    re: named("easement\\w*|sukhaa?dhikaa?r\\w*|raa?st[ae]\\s*(?:ka|ke|ki)\\s*(?:adhikaa?r|agree?me?nt|agrim\\w*|anubandh|likha\\w*|dastavej|vilekh|ikraa?r\\w*|kaa?gaz\\w*)", "सुखाधिकार|ईजमेंट|रास्ते\\s*(?:का|के|की)\\s*(?:अधिकार|अनुबंध|एग्रीमेंट|लिखा|दस्तावेज|विलेख|इकरार|कागज)"),
+    hindi: "रास्ते के अधिकार का विलेख (सुखाधिकार)",
+    of: "रास्ते के अधिकार के विलेख (सुखाधिकार)",
+    english: "Deed of Easement (Right of Way)",
+    archiveType: "agreement",
+    group: "deed",
+    papers: "दोनों ज़मीनों की रजिस्ट्री या खसरे",
+    ask: ["रास्ता किसकी ज़मीन से किसकी ज़मीन तक, कितना चौड़ा और लंबा", "हमेशा के लिए या कुछ समय, रकम दी जा रही है या नहीं", BOTH],
+    law: ["MUST", "PATH"],
+    guide: `Grant of a right of way (or drain, water): the land that gives (owner, description), the land that gets it; the strip with length, width, place and direction; for whom and for what (people, vehicles, pipes); for ever or for a time; price or none; upkeep; neither side blocks it; it goes with the land to later owners; the land itself stays with its owner. A sketch belongs to it. Both sign.`,
+    after: [REGISTER, "रास्ते का नक्शा साथ लगाएँ।"],
+  },
+  {
+    id: "undertaking",
+    re: named("ghosha?na\\s*-?\\s*patra?\\w*|declaration\\w*|undertaking\\w*|vachan\\s*-?\\s*patra?\\w*|self\\s*declaration", "घोषणा\\s*-?\\s*पत्र|घोषणापत्र|वचन\\s*-?\\s*पत्र|वचनपत्र|अंडरटेकिंग|डिक्लेरेशन|स्व\\s*घोषणा"),
+    hindi: "घोषणा / वचन पत्र",
+    english: "Declaration / Undertaking",
+    archiveType: "agreement",
+    group: "paper",
+    papers: "",
+    ask: ["किस कार्यालय या व्यक्ति को, किस बात की घोषणा या वचन", "पूरी सच्ची बात, तारीखें और नंबर", OWN],
+    guide: `Declaration (of facts) or undertaking (of what he will or will not do): to whom, who he is, the facts or promises in numbered lines in the first person, only what he told, what happens if it proves untrue. Place, date, signature; no oath, no witnesses unless asked for.`,
+    after: ["देने वाला दस्तख़त करे; कार्यालय शपथ माँगे तो नोटरी के सामने करें।"],
+  },
+  {
+    id: "amendment",
+    re: named(
+      "sa?n?sh?o?dh?a?n\\w*|sans?h?odh?a?n\\w*|galt[iy]\\w*|gall?[ao]?th?\\w*|sudha?a?r\\w*|a?mendment\\w*|amend|correction\\w*|corection\\w*|rectif\\w*|titimm?a|shuddhi\\s*patra?",
+      "संशोधन|सुधार|शुद्धि|त्रुटि|गलती|गलत|तितिम्मा|करेक्शन",
+    ),
+    hindi: "संशोधन विलेख",
+    english: "Correction Deed",
+    archiveType: "amendment-deed",
+    example: true,
+    group: "deed",
+    papers: "पुरानी रजिस्ट्री",
+    ask: ["क्या गलत है और सही क्या होना चाहिए (जैसे: क्रेता के पिता का नाम रामलाल लिखा है, सही रामपाल है)"],
+    law: ["OCORRECT"],
+    guide: `CORRECTION DEED: the parties are the same parties as in the original deed. Recite the original deed (type, date, registration number / e-registry no., office); say exactly what was written wrongly and what is correct, at each place it occurs; state that no new transfer takes place, no consideration is paid, the property, area, boundaries, amount and all other terms remain as in the original deed, and this deed shall be read as part of it. It must not read like a fresh transfer. Correct only what the instruction asks; if the papers show another inconsistency, do not change it: mention it under NOTES. Another property, buyer or price is no correction: NOTES.`,
+    after: ["मूल दस्तावेज़ वाले सभी पक्ष और 2 गवाह आएँ: इसका पंजीयन ज़रूरी है।"],
+  },
+  {
+    id: "agreement",
+    re: named("agree?me?nt\\w*|agrim[ae]?nt\\w*|anubandh\\w*|contract\\w*|karaa?r\\s*nama\\w*|karaa?rnama|ikraa?r\\w*|iqraa?r\\w*|m\\.?o\\.?u\\.?|memorandum\\s*of\\s*understanding", `अनुबंध|अनुबन्ध|एग्रीमेंट|अग्रीमेंट|करारनामा|करार${E}|इकरार|संविदा|कॉन्ट्रैक्ट|एमओयू`),
+    hindi: "अनुबंध पत्र",
+    english: "Agreement",
+    archiveType: "agreement",
+    example: true,
+    group: "deed",
+    papers: "",
+    ask: ["किस बात का अनुबंध, किनके बीच", "क्या-क्या तय हुआ: रकम, समय, कौन क्या करेगा, टूटा तो क्या", "मकान-ज़मीन की बात हो तो उसकी रजिस्ट्री या खसरे की फ़ोटो", BOTH],
+    law: ["MUSTMP", "AGREE", "EARNEST", "CASH"],
+    guide: `Agreement between two or more parties on what they told: background in one or two lines, what each does, money and dates, how long, what happens on breach, how it ends, notice, changes only in writing. If it is about selling a house or land, write an agreement to sell: a promise, ownership passes only by the registered sale deed, earnest money, last date, both sides' breach; and say in NOTES that it must be registered in Madhya Pradesh. Leave out every clause nobody asked for.`,
+    after: [SIGN2, "मकान या ज़मीन बेचने का अनुबंध हो तो मध्यप्रदेश में उसका पंजीयन ज़रूरी है।"],
+  },
+  {
+    id: "sale",
+    re: named(
+      "vi[ck]?kra?y\\s*(?:patra?|vilekh|deed)|bikri\\s*(?:patra?|nama)|sale\\s*deed|sell\\s*deed|bay?nama|bainama|(?:rag[ie]*st[a-z]*|reg[ie]*st[a-z]*|raji+st[a-z]*|rjst[a-z]*)\\s*(?:ka|ki|ke)?\\s*(?:draft|format|deed)|(?:zam[ie]+n|jam[ie]+n|makaa?n|plots?|dukaa?n|flat|ghar|khet|jagah|property|sampatti)\\s*(?:ki|ka|ke)\\s*(?:rag[ie]*st[a-z]*|reg[ie]*st[a-z]*|raji+st[a-z]*|rjst[a-z]*)",
+      "विक्रय\\s*(?:पत्र|विलेख)|बिक्री\\s*(?:पत्र|नामा)|सेल\\s*डीड|बैनामा|बयनामा|रजिस्ट्री\\s*(?:का|की|के)?\\s*(?:ड्राफ्ट|डीड)|(?:जमीन|मकान|प्लॉट|प्लाट|दुकान|फ्लैट|घर|खेत|जगह|संपत्ति|सम्पत्ति)\\s*(?:की|का|के)\\s*रजिस्ट्री",
+    ),
+    hindi: "विक्रय पत्र",
+    english: "Sale Deed",
+    archiveType: "sale-deed",
+    example: true,
+    group: "deed",
+    papers: PROPERTY,
+    ask: [],
+    law: ["AGREE", "MUST", "CASH", "PATTA", "TRIBAL", "MINORSELL"],
+    guide: `Sale deed (Transfer of Property Act, section 54). Seller, buyer. How the seller got the property: deed, number, date; or inheritance with the mutation order. The property with its four boundaries, area in square feet and square metres. The price in figures and words, and every payment with mode, number, date and bank. Title free of loan, mortgage, agreement, dispute and court stay; not nazul, temple or government-patta land (unless the papers say otherwise). Possession handed over. Taxes and dues till today by the seller, afterwards by the buyer. The buyer may have the mutation done. The seller makes good a loss from a defect in his title. Farm land: survey number, area in hectare, irrigated or not, land-record book number. Cash of ₹20,000 or more is not written as received: leave ________ and say so in NOTES.`,
+    after: [REGISTER],
+    usual: "sale",
+  },
+];
+
+/** A paper that is in no row: the customer's own words are its name. */
+const OTHER: Omit<DraftKind, "hindi"> = {
+  id: "other",
+  of: "इस कागज़",
+  english: "Document",
+  archiveType: "agreement",
+  group: "paper",
+  papers: "",
+  ask: ["किसके बीच या किसको देना है", "क्या लिखना है: पूरी बात, रकम, तारीखें, शर्तें", "इससे जुड़ा कोई कागज़ हो तो उसकी फ़ोटो", BOTH],
+  law: ["MUST", "MUSTMP", "CASH"],
+  guide: `Write the paper he asks for, by its usual form and name in Madhya Pradesh. Decide first what it is in law and give it that nature openly: if a house, land or a share passes by it, say in NOTES that it has to be registered and which deed it is.`,
+  after: ["दस्तख़त से पहले पूरा पढ़ लें।"],
+};
+
+const BY_ID = new Map(DOCUMENTS.map((d) => [d.id, d]));
+export const DOCUMENT_IDS = DOCUMENTS.map((d) => d.id);
+
+/** A document by its id; "other" and anything unknown are named by the customer's own words. */
+export function documentById(id: string | null | undefined, said?: string | null): DraftKind | null {
+  const row = id ? BY_ID.get(id) : undefined;
+  if (row) return row;
+  return id === "other" ? { ...OTHER, hindi: said?.replace(/\s+/g, " ").trim().slice(0, 60) || "दस्तावेज़" } : null;
+}
+/** "किरायानामे", "नोटिस के जवाब": as it stands before "का ड्राफ्ट". */
+export const ofKind = (k: DraftKind): string => k.of ?? k.hindi.replace(/नामा$/, "नामे");

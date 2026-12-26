@@ -3,6 +3,7 @@
  * and income-tax threshold notices. No Nest/Prisma imports so they are unit-tested
  * in isolation (intake-rules.spec.ts).
  */
+import { namedKind } from "./document-words.js";
 
 // ---------- digits / format ----------
 export const normDigits = (s: string): string =>
@@ -119,11 +120,14 @@ export type DeedIntent = "sale" | "mortgage" | "other";
  * fall through to anything else. Returns null when nothing is recognisable.
  */
 export function detectDeedIntent(text: string): DeedIntent | null {
+  // One word list for the whole bot (documents.ts); the words below are what is left of the older one.
+  const kind = namedKind(text);
+  if (kind) return kind.usual ?? "other";
   const s = normDigits(text).toLowerCase();
-  if (/बंधक|गिरवी|रहन|रेहन|mortgage|bandhak|girvi|सैंक्शन|सेंक्शन|sanction|होम लोन|बैंक लोन|लोन|loan/.test(s)) return "mortgage";
-  if (/दान|गिफ्ट|gift|वसीयत|\bwill\b|बंटवारा|बँटवारा|partition|मुख्तार|पावर|power of attorney|\bpoa\b|किराया|लीज़|लीज|lease|रिलीज|release|हक ?त्याग|अनुबंध|इकरार|agreement|संशोधन|amendment/.test(s))
-    return "other";
-  if (/विक्रय|बेचना|बेचनी|बेचने|बेच|खरीद|बैनामा|sale|becha|kharid|रजिस्ट्री|registry/.test(s)) return "sale";
+  if (/बंधक|गिरवी|रहन|रेहन|mortgage|bandhak|girvi|सैंक्शन|सेंक्शन|sanction|होम लोन|बैंक लोन|लोन|(?<![a-z])loan/.test(s)) return "mortgage";
+  if (/विक्रय|बेच|खरीद|बैनामा|(?<![a-z])(?:sale(?![a-z])|bech|kharid)/.test(s)) return "sale";
+  if (/दान|गिफ्ट|वसीयत|बंटवारा|बँटवारा|मुख्तार|पावर|किराया|लीज़|लीज|रिलीज|हक ?त्याग|अनुबंध|इकरार|संशोधन|(?<![a-z])(?:gift|partition|power of attorney|poa|lease|release|agreement|amendment)(?![a-z])/.test(s)) return "other";
+  if (/रजिस्ट्री|registry/.test(s)) return "sale";
   return null;
 }
 

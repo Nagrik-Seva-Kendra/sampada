@@ -188,7 +188,10 @@ export class WaOutboxService {
       if (!buf) return { status: "PENDING", via: null, wamid: null, reason: "PDF फ़ाइल नहीं मिली" };
       const mediaId = await this.uploadMedia(buf, doc.mime, doc.fileName);
       if (!mediaId) return { status: "PENDING", via: null, wamid: null, reason: "PDF WhatsApp पर अपलोड नहीं हो सकी" };
-      const r = await this.post(to, { type: "document", document: { id: mediaId, filename: doc.fileName, caption } });
+      // WhatsApp refuses the whole file when the words under it are too long: then they follow as a message of their own.
+      const long = [...caption].length > CAPTION_MAX;
+      const r = await this.post(to, { type: "document", document: { id: mediaId, filename: doc.fileName, ...(long ? {} : { caption }) } });
+      if (r.ok && long) await this.post(to, { type: "text", text: { body: caption } });
       if (r.ok) return { status: "SENT", via: "document", wamid: r.wamid, reason: null };
       return { status: "PENDING", via: null, wamid: null, reason: reasonFor(r.code, "text") };
     }

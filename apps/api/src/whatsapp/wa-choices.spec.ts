@@ -83,7 +83,7 @@ describe("the WhatsApp payload", () => {
     const rows = p.interactive.action.sections[0].rows;
     expect(rows.map((r: any) => r.id)).toEqual(["opt:1", "opt:2", "opt:3", "opt:4", "opt:5"]);
     expect(rows[3]).toEqual({ id: "opt:4", title: "4. स्टाफ से बात" });
-    expect(rows[0].description).toBe("नई रजिस्ट्री / बंधक का ड्राफ्ट");
+    expect(rows[0].description).toBe("ड्राफ्ट बनवाएँ (रजिस्ट्री, दान, लीज, अनुबंध, नोटिस का जवाब)");
     for (const r of rows) {
       expect([...r.title].length).toBeLessThanOrEqual(24);
       expect([...(r.description ?? "")].length).toBeLessThanOrEqual(72);
