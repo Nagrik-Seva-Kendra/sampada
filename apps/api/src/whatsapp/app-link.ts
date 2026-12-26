@@ -16,7 +16,7 @@
  *   vr vc vi diverted   s2 sellers   b2 buyers   jm jw jb the name   d2500000 deal
  *   kf / ko family / other   t60 months   i10000 rent   p5 rise %   o2 every 2 years
  *   Without a property: NSK-loan-h-d2500000-z.. (h b EM home / business, m mortgage, n nagar nigam,
- *   p v with possession in a city / village), NSK-will-z.., NSK-rec-z..
+ *   p v with possession in a city / village), NSK-will-z.., NSK-rec-z.., NSK-coown-z..
  */
 import type { BuildingFloor, ConstructionKind, GuidelineEntry } from "./guideline/calculator.js";
 import { plotAreaToSqm } from "./guideline/calculator.js";
@@ -37,7 +37,7 @@ export function codeCheck(code: string): string {
 export type AppMessage =
   | { kind: "property"; state: GuideState; entry: GuidelineEntry }
   | { kind: "loan"; deed: LoanDeed; amount: number; urban: boolean | null }
-  | { kind: "will" | "reconveyance" };
+  | { kind: "will" | "reconveyance" | "coownership" };
 
 const LOANS: Record<string, LoanDeed> = { h: "emHome", b: "emBusiness", m: "mortgage", p: "mortgagePossession", v: "mortgagePossession", n: "nagarNigam" };
 const KINDS: Record<string, ConstructionKind> = { r: "rcc", b: "rbc", t: "tin", k: "kac", s: "shop", o: "office", g: "godown" };
@@ -49,6 +49,7 @@ export function readAppMessage(text: string): AppMessage | null {
   const [, place, ...rest] = m[1]!.split("-");
   if (place === "will") return { kind: "will" };
   if (place === "rec") return { kind: "reconveyance" };
+  if (place === "coown") return { kind: "coownership" };
   if (place === "loan") {
     const deed = LOANS[rest[0] ?? ""];
     const amount = Number(/^d(\d+)$/.exec(rest[1] ?? "")?.[1]);

@@ -113,6 +113,13 @@ describe("a customer comes from the app", () => {
     expect(again.contacts.get(PHONE).state).toMatchObject({ mode: "draft", note: expect.stringContaining("ऐप का हिसाब") });
   });
 
+  it("a will and a co-ownership deed: the fixed cost, then that paper's draft", async () => {
+    const [sum, how] = await world().say(message(seal("NSK-coown")));
+    expect(sum).toContain("*कुल सरकारी खर्च: ₹1,200*");
+    expect(how).toContain("सह-स्वामित्व विलेख का ड्राफ्ट हम बना देंगे");
+    expect((await world().say(message(seal("NSK-will"))))[0]).toContain("*कुल सरकारी खर्च: ₹1,000*");
+  });
+
   it("while a request is being filled in: the figures and how to go on, nothing overwritten", async () => {
     const w = world();
     const r = await w.front.appWhileBusy(PHONE, message(seal(`${SUDAMAPURI}-SP-a1500f-jm`)));
