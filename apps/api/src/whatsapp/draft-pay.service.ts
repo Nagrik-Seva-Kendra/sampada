@@ -96,13 +96,15 @@ export class DraftPayService {
 
   // ---------------------------------------------------------------- the owner
 
-  /** "UPI ...", "ड्राफ्ट फीस ...", "खाता: ...": saved, and shown to him as his customers will see it. */
+  /** "UPI ...", "UPI नाम ...", "ड्राफ्ट फीस ...", "खाता: ...": saved, and shown to him as his customers will see it. */
   async set(cmd: PayCommand, phone: string, now = new Date()): Promise<string[]> {
     const org = this.org();
     if (cmd.kind === "badUpi") return [BAD_UPI];
     const before = await this.settings(org);
     const next: DraftPay = { ...before };
-    if (cmd.kind === "upi") Object.assign(next, { upi: cmd.upi, on: true });
+    // Another ID may belong to another account: its name has to be written again.
+    if (cmd.kind === "upi") Object.assign(next, { upi: cmd.upi, on: true, payee: cmd.upi === before.upi ? before.payee : null });
+    if (cmd.kind === "payee") next.payee = cmd.payee;
     if (cmd.kind === "price") Object.assign(next, { price: cmd.price, on: true });
     if (cmd.kind === "on" || cmd.kind === "off") next.on = cmd.kind === "on";
     if (cmd.kind === "bank") next.bank = cmd.bank;

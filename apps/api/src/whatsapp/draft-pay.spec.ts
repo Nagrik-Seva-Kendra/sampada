@@ -72,6 +72,9 @@ describe("the owner's words", () => {
     ["मेरी यूपीआई आईडी है nsk@okbank", { kind: "upi", upi: "nsk@okbank" }],
     ["nsk@okbank", { kind: "upi", upi: "nsk@okbank" }],
     ["upi nsk@gmail.com", { kind: "badUpi" }],
+    ["UPI naam Ramesh Kumar", { kind: "payee", payee: "Ramesh Kumar" }],
+    ["UPI नाम: रमेश कुमार है", { kind: "payee", payee: "रमेश कुमार" }],
+    ["upi me naam RAMESH KUMAR dikhega", { kind: "payee", payee: "RAMESH KUMAR" }],
     ["ड्राफ्ट फीस 99", { kind: "price", price: 99 }],
     ["ड्राफ़्ट की फ़ीस ₹१४९ कर दो", { kind: "price", price: 149 }],
     ["draft fees 99 rs", { kind: "price", price: 99 }],
@@ -110,6 +113,8 @@ describe("the owner's words", () => {
     "kal bank jana hai",
     "9812345678",
     "nsk@gmail.com par bhejo",
+    "upi naam kya dikhega",
+    "upi naam <script>",
   ])("%s is no such command", (t) => expect(parsePayCommand(t)).toBeNull());
   it("'मुफ़्त भेजो' sends without money, everything else as before", () => {
     for (const t of ["ड्राफ्ट AB12CD मुफ़्त भेजो", "ड्राफ्ट AB12CD मुफ्त भेज दो", "draft ab12cd free bhejo", "draft AB12CD muft me bhejo", "draft AB12CD bina paise bhejo", "ड्राफ्ट AB12CD बिना पैसे के भेजो", "draft AB12CD free"])
@@ -201,6 +206,16 @@ describe("the QR and the page", () => {
     expect(html).toContain("₹79");
     expect(html).not.toContain("00000012345"); // the account stands in his message, not on an open page
     expect(html).toContain("wa.me/918517056224?text=");
+  });
+  it("the name his UPI app will show is told beforehand, in the message, on the page and to the app", () => {
+    const p = { ...PAY, payee: "Ramesh Kumar" };
+    expect(askMoneyText(p, "AB12CD", "विक्रय पत्र")).toContain("nsk.office@okbank (ऐप में नाम Ramesh Kumar दिखेगा)");
+    const html = payPage(p, "AB12CD", { status: "ASKED", price: 99 });
+    expect(html).toContain("<dt>UPI ऐप में नाम दिखेगा</dt><dd>Ramesh Kumar</dd>");
+    expect(html).toContain("यही नाम दिखे तभी भेजें");
+    expect(upiUrl(p, "AB12CD")).toContain("pn=Ramesh%20Kumar");
+    expect(readDraftPay({ upi: UPI, payee: "<b>x" }).payee).toBeNull();
+    expect(readDraftPay({ upi: UPI, payee: "रमेश कुमार" }).payee).toBe("रमेश कुमार");
   });
   it("paid or unknown: nothing to pay is shown", () => {
     expect(payPage(PAY, "AB12CD", { status: "PAID", price: 99 })).toContain("पैसा मिल चुका है");
@@ -387,6 +402,13 @@ describe("₹99 for a draft, from the first word to the file", () => {
     expect(await w.pay.page("NAMUNA")).toContain("upi://pay?pa=nsk.office@okbank");
     expect(to(await w.owner("upi nsk@gmail.com"), OWNER)).toEqual([BAD_UPI]);
     expect(w.configs.get("org-1:draft-pay").upi).toBe(UPI);
+    // The name customers will see; the same ID again keeps it, another one does not.
+    expect(to(sent, OWNER)[1]).toContain("UPI नाम आपका-नाम");
+    expect(to(await w.owner("UPI naam Ramesh Kumar"), OWNER)[0]).toContain("नाम दिखेगा: Ramesh Kumar");
+    await w.owner(`UPI ${UPI}`);
+    expect(w.configs.get("org-1:draft-pay")).toMatchObject({ upi: UPI, payee: "Ramesh Kumar" });
+    await w.owner("UPI other@okbank");
+    expect(w.configs.get("org-1:draft-pay")).toMatchObject({ upi: "other@okbank", payee: null });
   });
 
   it("asked first, then told, then the file; a correction later costs nothing more", async () => {

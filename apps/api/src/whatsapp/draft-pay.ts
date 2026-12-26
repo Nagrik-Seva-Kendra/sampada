@@ -16,14 +16,16 @@ export interface DraftPay {
   price: number;
   /** The office's UPI ID; without one nothing is asked. */
   upi: string | null;
-  /** The name a UPI app shows. */
+  /** The office's name, given to the UPI app while the real one is not known. */
   name: string;
+  /** The name UPI apps show for this ID (the account holder's), as the owner wrote it: customers are told it beforehand. */
+  payee: string | null;
   /** Account details as the owner wrote them, for those who pay at a bank. */
   bank: string | null;
 }
 export const DRAFT_PRICE = 99;
 export const PAY_NAME = "Nagrik Seva Kendra";
-export const NO_PAY: DraftPay = { on: true, price: DRAFT_PRICE, upi: null, name: PAY_NAME, bank: null };
+export const NO_PAY: DraftPay = { on: true, price: DRAFT_PRICE, upi: null, name: PAY_NAME, payee: null, bank: null };
 /** Asked for only when it is on and there is an ID to pay to. */
 export const asksMoney = (p: DraftPay): boolean => p.on && p.price > 0 && !!p.upi;
 
@@ -46,6 +48,7 @@ const UPI_ID = /^[a-z0-9][a-z0-9._-]{1,99}@[a-z][a-z0-9]{1,30}$/i;
 /** "name@bank": an e-mail address has a dot after the @ and is none. */
 export const isUpiId = (s: string): boolean => UPI_ID.test(s);
 
+const PAYEE = /^[\p{L}\p{M}][\p{L}\p{M}\d .&'-]{1,58}$/u;
 /** Settings as stored; anything odd falls back to "nothing is asked". */
 export function readDraftPay(raw: unknown): DraftPay {
   const r = (raw ?? {}) as Record<string, unknown>;
@@ -55,6 +58,7 @@ export function readDraftPay(raw: unknown): DraftPay {
     price: Number.isInteger(price) && price > 0 && price <= 9999 ? price : DRAFT_PRICE,
     upi: typeof r.upi === "string" && isUpiId(r.upi) ? r.upi : null,
     name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 60) : PAY_NAME,
+    payee: typeof r.payee === "string" && PAYEE.test(r.payee.trim()) ? r.payee.trim() : null,
     bank: typeof r.bank === "string" && r.bank.trim() ? r.bank.trim().slice(0, 300) : null,
   };
 }
@@ -63,6 +67,7 @@ export function readDraftPay(raw: unknown): DraftPay {
 
 export type PayCommand =
   | { kind: "upi"; upi: string }
+  | { kind: "payee"; payee: string }
   | { kind: "badUpi" | "on" | "off" | "show" }
   | { kind: "price"; price: number }
   /** null = take the account away. */
@@ -77,7 +82,7 @@ const MONEY = "(?:(?:₹\\s*|rs\\.?\\s*)?\\d{2,4}\\s*(?:/-|रुपय[ेा]|
 const HAS = "(?:\\s*(?:है|हैं|hai|he|h))?";
 
 /**
- * "UPI 9812345678@ybl", "ड्राफ्ट फीस 99", "ड्राफ्ट फीस बंद", "खाता: SBI ... IFSC ...", "पैसा मिला AB12CD",
+ * "UPI 9812345678@ybl", "UPI नाम रमेश कुमार", "ड्राफ्ट फीस 99", "ड्राफ्ट फीस बंद", "खाता: SBI ... IFSC ...", "पैसा मिला AB12CD",
  * "पैसा नहीं मिला AB12CD"; null for everything else ("रमेश से पैसा लेना है" is a task).
  */
 export function parsePayCommand(text: string): PayCommand | null {
@@ -85,6 +90,8 @@ export function parsePayCommand(text: string): PayCommand | null {
   if (isUpiId(t)) return { kind: "upi", upi: t };
   const upi = /^(?:मेरी\s*|मेरा\s*|meri\s*|mera\s*|my\s*)?(?:upi|यूपीआई|यू\.?पी\.?आई\.?)\s*(?:id|आईडी|आई\.?डी\.?)?\s*(?:है|hai|is)?\s*[:：=\-]?\s*(\S+@\S+?)(?:\s*(?:है|hai|h))?\.?$/i.exec(t);
   if (upi) return isUpiId(upi[1]!) ? { kind: "upi", upi: upi[1]! } : { kind: "badUpi" };
+  const payee = /^(?:upi|यूपीआई|यू\.?पी\.?आई\.?)\s*(?:में\s*|मे\s*|का\s*|mein\s*|me\s*|ka\s*)?(?:नाम|naam|name)\s*(?:है\s*|hai\s*)?[:：=\-]?\s*(.{2,60}?)(?:\s*(?:है|hai|दिखेगा|dikhega|आएगा|aayega|aata\s*hai))?\.?$/i.exec(t);
+  if (payee && PAYEE.test(payee[1]!) && !ASKS.test(payee[1]!)) return { kind: "payee", payee: payee[1]!.trim() };
   const fee = new RegExp(`^${D}\\s*(?:की\\s*|का\\s*|ki\\s*|ka\\s*)?${FEE}\\s*(.*)$`, "i").exec(t);
   if (fee) {
     const rest = fee[1]!.replace(/[.\s]+$/, "").trim();
@@ -177,14 +184,14 @@ export const payLink = (ref: string): string => `${API()}/pay/${ref}`;
 
 /** What a UPI app opens: whom to pay, how much, for which request. */
 export const upiUrl = (p: DraftPay, ref: string): string =>
-  `upi://pay?${[["pa", p.upi ?? ""], ["pn", p.name], ["am", p.price.toFixed(2)], ["cu", "INR"], ["tn", `Draft ${ref}`]].map(([k, v]) => `${k}=${encodeURIComponent(v!).replace(/%40/g, "@")}`).join("&")}`;
+  `upi://pay?${[["pa", p.upi ?? ""], ["pn", p.payee ?? p.name], ["am", p.price.toFixed(2)], ["cu", "INR"], ["tn", `Draft ${ref}`]].map(([k, v]) => `${k}=${encodeURIComponent(v!).replace(/%40/g, "@")}`).join("&")}`;
 
 /** With the QR picture the text is its caption (WhatsApp: at most 1024 characters). */
 export function askMoneyText(p: DraftPay, ref: string, kind: string, qr = true): string {
   const ways = [
     ...(qr ? ["यह QR किसी भी UPI ऐप से स्कैन करें"] : []),
     `यह लिंक खोल कर UPI ऐप से भेजें: ${payLink(ref)}`,
-    `इस UPI ID पर भेजें: ${p.upi}`,
+    `इस UPI ID पर भेजें: ${p.upi}${p.payee ? ` (ऐप में नाम ${p.payee} दिखेगा)` : ""}`,
     ...(p.bank ? [`बैंक खाते में डालें: ${p.bank}`] : []),
   ];
   return [
@@ -253,6 +260,7 @@ export function settingsText(p: DraftPay, sums: { waiting: string[]; month: { n:
   return [
     `✅ ड्राफ्ट का शुल्क ₹${p.price} चालू है।`,
     `UPI ID: ${p.upi}`,
+    p.payee ? `ग्राहक को UPI ऐप में नाम दिखेगा: ${p.payee}` : "ग्राहक को UPI ऐप में जो नाम दिखेगा, वह भी लिख दें (भरोसे के लिए): UPI नाम आपका-नाम",
     p.bank ? `बैंक खाता: ${p.bank}` : "बैंक खाता भी दिखाना हो तो लिखें: खाता: नाम, बैंक, खाता नंबर, IFSC",
     "",
     '"ड्राफ्ट AB12CD भेजो" लिखने पर पहले ग्राहक से यह रकम माँगी जाएगी। "पैसा मिला AB12CD" लिखते ही उसे फ़ाइल चली जाएगी।',
@@ -263,7 +271,7 @@ export function settingsText(p: DraftPay, sums: { waiting: string[]; month: { n:
 }
 export const SAMPLE_REF = "NAMUNA";
 export const sampleCaption = (p: DraftPay): string => `ग्राहक को यह QR जाएगा। एक बार खुद स्कैन करके देख लें कि नाम सही आ रहा है।\nलिंक: ${payLink(SAMPLE_REF)}\nUPI ID: ${p.upi}`;
-export const changedAlert = (p: DraftPay): string => `ℹ️ ड्राफ्ट के शुल्क की सेटिंग बदली गई है: ₹${p.price}, ${p.on ? "चालू" : "बंद"}, UPI ID: ${p.upi ?? "नहीं है"}। यह आपने नहीं बदला तो तुरंत देखें।`;
+export const changedAlert = (p: DraftPay): string => `ℹ️ ड्राफ्ट के शुल्क की सेटिंग बदली गई है: ₹${p.price}, ${p.on ? "चालू" : "बंद"}, UPI ID: ${p.upi ?? "नहीं है"}${p.payee ? ` (${p.payee})` : ""}। यह आपने नहीं बदला तो तुरंत देखें।`;
 
 // ---------------------------------------------------------------- the QR, as a picture and in the page
 
@@ -334,8 +342,8 @@ export function payPage(p: DraftPay, ref: string, state: PayState | null, bot = 
     body = `<h1>ड्राफ्ट का शुल्क</h1><p class="sum">₹${pay.price}</p><p class="soft">अनुरोध ${ref}</p>
 <a class="go" href="${esc(url)}">UPI ऐप से ₹${pay.price} भेजें</a>
 <div class="qr">${qrSvg(url)}</div><p class="soft">दूसरे फ़ोन से देना हो तो यह QR स्कैन करें</p>
-<dl><dt>UPI ID</dt><dd>${esc(p.upi)}</dd></dl><button data-c="${esc(p.upi)}" hidden>UPI ID कॉपी करें</button>
-<p class="soft">भेजने से पहले UPI ऐप में नाम देख लें। फिर स्क्रीनशॉट WhatsApp पर भेज दें, ड्राफ्ट वहीं आएगा।</p>
+<dl>${p.payee ? `<dt>UPI ऐप में नाम दिखेगा</dt><dd>${esc(p.payee)}</dd>` : ""}<dt>UPI ID</dt><dd>${esc(p.upi)}</dd></dl><button data-c="${esc(p.upi)}" hidden>UPI ID कॉपी करें</button>
+<p class="soft">${p.payee ? "यही नाम दिखे तभी भेजें।" : "भेजने से पहले UPI ऐप में नाम देख लें।"} फिर स्क्रीनशॉट WhatsApp पर भेज दें, ड्राफ्ट वहीं आएगा।</p>
 ${wa("WhatsApp पर बताएँ", `अनुरोध ${ref}: ₹${pay.price} भेज दिए हैं`)}`;
   }
   return `<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>NSK: ड्राफ्ट का शुल्क</title><style>
