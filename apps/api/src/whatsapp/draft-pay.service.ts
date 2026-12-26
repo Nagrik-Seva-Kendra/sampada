@@ -246,21 +246,14 @@ export class DraftPayService {
     this.log.log(`request ${ref}: customer says paid (${file ? "picture" : utr ? "number" : "words"})`);
     if (again) return;
     const text = saidAlert(ref, s.price, fullPhone(row.phone), utr ?? s.utr ?? null, !!file);
-    let kept = false; // a picture that could not go now stays with the message, for "फिर भेजें" on the site
+    const doc = file ? { key: file.key, fileName: `payment-${ref}.${file.mime === "application/pdf" ? "pdf" : "jpg"}`, mime: file.mime } : null;
+    let kept = false; // what could not be shown to him now stays with the message, for "फिर भेजें" on the site
     for (const to of await this.outbox.ownerNumbers(row.organizationId)) {
-      const picture = file && file.mime.startsWith("image/") && (await this.outbox.inWindow(to));
-      const doc = file && !picture ? { key: file.key, fileName: `payment-${ref}.${file.mime === "application/pdf" ? "pdf" : "jpg"}`, mime: file.mime } : null;
-      if (doc) kept = true;
+      // A photo he sees at once; as a file only when it could not go that way.
+      if (file && file.mime.startsWith("image/") && (await this.outbox.sendPicture(to, file.buf, file.mime, doc!.fileName, text).catch(() => false))) continue;
+      kept = kept || !!doc;
       await this.outbox
-        .send({
-          organizationId: row.organizationId,
-          draftIntakeId: row.id,
-          kind: "ALERT",
-          to,
-          text,
-          ...(picture ? { picture: { buf: file.buf, mime: file.mime, fileName: `payment-${ref}.jpg` } } : {}),
-          ...(doc ? { document: doc } : {}),
-        })
+        .send({ organizationId: row.organizationId, draftIntakeId: row.id, kind: "ALERT", to, text, ...(doc ? { document: doc } : {}) })
         .catch(() => this.log.warn(`request ${ref}: the owner was not told of a payment`));
     }
     if (file && !kept) await deleteMedia(file.key).catch(() => this.log.warn("payment picture not deleted"));

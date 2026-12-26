@@ -473,6 +473,18 @@ describe("₹99 for a draft, from the first word to the file", () => {
     expect(deleteMedia).not.toHaveBeenCalled();
   });
 
+  it("a photo WhatsApp does not take as a picture still reaches the owner, as a file", async () => {
+    const w = world();
+    const ref = await w.ready();
+    await w.owner(`UPI ${UPI}`);
+    await w.owner(`ड्राफ्ट ${ref} भेजो`);
+    w.noPictures();
+    vi.mocked(deleteMedia).mockClear();
+    await w.customerFile("image");
+    expect(w.notes.filter((x) => x.toPhone === OWNER).at(-1)).toMatchObject({ kind: "ALERT", body: expect.stringContaining(`पैसा मिला ${ref}`), template: { document: { fileName: `payment-${ref}.jpg` } } });
+    expect(deleteMedia).not.toHaveBeenCalled();
+  });
+
   it("'मुफ़्त भेजो' and 'फीस बंद' send at once; a cancelled draft asks for nothing any more", async () => {
     const w = world();
     const ref = await w.ready();
