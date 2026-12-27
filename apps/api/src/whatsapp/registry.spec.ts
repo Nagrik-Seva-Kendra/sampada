@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkRegistryDate, crossesNewRates, earliestDay, parseRegistryDate, parseTimeOfDay, registryRules } from "./registry-date.js";
-import { geoTagAsk, geoTagConfig, registryAnswer, registryNext, registryReminderText, registrySummaryLines } from "./registry-flow.js";
+import { geoTagConfig } from "./geo-tag.js";
+import { geoTagAsk, registryAnswer, registryNext, registryReminderText, registrySummaryLines } from "./registry-flow.js";
 import { reminderDue, RegistryJobsService } from "./registry-jobs.service.js";
 import { registryWhere } from "./wa-requests.service.js";
 
@@ -112,15 +113,15 @@ describe("registry questions in the bot", () => {
   });
 
   it("geo-tag message: contact, wa.me link and fee from config; app link only when set", () => {
-    const text = geoTagAsk({ contact: "7222901063", fee: 250, appUrl: null });
+    const text = geoTagAsk({ contact: "7222901063", fee: 251, appUrl: null });
     expect(text).toContain("1. खुद — संपदा 2.0 ऐप से फ़ोटो लें\n");
-    expect(text).toContain("₹250 प्रति फ़ोटो");
+    expect(text).toContain("शुल्क ₹251, अभी सिर्फ़ ग्वालियर शहर की संपत्ति के लिए");
     expect(text).toContain("https://wa.me/917222901063");
     expect(text).not.toContain("http://");
     vi.stubEnv("GEOTAG_FEE", "300");
     vi.stubEnv("GEOTAG_APP_URL", "https://example.gov.in/sampada");
     const d = registryAnswer("GEOTAG", { regRulesShown: true }, "2", TODAY, r);
-    expect(d.replies[0]).toContain("₹300 प्रति फ़ोटो");
+    expect(d.replies[0]).toContain("(₹300)");
     expect(geoTagAsk(geoTagConfig())).toContain("(ऐप: https://example.gov.in/sampada)");
   });
 

@@ -24,6 +24,7 @@ import {
   type WaRevealResult,
   type WaWorkStatus,
 } from "@sampada/shared";
+import { geoTagConfig } from "./geo-tag.js";
 import { idWarningsFor } from "./id-cards.js";
 import { MORTGAGE_PEOPLE } from "./intake-rules.js";
 import { decrypt, mask } from "./pii-crypto.js";
@@ -144,7 +145,6 @@ export function toListItem(row: DraftIntakeRow, assigneeName: string | null): Wa
 
 /** Registry date + geo-tag of a request (columns, set at submit / by staff). */
 export function scheduleOf(row: DraftIntakeRow): WaRegistrySchedule {
-  const fee = Number(process.env.GEOTAG_FEE ?? 250);
   return {
     preferredDate: row.preferredDate ?? null,
     alternateDate: row.alternateDate ?? null,
@@ -155,7 +155,7 @@ export function scheduleOf(row: DraftIntakeRow): WaRegistrySchedule {
     geoTagMode: row.geoTagMode === "SELF" || row.geoTagMode === "STAFF" ? row.geoTagMode : null,
     geoTagPhotos: row.geoTagPhotos ?? null,
     geoTagTakenAt: row.geoTagTakenAt?.toISOString() ?? null,
-    geoTagFee: Number.isFinite(fee) && fee >= 0 ? fee : 250,
+    geoTagFee: geoTagConfig().fee,
     anywhereSro: anywhereSroOf(row.data),
     anywherePanPending: !!anywhereSroOf(row.data) && (row.data as Record<string, unknown> | null)?.anywherePanPending === true,
   };

@@ -344,7 +344,6 @@ function RegistryCard({ r }: { r: WaRequestDetail }) {
       setMsg({ text: await apiErrorMessage(err, t("rgSaveError")), ok: false });
     }
   }
-  const count = s.geoTagPhotos ?? 0;
   return (
     <Card title={t("rgCardTitle")}>
       <p style={{ fontWeight: 600 }}>
@@ -384,7 +383,7 @@ function RegistryCard({ r }: { r: WaRequestDetail }) {
         </p>
         {s.geoTagMode === "STAFF" && (
           <p className="doc-sub">
-            {count > 0 ? t("rgGeoCost", { n: count, fee: s.geoTagFee, total: (count * s.geoTagFee).toLocaleString("en-IN") }) : t("rgGeoCostPer", { fee: s.geoTagFee })}
+            {t("rgGeoCostPer", { fee: s.geoTagFee })}
           </p>
         )}
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end", marginTop: 6 }}>

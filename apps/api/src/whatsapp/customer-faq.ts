@@ -9,7 +9,8 @@ import { COOWNER_DUTY, FAMILY_HI } from "./guideline/deed-duty.js";
 import { addsHer } from "./document-words.js";
 import { inr, normDigits } from "./intake-rules.js";
 import { PAPERS_TEXT } from "./papers.js";
-import { ANYWHERE_RULES, geoTagConfig } from "./registry-flow.js";
+import { GEO, geoTagAnswer } from "./geo-tag.js";
+import { ANYWHERE_RULES } from "./registry-flow.js";
 
 export interface FaqAnswer {
   topic: string;
@@ -43,7 +44,6 @@ const RATE_WORD = /स्टाम्प|स्टांप|stamp|ड्यू�
 const RATE_ASK = /कितन|kitn|प्रतिशत|percent|%|(?<![a-z])rate|(?<![\u0900-\u097f])रेट|how much|kya hai|क्या है|kitni|lagti|लगती|लगता|lagta/i;
 const HOW_LONG = /कितने दिन|kitne din|कितना समय|kitna samay|कितना टाइम|kitna time|time lag|टाइम लग|samay lag|समय लग|how long|how many days|कितनी देर|kitni der|जल्दी हो|jaldi ho/i;
 const IN_PERSON = /ऑफिस आना|ऑफ़िस आना|office aana|office ana|आना पड़ेगा|आना पडेगा|aana padega|ana padega|aana hoga|आना होगा|घर से|ghar se|घर बैठे|ghar baithe|in person|खुद आना|khud aana|khud ana|जाना पड़ेगा|jana padega|हाज़िर|हाजिर|उपस्थित|without (coming|visit)|बिना आए|bina aaye/i;
-const GEO = /जियो|जिओ|geo\s*-?\s*tag|geotag|जियोटैग/i;
 const ID_DOC = /आधार|aadhar|aadhaar|adhar|aadhar card|पैन|\bpan\b|pan card|पहचान पत्र|id proof|identity/i;
 const ID_ASK = /ज़रूरी|जरूरी|zaroori|jaruri|zaruri|chahiye|चाहिए|nahi hai|नहीं है|nhi hai|lagega|लगेगा|लगेंगे|lagenge|required|need|mandatory|बिना|bina|without|kiska|किसका|किसके/i;
 /** "क्या-क्या कागज़ लगेंगे", "documents kya chahiye", "kagaj list". */
@@ -214,16 +214,7 @@ export function faqAnswer(text: string): FaqAnswer | null {
         "अपनी राशि का पूरा अनुमान: राशि लिखें, जैसे 20 लाख।",
     };
   }
-  if (GEO.test(s)) {
-    const g = geoTagConfig();
-    return {
-      topic: "geotag",
-      text:
-        "संपदा 2.0 में रजिस्ट्री के लिए संपत्ति की जियो-टैग फ़ोटो (जगह के निशान वाली फ़ोटो) ज़रूरी है।\n" +
-        `• खुद: संपत्ति पर खड़े होकर संपदा 2.0 ऐप से फ़ोटो लें${g.appUrl ? ` (${g.appUrl})` : ""}\n` +
-        `• या हमारा स्टाफ आकर ले लेगा: ₹${g.fee} प्रति फ़ोटो — संपर्क ${g.contact}`,
-    };
-  }
+  if (GEO.test(s)) return { topic: "geotag", text: geoTagAnswer() };
   if (CANCEL_DONE.test(s) && QUESTION_HINT.test(s)) {
     return {
       topic: "registry-cancel",

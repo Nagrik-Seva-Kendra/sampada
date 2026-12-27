@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { DEFAULT_OFFICE_FEES, type SatisfactionSettings, type SatisfactionSettingsInput, WA_STATUS_PHRASE, WA_TEMPLATES, WaOfficeFees } from "@sampada/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { requireTenantContext } from "../tenant/current-tenant.js";
+import { geoTagConfig } from "./geo-tag.js";
 import { ownerNumbers } from "./owner-assistant.service.js";
 import {
   CHECKLIST_RE,
@@ -72,8 +73,7 @@ export class SatisfactionService implements OnModuleInit, OnModuleDestroy {
   // ---------- after submit / when done ----------
   /** Extra replies after "अनुरोध दर्ज": simple summary, full cost, checklist. */
   async afterSubmit(organizationId: string, id: string, d: any): Promise<string[]> {
-    const fee = Number(process.env.GEOTAG_FEE ?? 250);
-    const cost = d.deedType === "other" ? null : fullCostText(d, await this.fees(organizationId), Number.isFinite(fee) ? fee : 250);
+    const cost = d.deedType === "other" ? null : fullCostText(d, await this.fees(organizationId), geoTagConfig().fee);
     return [simpleSummary(requestRef(id), d), ...(cost ? [cost] : []), ...(d.deedType === "other" ? [] : [checklistText(d)])];
   }
 

@@ -53,7 +53,7 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
     return [
       "💰 खर्च: राशि/गाइडलाइन तय होते ही स्टाफ पूरा खर्च बताएगा।",
       office ? `Advocate Fees: ₹${inr(office)}` : null,
-      d.geoTagMode === "STAFF" ? `जियो-टैग फ़ोटो (स्टाफ से): ₹${inr(geoTagFee)} प्रति फ़ोटो` : null,
+      d.geoTagMode === "STAFF" ? `जियो-टैग (स्टाफ से): ₹${inr(geoTagFee)}` : null,
     ]
       .filter(Boolean)
       .join("\n");
@@ -79,8 +79,11 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
     total += office;
     lines.push(`• Advocate Fees: ₹${inr(office)}`);
   }
-  if (d.geoTagMode === "STAFF") lines.push(`• जियो-टैग फ़ोटो (स्टाफ से): ₹${inr(geoTagFee)} प्रति फ़ोटो (गिनती स्टाफ बताएगा)`);
-  if (total) lines.push(`कुल लगभग: ₹${inr(total)}${d.geoTagMode === "STAFF" ? " + जियो-टैग" : ""}`);
+  if (d.geoTagMode === "STAFF") {
+    total += geoTagFee;
+    lines.push(`• जियो-टैग (स्टाफ से): ₹${inr(geoTagFee)}`);
+  }
+  if (total) lines.push(`कुल लगभग: ₹${inr(total)}`);
   const warn = underValueWarning(d.amount, g?.marketValue);
   if (warn) lines.push(warn);
   lines.push("अंतिम राशि संपदा पोर्टल पर तय होगी; कोई छुपा शुल्क नहीं।");

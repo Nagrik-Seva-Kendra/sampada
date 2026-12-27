@@ -15,6 +15,7 @@ import { readAppMessage } from "./app-link.js";
 import { munshiRefIn } from "./munshi-order.js";
 import { MunshiOrderService } from "./munshi-order.service.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
+import { pinText } from "./geo-tag.js";
 import { looksLikeQuestion } from "./customer-faq.js";
 import { costAsked, docCostAsked } from "./cost-docs.js";
 import { ordersNext } from "./document-words.js";
@@ -265,6 +266,16 @@ export class WhatsappService {
       }
     }
 
+    // Where the property of a geo tag is, sent as a pin: as words with its link (geo-tag.ts).
+    const pin = msg.type === "location" && (await this.front.openMode(from).catch(() => null)) === "geotag" ? pinText(msg.location) : null;
+    if (pin) {
+      const done = this.debouncer.push(from, pin, name, (b) => this.handleTextsSafely(from, b));
+      if (this.debounceMs() <= 0) await done;
+      else done.catch(() => undefined);
+      this.log.log(`message ${msg.id} from ${maskPhone(from)} type=location route=geotag`);
+      return;
+    }
+
     switch (msg.type) {
       case "text": {
         // Several quick texts → one batch, one answer. Not awaited (except with no window),
@@ -437,7 +448,8 @@ export class WhatsappService {
       this.log.log(`text batch from ${maskPhone(from)} messages=${batch.texts.length} route=munshi-order replies=${replies.length}`);
       return;
     }
-    if (every && this.tongues) text = await this.tongues.read(this.tongues.hear(from, text), text);
+    // A pin on the map (pinText) is in nobody's language.
+    if (every && this.tongues && !text.startsWith("📍")) text = await this.tongues.read(this.tongues.hear(from, text), text);
     let route: string;
     let replies: string[];
     let silent = "no-reply"; // why nothing was sent, for the log

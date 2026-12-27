@@ -33,8 +33,7 @@ export const registryStrings = {
   rgGeoPhotos: { en: "Photos", hi: "फ़ोटो की संख्या" },
   rgGeoTaken: { en: "Photos taken", hi: "फ़ोटो ले ली गईं" },
   rgGeoTakenAt: { en: "Taken: {at}", hi: "ली गईं: {at}" },
-  rgGeoCost: { en: "Estimated geo-tag cost: {n} × ₹{fee} = ₹{total}", hi: "जियो-टैग अनुमानित खर्च: {n} × ₹{fee} = ₹{total}" },
-  rgGeoCostPer: { en: "Geo-tag fee: ₹{fee} per photo (enter the count)", hi: "जियो-टैग शुल्क: ₹{fee} प्रति फ़ोटो (संख्या भरें)" },
+  rgGeoCostPer: { en: "Geo-tag fee: ₹{fee} for the property", hi: "जियो-टैग शुल्क: ₹{fee} प्रति संपत्ति" },
   rgSave: { en: "Save", hi: "सहेजें" },
   rgSaveError: { en: "Could not save.", hi: "सहेजा नहीं जा सका।" },
 } as const;

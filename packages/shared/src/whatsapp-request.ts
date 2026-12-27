@@ -72,7 +72,7 @@ export interface WaRegistrySchedule {
   geoTagMode: "SELF" | "STAFF" | null;
   geoTagPhotos: number | null;
   geoTagTakenAt: string | null;
-  /** Fee per photo (GEOTAG_FEE) for the cost line. */
+  /** What the office takes for the property's geo tag (GEOTAG_FEE), however many photos. */
   geoTagFee: number;
   /** Anywhere Registration: the other SRO the customer chose (null = the property's own SRO / not asked). */
   anywhereSro: string | null;

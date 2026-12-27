@@ -528,7 +528,7 @@ describe("DraftIntakeService document choice and बंधक पत्र (mort
     expect(c.cur.data).toMatchObject({ regDate: null, geoTagMode: "STAFF" });
     expect(c.cur.step).toBe("FINAL");
     const summary = last!.join("\n");
-    expect(summary).toContain("जियो-टैग फ़ोटो: ऑफिस स्टाफ से (₹250 प्रति फ़ोटो)");
+    expect(summary).toContain("जियो-टैग फ़ोटो: ऑफिस स्टाफ से (₹251)");
     expect(summary).toContain("रजिस्ट्री की तारीख: अभी तय नहीं");
     expect(summary).toContain("दस्तावेज़: बंधक पत्र");
     expect(summary).toContain("सैंक्शन लेटर: मिला ✅");

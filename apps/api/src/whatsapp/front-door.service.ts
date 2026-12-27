@@ -20,6 +20,7 @@ import { AnswerAllService } from "./answer-all.service.js";
 import { answerAllFor, asksWho, lawAsk, type Tongue, tongueOf, whoIAm } from "./law-answer.js";
 import { asksOffice, forAssistant } from "./rule-or-ask.js";
 import { TongueService } from "./tongue.service.js";
+import { GEO, GEO_PLACE_ASK, GEO_WHEN_ASK, geoPlaceIn, geoTagAt, geoTagConfig, geoTagDone, geoTagFee, geoTagNotHere, geoTagStart, isPin, wantsGeoTag } from "./geo-tag.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type AppMessage, readAppMessage } from "./app-link.js";
@@ -102,6 +103,7 @@ export type FrontRoute =
   | "deed-words"
   | "call"
   | "callback"
+  | "geotag"
   | "followup"
   | "copy"
   | "satisfaction"
@@ -136,6 +138,9 @@ type State =
   /** A cost was answered: one thing changed ("कॉर्नर है", "30 लाख") works it out again, "1" starts its draft. */
   | { mode: "done"; at: number; doc: CostDoc; note: string; guide?: GuideState | null; loan?: LoanSum | null }
   | { mode: "call"; step: "CHOICE" }
+  /** The property's geo tag, done by the office (geo-tag.ts): where it is, then the day. */
+  | { mode: "geotag"; step: "PLACE"; at: number }
+  | { mode: "geotag"; step: "WHEN"; at: number; place: string }
   | { mode: "callback"; step: "WHEN" }
   | { mode: "callback"; step: "PURPOSE"; at: string | null; atText: string | null }
   | DraftState
@@ -334,6 +339,12 @@ export class FrontDoorService {
     // From the calculator app's button: the place, size and name are in its code -- nothing is asked again.
     const app = readAppMessage(text);
     if (app) return this.fromApp(phone, app, now);
+    // The geo tag, "geo tag karwana hai": where and when are asked; a question in the middle is answered and the talk goes on.
+    if (state?.mode === "geotag") {
+      const r = await this.geoTagTurn(phone, state, text, now);
+      if (r) return r;
+      if (r === null) state = null;
+    } else if (wantsGeoTag(text) && (!state || state.mode === "done")) return this.geoTag(phone, null, text, now);
     // "दान पत्र पर इनकम टैक्स कितना लगेगा" is not the deed's cost, and a question in the middle of others is a
     // question: answered from the law book, and what was asked before stays open.
     const every = answerAllFor(phone);
@@ -889,6 +900,48 @@ export class FrontDoorService {
     const cb = await this.callbacks.create({ phone, preferredAt: at, preferredText: state.atText, purpose: v, source: "whatsapp" });
     await this.setContact(phone, { state: null });
     return { replies: [`✅ कॉल बैक दर्ज हो गया (नंबर ${cb.number})।\n${when}`], route: "callback" };
+  }
+
+  /** One message inside the geo tag's talk. undefined: a question or "cancel", for the usual answers; null: he has left it. */
+  private async geoTagTurn(phone: string, state: Extract<NonNullable<State>, { mode: "geotag" }>, text: string, now: Date): Promise<FrontReply | null | undefined> {
+    if (isClose(text)) return undefined;
+    if (state.step === "PLACE" && isPin(text)) return this.geoTag(phone, state, text, now);
+    const bareNo = /^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text));
+    const another = !GEO.test(text) && /रजिस्ट्री|registr[iy]|ड्राफ्ट|draft|गाइडलाइन|guideline/i.test(text) && (COST_WORDS.test(text) || looksLikeQuestion(text));
+    if (now.getTime() - state.at > TALK_MS || isGreeting(text) || another || (bareNo && state.step === "PLACE")) {
+      await this.setContact(phone, { state: null });
+      return null;
+    }
+    if (/कितन|kitn|शुल्क|फ़?ीस|(?<![a-z])fees?(?![a-z])|चार्ज|charge/i.test(text) && text.trim().split(/\s+/).length <= 8) {
+      return { replies: [`${geoTagFee()}\n${state.step === "WHEN" ? GEO_WHEN_ASK : GEO_PLACE_ASK}`], route: "geotag", force: true };
+    }
+    return looksLikeQuestion(text) ? undefined : this.geoTag(phone, state, text, now);
+  }
+
+  /** The property's place, then the day; the office gets it as a call-back with its number. */
+  private async geoTag(phone: string, state: Extract<NonNullable<State>, { mode: "geotag" }> | null, text: string, now: Date): Promise<FrontReply> {
+    const v = text.replace(/\s+/g, " ").trim();
+    if (state?.step === "WHEN") {
+      if (v.length < 2) return { replies: [GEO_WHEN_ASK], route: "geotag" };
+      const at = parseDue(normDigits(v), now);
+      const purpose = `जियो-टैग (₹${geoTagConfig().fee}): ${state.place}`;
+      const cb = await this.callbacks.create({ phone, preferredAt: at && at > now ? at : null, preferredText: v.slice(0, 100), purpose, source: "whatsapp" });
+      await this.setContact(phone, { state: null });
+      return { replies: [geoTagDone(cb.number, state.place, v.slice(0, 100))], route: "geotag", force: true };
+    }
+    const place = state ? v : geoPlaceIn(text);
+    if (!place || place.length < 3) {
+      await this.setContact(phone, { state: { mode: "geotag", step: "PLACE", at: now.getTime() } });
+      return { replies: [geoTagStart()], route: "geotag", force: true };
+    }
+    const where = geoTagAt(place);
+    if (where !== "town") {
+      await this.setContact(phone, { state: null });
+      if (where === "district") await this.outbox.alertOwners(`📍 WhatsApp नंबर ${fullPhone(phone)} जियो-टैग करवाना चाहते हैं। जगह ग्वालियर शहर के बाहर है: ${place.slice(0, 200)}`).catch(() => undefined);
+      return { replies: [geoTagNotHere(where)], route: "geotag", force: true };
+    }
+    await this.setContact(phone, { state: { mode: "geotag", step: "WHEN", at: now.getTime(), place: place.slice(0, 300) } });
+    return { replies: [state ? GEO_WHEN_ASK : `${geoTagStart(place)}\n\n${GEO_WHEN_ASK}`], route: "geotag", force: true };
   }
 
   private async hours() {

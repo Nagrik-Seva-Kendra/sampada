@@ -1,3 +1,4 @@
+import { geoTagConfig } from "./geo-tag.js";
 import {
   addDay,
   checkRegistryDate,
@@ -59,18 +60,6 @@ const YES = /^(हाँ|हां|हा|ha|haan|han|yes|y|ok|ठीक है|
 const NO = /^(नहीं|नही|no|n|nahi|nahin|नहीं चाहिए|कोई नहीं|koi nahi)[\s!.।]*$/i;
 const UNKNOWN = /^(पता नहीं|पता नही|बाद में|बाद मे|बादमें|abhi nahi|अभी नहीं|अभी तय नहीं|pata nahi|baad me|baad mein|later|tay nahi)[\s!.।]*$/i;
 
-export interface GeoTagConfig {
-  contact: string;
-  fee: number;
-  appUrl: string | null;
-}
-export function geoTagConfig(): GeoTagConfig {
-  const contact = (process.env.GEOTAG_CONTACT ?? "7222901063").replace(/\D/g, "").slice(-10) || "7222901063";
-  const fee = Number(process.env.GEOTAG_FEE ?? 250);
-  const appUrl = process.env.GEOTAG_APP_URL?.trim();
-  return { contact, fee: Number.isFinite(fee) && fee >= 0 ? fee : 250, appUrl: appUrl && /^https:\/\//.test(appUrl) ? appUrl : null };
-}
-
 /** The next registry question, or null when all are answered. */
 export function registryNext(d: any): RegistryStep | null {
   // Requests that already answered the date / geo-tag questions (started before this step existed) are not asked again.
@@ -98,9 +87,9 @@ export function anywhereReminderLine(sro: string | null | undefined): string | n
 
 export function geoTagAsk(c = geoTagConfig()): string {
   return [
-    "संपत्ति की जियो-टैग फ़ोटो कैसे करवाना चाहेंगे? नंबर लिखें:",
+    "संपत्ति का जियो-टैग कैसे करवाना चाहेंगे? नंबर लिखें:",
     `1. खुद — संपदा 2.0 ऐप से फ़ोटो लें${c.appUrl ? ` (ऐप: ${c.appUrl})` : ""}`,
-    `2. ऑफिस स्टाफ से — शुल्क ₹${c.fee} प्रति फ़ोटो। संपर्क: ${c.contact} (https://wa.me/91${c.contact})`,
+    `2. ऑफिस स्टाफ से — शुल्क ₹${c.fee}, अभी सिर्फ़ ग्वालियर शहर की संपत्ति के लिए। संपर्क: ${c.contact} (https://wa.me/91${c.contact})`,
   ].join("\n");
 }
 
@@ -216,7 +205,7 @@ export function registryAnswer(step: RegistryStep, data: any, raw: string, today
   const c = geoTagConfig();
   return {
     data: d,
-    replies: [mode === "STAFF" ? `ठीक है, जियो-टैग फ़ोटो के लिए स्टाफ आपसे संपर्क करेगा (₹${c.fee} प्रति फ़ोटो)।` : "ठीक है, जियो-टैग फ़ोटो आप संपदा 2.0 ऐप से लेंगे।"],
+    replies: [mode === "STAFF" ? `ठीक है, जियो-टैग के लिए स्टाफ आपसे संपर्क करेगा (₹${c.fee})।` : "ठीक है, जियो-टैग फ़ोटो आप संपदा 2.0 ऐप से लेंगे।"],
     done: true,
   };
 }
@@ -235,7 +224,7 @@ export function registrySummaryLines(d: any): string[] {
     );
     if (d.regAlt) out.push(`दूसरी तारीख: ${dayHi(d.regAlt)}`);
   }
-  if (d.geoTagMode) out.push(`जियो-टैग फ़ोटो: ${d.geoTagMode === "STAFF" ? `ऑफिस स्टाफ से (₹${geoTagConfig().fee} प्रति फ़ोटो)` : "खुद, संपदा 2.0 ऐप से"}`);
+  if (d.geoTagMode) out.push(`जियो-टैग फ़ोटो: ${d.geoTagMode === "STAFF" ? `ऑफिस स्टाफ से (₹${geoTagConfig().fee})` : "खुद, संपदा 2.0 ऐप से"}`);
   return out;
 }
 
