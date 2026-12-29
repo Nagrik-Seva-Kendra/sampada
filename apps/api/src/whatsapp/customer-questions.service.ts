@@ -83,7 +83,7 @@ export class CustomerQuestionsService {
     if (!row) return ["याद नहीं रख पाया, कृपया एक बार फिर लिखें।"];
     await this.prisma.waLearnedAnswer.create({ data: { organizationId: this.orgId, questionNumber: row.number, question: text, answer: answer.slice(0, 2000), keys } });
     this.log.log(`question #${row.number} taught by the owner`);
-    return [`🧠 याद रख लिया। अब कोई यह पूछेगा तो बॉट यही जवाब देगा:\n${answer}\n\nहटाना हो तो लिखें: भूल जाओ ${row.number}`];
+    return [`🧠 याद रख लिया। अब कोई यह पूछेगा: "${text}"\nतो बॉट यही जवाब देगा:\n${answer}\n\nहटाना हो तो लिखें: भूल जाओ ${row.number}`];
   }
 
   /** The owner's command; replies for the owner. */

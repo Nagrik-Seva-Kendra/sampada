@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { DailySummaryService } from "./daily-summary.service.js";
 import { isSummaryAsk } from "./daily-summary.js";
 import { CustomerQuestionsService } from "./customer-questions.service.js";
-import { parseQuestionCommand } from "./customer-questions.js";
+import { parseQuestionCommand, toldAnswer } from "./customer-questions.js";
+import { asksOffice } from "./rule-or-ask.js";
 import { BotDraftService } from "./bot-draft.service.js";
 import { parseDraftCommand } from "./bot-draft.js";
 import { parsePayCommand } from "./draft-pay.js";
@@ -31,6 +32,7 @@ import {
   isSmallTalk,
   looksLikeTask,
   OWNER_HELP,
+  OWNER_UNCLEAR,
   OWNER_WAITING,
   parseOwnerCommand,
   parseStaffDone,
@@ -91,8 +93,8 @@ export function ownerNumbers(): string[] {
 export interface OwnersAssistant {
   /** null = nothing for it: a matter of the office's own files, or it was not reached. */
   ask: (question: string) => Promise<string[] | null>;
-  /** The last question it answered him. */
-  lastTalk: () => { asked: string; answered: string } | null;
+  /** The last question he asked, however it was answered. */
+  lastTalk: () => { asked: string } | null;
   /** One of the calculator's questions is open: his words are most likely its answer. */
   counting: boolean;
 }
@@ -210,11 +212,11 @@ export class OwnerAssistantService {
     }
 
     // "सही जवाब: ..." after an answer of the assistant: from now on it gives this one.
-    const right = own && this.questions ? /^(?:सही|sahi|correct|right)\s*(?:जवाब|उत्तर|ja[wv]aa?b|answer)\s*(?:यह\s*है|ye\s*hai|है|hai|is)?\s*[:：\-–]\s*([\s\S]{3,})$/i.exec(text) : null;
+    const right = own && this.questions ? toldAnswer(text) : null;
     if (right) {
       const last = own!.lastTalk();
       this.log.log(`owner corrects an answer known=${!!last}`);
-      return last ? this.questions!.teach(phone, last.asked, right[1]!.trim(), now) : ["कौन से सवाल का? पहले वह सवाल मुझसे पूछिए, फिर लिखें: सही जवाब: ..."];
+      return last ? this.questions!.teach(phone, last.asked, right, now) : ["कौन से सवाल का? पहले वह सवाल मुझसे पूछिए, फिर लिखें: सही जवाब: ..."];
     }
 
     const c = await this.prisma.waContact.findUnique({ where: { phone } });
@@ -228,7 +230,9 @@ export class OwnerAssistantService {
     const work = own ? /^(?:काम|टास्क|kaa?m|task)\s*[:：\-–]\s*([\s\S]{3,})$/i.exec(text) : null;
     if (work) return this.propose(phone, work[1]!.trim(), source, now);
     let told = false; // the assistant has seen it and had nothing to say: it is about the office's own files
-    if (own && (called || (own.counting && (/\d/.test(text) || !isSmallTalk(text)) ? !isOwnersWork(text, now) : isOwnersQuestion(text, now)))) {
+    // "Office address", "pata": two words, no question word in them.
+    const office = !!own && asksOffice(text) && !isOwnersWork(text, now) && !hasTaskInstruction(text, now);
+    if (own && (called || office || (own.counting && (/\d/.test(text) || !isSmallTalk(text)) ? !isOwnersWork(text, now) : isOwnersQuestion(text, now)))) {
       const said = await own.ask(question);
       told = true;
       if (said?.length) {
@@ -375,7 +379,9 @@ export class OwnerAssistantService {
       const said = own && !told && !isSmallTalk(text) && text.split(/\s+/).length >= 2 ? await own.ask(text) : null;
       if (said?.length) return heard(said);
       this.log.log(`owner message: not a task (${source})`);
-      return source === "voice" ? [`🎙️ सुना: "${text.slice(0, 200)}"`, OWNER_HELP] : [OWNER_HELP];
+      // Something was meant, but not understood: said so, instead of the whole help again.
+      const help = isSmallTalk(text) || /^(?:मदद|हेल्प|मेनू|मेन्यू|madad|help|menu)[\s?।.!]*$/i.test(text) ? OWNER_HELP : OWNER_UNCLEAR;
+      return source === "voice" ? [`🎙️ सुना: "${text.slice(0, 200)}"`, help] : [help];
     }
     // No order, no day and no number in it ("padosi ne kabza kar liya"): the assistant reads it first. Work for the
     // staff ("रमेश शर्मा की रजिस्ट्री") comes back from it without an answer.

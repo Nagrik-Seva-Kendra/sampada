@@ -192,11 +192,11 @@ export class AnswerAllService {
   }
 
   /** The last question of this number and what it was told (for "that is wrong"); null after two hours. */
-  lastTalk(phone: string, now = Date.now()): { asked: string; answered: string } | null {
+  lastTalk(phone: string, now = Date.now()): { asked: string; answered: string; at: number } | null {
     const t = this.recent(phone, now);
     const a = t.at(-1);
     const q = t.at(-2);
-    return a?.role === "assistant" && q?.role === "user" ? { asked: q.text.slice(0, 200), answered: a.text.slice(0, 260) } : null;
+    return a?.role === "assistant" && q?.role === "user" ? { asked: q.text.slice(0, 200), answered: a.text.slice(0, 260), at: q.at } : null;
   }
 
   private recent(phone: string, now: number): Turn[] {

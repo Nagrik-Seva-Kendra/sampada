@@ -3,7 +3,7 @@ import { DEFAULT_ATTENDANCE_SETTINGS } from "@sampada/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OwnerAssistantService } from "./owner-assistant.service.js";
 import { CustomerQuestionsService } from "./customer-questions.service.js";
-import { matchLearned, parseQuestionCommand, questionKeys } from "./customer-questions.js";
+import { matchLearned, parseQuestionCommand, questionKeys, toldAnswer } from "./customer-questions.js";
 import { FrontDoorService } from "./front-door.service.js";
 
 const CUSTOMER = "919000004444";
@@ -243,4 +243,34 @@ describe("OTPs and app codes (07-12: an Instagram code became 'सवाल #1')
     const { parseQuestionCommand } = await import("./customer-questions.js");
     expect(parseQuestionCommand("3 हटाओ")).toBeNull();
   });
+});
+
+describe("toldAnswer: the owner gives the right answer in his own words", () => {
+  it.each([
+    ["सही जवाब: दूसरा ऑफिस नहीं है", "दूसरा ऑफिस नहीं है"],
+    ["sahi jawab - Govindpuri mein", "Govindpuri mein"],
+    ["Sahi jawab ye hai: 5 percent", "5 percent"],
+    ["Iska sahi jawab hai\nG 11 12, Millennium Plaza", "G 11 12, Millennium Plaza"],
+    ["Iska sahi jawab hai G 11 12, Millennium Plaza", "G 11 12, Millennium Plaza"],
+    ["is sawal ka sahi jawab hai, Sunday band rehta hai", "Sunday band rehta hai"],
+    ["इसका सही जवाब है गोविंदपुरी में", "गोविंदपुरी में"],
+    ["इसका जवाब यह है - रविवार बंद", "रविवार बंद"],
+    ["Galat hai. Sahi jawab: 30 din", "30 din"],
+    ["नहीं, सही जवाब 30 दिन है".replace("जवाब ", "जवाब: "), "30 दिन है"],
+    ["correct answer is thirty days", "thirty days"],
+    ["sahi jawab\n30 din mein", "30 din mein"],
+  ])("%j", (text, answer) => expect(toldAnswer(text)).toBe(answer));
+  it.each([
+    "sahi jawab do",
+    "iska sahi jawab hai kya",
+    "iska sahi jawab hai ya nahi",
+    "sahi jawab nahi de raha hai",
+    "Ab sahi jawab de raha hai sab ko dega na ... ??",
+    "iska sahi jawab hai batao",
+    "sahi jawab hai",
+    "रमेश शर्मा की रजिस्ट्री सोमवार तक",
+    "notice ka jawab banana hai",
+    "जवाब 12 हाँ हो सकती है",
+    "isko kal tak bhejo",
+  ])("%j is none", (text) => expect(toldAnswer(text)).toBeNull());
 });

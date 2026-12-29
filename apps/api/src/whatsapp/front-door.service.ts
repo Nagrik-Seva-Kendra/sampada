@@ -3,7 +3,7 @@ import { Injectable, Logger, Optional } from "@nestjs/common";
 import { DEFAULT_OFFICE_FEES, WA_STATUS_PHRASE, WaOfficeFees } from "@sampada/shared";
 import { AttendanceService } from "../attendance/attendance.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { parseDue } from "../tasks/task-rules.js";
+import { parseDue, hasTaskInstruction } from "../tasks/task-rules.js";
 import { inOfficeHours, nextOpening, officeCallNumber, saysAsap, showNumber, whenHi } from "./call-rules.js";
 import { CallbackService } from "./callback.service.js";
 import { FollowUpService } from "./followup.service.js";
@@ -210,7 +210,7 @@ export class FrontDoorService {
   ) {}
 
   /** The last question this number asked the assistant, with its answer (the owner corrects it with "सही जवाब: ..."). */
-  lastTalk(phone: string, now = new Date()): { asked: string; answered: string } | null {
+  lastTalk(phone: string, now = new Date()): { asked: string; answered: string; at: number } | null {
     return this.all?.lastTalk(phone, now.getTime()) ?? null;
   }
 
@@ -723,6 +723,8 @@ export class FrontDoorService {
     if (asksWho(text)) return { replies: [whoIAm(tongue, owner)], route: "who", force: true };
     const learned = await this.questions?.learnedAnswer(text).catch(() => null);
     if (learned) return { replies: [learned], route: "learned", force: true };
+    // His own office's address and hours: what his customers are told (they get it before they come here).
+    if (owner && asksOffice(text) && !hasTaskInstruction(text, now)) return { replies: [await this.toolbox(phone, now).officeInfo()], route: "office-info", force: true };
     const a = await this.all.answer(phone, text, tongue, now.getTime(), { owner, onLook: async () => this.looking?.(phone) });
     if (!a) return null;
     const said = a.text ? [a.text] : [];

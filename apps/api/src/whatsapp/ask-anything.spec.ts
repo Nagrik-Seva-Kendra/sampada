@@ -15,7 +15,7 @@ import { isOfficial, LOOK_FIRST, LOOK_SITES, LOOK_SITES_NAMED, lookOtherwise, lo
 import { OWNER_DRAFT_HELP, OWNER_NOT_NOTED, OwnerAssistantService } from "./owner-assistant.service.js";
 import { asksOffice, forAssistant, forCalculator } from "./rule-or-ask.js";
 import { parseMenuChoice } from "./wa-smart.js";
-import { asksAround, hasTaskInstruction, isOwnersQuestion, isOwnersWork, OWNER_HELP, OWNER_WAITING, QUESTION_HELP, TASK_OR_QUESTION } from "../tasks/task-rules.js";
+import { asksAround, hasTaskInstruction, isOwnersQuestion, isOwnersWork, OWNER_HELP, OWNER_UNCLEAR, OWNER_WAITING, QUESTION_HELP, TASK_OR_QUESTION } from "../tasks/task-rules.js";
 import { TongueService } from "./tongue.service.js";
 import { WhatsappService } from "./whatsapp.service.js";
 
@@ -527,7 +527,39 @@ describe("the owner on his own number", () => {
     await b.say("aapka doosra office kahan par hai bataiye", OWNER);
     expect((await b.say("सही जवाब: दूसरा ऑफिस नहीं है, सिर्फ़ गोविंदपुरी में है।", OWNER))[0]).toContain("भूल जाओ 1");
     expect((await b.say("aapka doosra office kahan hai?"))[0]).toContain("सिर्फ़ गोविंदपुरी में है");
-    expect(b.asks).toHaveLength(1);
+    expect(b.asks).toHaveLength(0); // the office's own address: the program says it, to him too
+  });
+  it("29-12-2026: 'Office address' gets the address, and his own words after it are kept, never noted as work", async () => {
+    const b = bot(["x"]);
+    const told = (await b.say("Office address", OWNER)).join("\n");
+    expect(told).toContain("गोविंदपुरी");
+    expect(told).toContain("समय:");
+    expect((await b.say("address", OWNER)).join("\n")).toBe(told);
+    expect(b.asks).toHaveLength(0);
+    await b.say("Office address", OWNER);
+    const kept = (await b.say("Iska sahi jawab hai\nG 11 12, Millennium Plaza, Duke showroom ke piche, Govindpuri, Gwalior, Madhya Pradesh.", OWNER))[0]!;
+    expect(kept).toContain('"Office address"');
+    expect(kept).toContain("G 11 12, Millennium Plaza");
+    expect(kept).toContain("भूल जाओ 1");
+    expect(b.extractor.extract).not.toHaveBeenCalled();
+    expect((await b.say("office ka address kya hai"))[0]).toContain("G 11 12, Millennium Plaza");
+  });
+  it("his correction belongs to what he asked last, not to an older question, and never to a sum of the calculator", async () => {
+    const b = bot(["Purana jawab.\n===\nlaw: none\ndo: none", "===\nlaw: none\ndo: staff"]);
+    expect(await b.say("aapka doosra branch kahan par hai bataiye", OWNER)).toEqual(["Purana jawab."]);
+    // nothing came back from the assistant: said so, and still the correction is for this one
+    expect(await b.say("parking facility", OWNER)).toEqual([OWNER_UNCLEAR]);
+    expect((await b.say("इसका सही जवाब है प्लाज़ा के नीचे पार्किंग है", OWNER))[0]).toContain('"parking facility"');
+    await b.say("makan ki registry ka kharcha kitna lagega", OWNER);
+    expect((await b.say("sahi jawab: 2 lakh", OWNER))[0]).toContain("कौन से सवाल का?");
+    expect(b.extractor.extract).not.toHaveBeenCalled();
+  });
+  it("work about the office's address is still work; 'मदद' shows the whole help", async () => {
+    const b = bot(["===\nlaw: none\ndo: staff"]);
+    expect((await b.say("naya office address board par update karna hai", OWNER)).at(-1)).toContain("ठीक?");
+    await b.say("रद्द", OWNER);
+    expect(await b.say("मदद", OWNER)).toEqual([OWNER_HELP]);
+    expect(await b.say("Hy", OWNER)).toEqual([OWNER_HELP]);
   });
   it("without the assistant everything is as before", async () => {
     vi.stubEnv("WA_ANSWER_ALL", "off");

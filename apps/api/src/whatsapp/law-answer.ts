@@ -272,7 +272,7 @@ export interface Asker {
 export const asked = (text: string, tongue: Tongue, by: Asker = {}): string => {
   const when = by.now ? `Now in Gwalior: ${nowInIndia(by.now)}. ` : "";
   return by.owner
-    ? `[${when}The owner of NSK himself writes, in: ${TONGUE_NAME[tongue]}. Of his own office, its staff, customers, files and money you know nothing: to such a question, or when he tells of work to be done by his staff, write no text and "do: staff". Everything else you answer for him as for a customer, without sending him to the office. He writes deeds himself and passes on what other deed writers ask: give him the rule exactly. When he looks for a draft: say who signs, what has to stand in it and which papers it needs, that he gets the whole draft here when he writes "ग्राहक मोड" and then names the paper, or from Munshi ji in the app NSK Registry Saathi, and "do: none".]\n${text}`
+    ? `[${when}The owner of NSK himself writes, in: ${TONGUE_NAME[tongue]}. Of his own office, its staff, customers, files and money you know nothing: to such a question, or when he tells of work to be done by his staff, write no text and "do: staff". Its address, opening hours and phone number: "do: office". Everything else you answer for him as for a customer, without sending him to the office. He writes deeds himself and passes on what other deed writers ask: give him the rule exactly. When he looks for a draft: say who signs, what has to stand in it and which papers it needs, that he gets the whole draft here when he writes "ग्राहक मोड" and then names the paper, or from Munshi ji in the app NSK Registry Saathi, and "do: none".]\n${text}`
     : `[${when}Customer writes in: ${TONGUE_NAME[tongue]}]\n${text}`;
 };
 

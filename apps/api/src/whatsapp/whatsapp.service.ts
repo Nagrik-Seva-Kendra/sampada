@@ -218,7 +218,7 @@ export class WhatsappService {
           if (said) asked = true;
           return said;
         };
-        const replies = await this.owner.handle(from, { type: msg.type, text: body, audio }, new Date(), answerAllFor(from) ? { ask, lastTalk: () => this.front.lastTalk(from), counting: await this.ownerCounts(from) } : undefined);
+        const replies = await this.owner.handle(from, { type: msg.type, text: body, audio }, new Date(), answerAllFor(from) ? { ask, lastTalk: () => this.ownersLast(from), counting: await this.ownerCounts(from) } : undefined);
         await this.send(from, replies, asked ? this.tongueFor(from) : "hi");
         this.log.log(`message ${msg.id} from owner type=${msg.type} route=${asked ? "owner-asks" : "owner"} replies=${replies.length}`);
         return;
@@ -333,6 +333,16 @@ export class WhatsappService {
     return ["guide", "cost", "loan", "done"].includes((await this.front.openMode(from).catch(() => null)) ?? "");
   }
 
+  /** What the owner asked last, however it was answered; text null = the calculator's, whose sums are not taught. */
+  private readonly ownerAsked = new Map<string, { text: string | null; at: number }>();
+  /** The question that his "सही जवाब: ..." belongs to: the last one, within two hours. */
+  private ownersLast(from: string): { asked: string } | null {
+    const own = this.ownerAsked.get(from);
+    const talk = this.front.lastTalk(from);
+    if (!own || (talk && talk.at > own.at)) return talk;
+    return own.text && Date.now() - own.at < 2 * 60 * 60 * 1000 ? { asked: own.text } : null;
+  }
+
   /** The owner asks: the calculator for a cost or a rate, else the same assistant as for a customer. null = not a question for them. */
   private async ownerAsks(from: string, text: string): Promise<string[] | null> {
     this.tongues?.hear(from, text);
@@ -344,8 +354,12 @@ export class WhatsappService {
     if (mode === "done" && /^\s*(?:1|हाँ|हां|haan|han|yes)\s*[.।!]*\s*$/i.test(said)) return [OWNER_DRAFT_HELP];
     if (cost || mode === "done" || (open && !asksWho(said) && !lawAsk(said) && !looksLikeQuestion(said))) {
       const r = await this.front.calculate(from, said, cost);
-      if (r) return r.replies;
+      if (r) {
+        this.ownerAsked.set(from, { text: null, at: Date.now() });
+        return r.replies;
+      }
     }
+    this.ownerAsked.set(from, { text: said.slice(0, 500), at: Date.now() });
     const a = await this.front.answerAll(from, said, new Date(), { owner: true, aside: open });
     if (!a) return null;
     return open && (a.route === "law" || a.route === "learned" || a.route === "who") ? [...a.replies, GO_ON] : a.replies;

@@ -44,6 +44,31 @@ export function parseQuestionCommand(text: string): QuestionCommand | null {
   return null;
 }
 
+const THIS = String.raw`(?:(?:इसका|उसका|(?:इस|उस)\s*(?:सवाल|प्रश्न)?\s*का|iska|isska|uska|(?:is|iss|us)\s+(?:(?:sawaa?l|swal|savaa?l|question)\s+)?ka)\s*)`;
+const RIGHT = String.raw`(?:(?:सही|असली|sahi+|sahee|shi|asli|correct|right)\s*)`;
+const ANSWER = String.raw`(?:जवाब|ज़वाब|जबाब|जवाव|उत्तर|ja[wvb]aa?[bv]|jwab|uttar|answer|ans)`;
+const THUS = String.raw`(?:\s*(?:यह|ये|yah|yeh|ye))?`;
+const IS = String.raw`(?:\s*(?:हैं?|होगा|होना\s*चाहिए|hain?|he?|hoga|hona\s*chahiye|is)(?![\p{L}\p{M}]))`;
+const TOLD = new RegExp(
+  String.raw`^(?:(?:नहीं|nahi+|nhi|no|(?:(?:यह|ये|yah|yeh|ye)\s*)?(?:गलत|ग़लत|galat|wrong)(?:\s*(?:है|hai))?)[\s,.।!]+)?(?:${THIS}${RIGHT}?|${RIGHT}${THIS}?)${ANSWER}` +
+    String.raw`(?:${THUS}${IS}?\s*[:：=,\-–—]+\s*([\s\S]{3,})|${THUS}${IS}?[^\S\n]*\n\s*([\s\S]{3,})|${THUS}${IS}\s+([\s\S]{3,}))$`,
+  "iu",
+);
+/** "iska sahi jawab hai kya", "... ya nahi", "... batao": he asks for one, he does not give it. */
+const NO_ANSWER = /^(?:क्या|या\s*नहीं|ना?|बताओ|बताइए|दो|दे|kya+|ya\s*nahi+|ya\s*nhi|na+|batao|btao|bataiye|do|de)(?![\p{L}\p{M}])/iu;
+
+/**
+ * The owner gives the right answer to what he just asked: "सही जवाब: ...", "Iska sahi jawab hai <new line> G 11 12, ...",
+ * "इसका जवाब है ..." (29-12-2026: noted as work, for want of a colon). null = no answer given.
+ */
+export function toldAnswer(text: string): string | null {
+  const m = TOLD.exec(text.trim());
+  if (!m) return null;
+  const said = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+  if (said.length < 3 || (m[3] !== undefined && (NO_ANSWER.test(said) || /[?？]\s*$/.test(said)))) return null;
+  return said;
+}
+
 /** Filler words that say nothing about what is asked. */
 const FILLER = new Set(
   [
