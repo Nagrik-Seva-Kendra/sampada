@@ -534,6 +534,7 @@ describe("the owner on his own number", () => {
     const told = (await b.say("Office address", OWNER)).join("\n");
     expect(told).toContain("गोविंदपुरी");
     expect(told).toContain("समय:");
+    expect(told).toContain("ड्यूक शोरूम के पीछे");
     expect((await b.say("address", OWNER)).join("\n")).toBe(told);
     expect(b.asks).toHaveLength(0);
     await b.say("Office address", OWNER);

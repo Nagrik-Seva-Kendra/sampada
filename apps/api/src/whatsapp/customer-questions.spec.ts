@@ -259,6 +259,7 @@ describe("toldAnswer: the owner gives the right answer in his own words", () => 
     ["नहीं, सही जवाब 30 दिन है".replace("जवाब ", "जवाब: "), "30 दिन है"],
     ["correct answer is thirty days", "thirty days"],
     ["sahi jawab\n30 din mein", "30 din mein"],
+    ["iska shi jwab h 30 din", "30 din"],
   ])("%j", (text, answer) => expect(toldAnswer(text)).toBe(answer));
   it.each([
     "sahi jawab do",

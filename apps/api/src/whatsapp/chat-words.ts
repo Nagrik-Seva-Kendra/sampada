@@ -45,15 +45,17 @@ const time12 = (hhmm: string) => {
   return `${part} ${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")}`;
 };
 
-/** The office's address (from the owner); OFFICE_ADDRESS overrides it. */
-export const OFFICE_ADDRESS = "G-11, 12, मिलेनियम प्लाज़ा, गोविंदपुरी, सिटी सेंटर, ग्वालियर (म.प्र.)";
-const OFFICE_ADDRESS_EN = "G-11, 12 Millenium Plaza, Govindpuri, City Centre, Gwalior, M.P.";
+/** The office's address, in the owner's words of 29-12-2026 (behind the Duke showroom); OFFICE_ADDRESS overrides it. */
+export const OFFICE_ADDRESS = "G-11, 12, मिलेनियम प्लाज़ा, ड्यूक शोरूम के पीछे, गोविंदपुरी, ग्वालियर (म.प्र.)";
+const OFFICE_ADDRESS_EN = "G-11, 12 Millenium Plaza, Behind Duke Showroom, Govindpuri, Gwalior, M.P.";
+/** What the map is asked for: as it was found before. */
+const OFFICE_ON_MAP = "G-11, 12 Millenium Plaza, Govindpuri, City Centre, Gwalior, M.P.";
 
 /** Office hours from the attendance settings, phone, address and a map link (OFFICE_MAP_URL, else a Google Maps search). */
 export function officeInfoText(s: Pick<AttendanceSettings, "startTime" | "endTime" | "weeklyOff">, phone: string | null, env = process.env): string {
   const off = s.weeklyOff.length ? ` (${s.weeklyOff.map((d) => DAY_HI[d]).join(", ")} बंद)` : "";
   const custom = env.OFFICE_ADDRESS?.trim();
-  const map = env.OFFICE_MAP_URL?.trim() || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(custom || OFFICE_ADDRESS_EN)}`;
+  const map = env.OFFICE_MAP_URL?.trim() || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(custom || OFFICE_ON_MAP)}`;
   const lines = ["🏢 नागरिक सेवा केंद्र", `समय: ${time12(s.startTime)} से ${time12(s.endTime)} तक${off}`];
   lines.push(`पता: ${custom || `${OFFICE_ADDRESS}\n(${OFFICE_ADDRESS_EN})`}`);
   lines.push(`नक्शा: ${map}`);
