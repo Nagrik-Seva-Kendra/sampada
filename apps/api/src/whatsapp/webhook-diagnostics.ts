@@ -7,6 +7,16 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const graphBase = (): string => `https://graph.facebook.com/${process.env.WA_GRAPH_VERSION || "v21.0"}`;
 
+/**
+ * The office's own Messaging account (what Meta called the WABA), named in every message that goes out. A number can have
+ * several: on 29-12-2026 another provider was tried on it, Meta made an empty account for that one too and looked for our
+ * templates there (error 132001), so no OTP and no reminder went.
+ */
+export const fromOurAccount = (): { messaging_account_id?: string } => {
+  const id = process.env.WA_WABA_ID?.trim();
+  return id ? { messaging_account_id: id } : {};
+};
+
 export interface PayloadSummary {
   object: string;
   entries: number;

@@ -31,6 +31,7 @@ import { answerAllFor, asksWho, lawAsk, type Tongue } from "./law-answer.js";
 import { TongueService } from "./tongue.service.js";
 import {
   checkSignature,
+  fromOurAccount,
   graphBase as graph,
   graphErrorSummary,
   isUniqueViolation,
@@ -655,7 +656,7 @@ export class WhatsappService {
     const res = await fetch(`${graph()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to, ...payload }),
+      body: JSON.stringify({ messaging_product: "whatsapp", ...fromOurAccount(), to, ...payload }),
     });
     const json: any = await res.json().catch(() => null);
     if (!res.ok) {

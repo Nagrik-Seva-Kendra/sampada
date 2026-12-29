@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { ForbiddenException, Logger } from "@nestjs/common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkSignature, formatPayloadSummary, graphErrorSummary, maskPhone, summarizePayload } from "./webhook-diagnostics.js";
+import { WaOutboxService } from "./wa-outbox.service.js";
 import { WhatsappBootstrapService } from "./whatsapp-bootstrap.service.js";
 import { WhatsappController } from "./whatsapp.controller.js";
 import { WhatsappService } from "./whatsapp.service.js";
@@ -263,5 +264,25 @@ describe("WhatsappBootstrapService", () => {
     vi.stubGlobal("fetch", routes({ "GET /111?fields=display_phone_number": () => json(200, { display_phone_number: "x" }) }));
     expect(await new WhatsappBootstrapService().ensureSubscribed()).toBe(false);
     expect(logged.some((l) => l.startsWith("warn: WA_WABA_ID not set"))).toBe(true);
+  });
+});
+
+describe("a number with a second account at Meta (29-12-2026: another provider tried on it)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  it.each([["999", { messaging_account_id: "999" }], ["", {}]])("WA_WABA_ID=%j: every message says whose it is", async (id, named) => {
+    vi.stubEnv("WA_WABA_ID", id);
+    vi.stubEnv("WA_PHONE_NUMBER_ID", "111");
+    vi.stubEnv("WA_ACCESS_TOKEN", TOKEN);
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ messages: [{ id: "wamid.9" }] }), { status: 200 });
+    }));
+    const template = { type: "template", template: { name: "attendance_reminder", language: { code: "hi" } } };
+    expect(await new WaOutboxService({} as never).post("910000000001", template)).toEqual({ ok: true, wamid: "wamid.9", code: null });
+    expect(sent).toEqual([{ messaging_product: "whatsapp", ...named, to: "910000000001", ...template }]);
   });
 });

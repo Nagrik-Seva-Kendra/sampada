@@ -4,7 +4,7 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { alertNumbers } from "./wa-alerts.js";
 import { readMedia } from "./wa-media.js";
 import { requestRef } from "./wa-requests.mapper.js";
-import { cleanMetaText, graphBase, maskPhone, metaErrorOf, recordOutbound } from "./webhook-diagnostics.js";
+import { cleanMetaText, fromOurAccount, graphBase, maskPhone, metaErrorOf, recordOutbound } from "./webhook-diagnostics.js";
 
 /** WhatsApp's customer-service window: free-form text only within 24h of the customer's last message. */
 export const WINDOW_MS = 24 * 3600 * 1000;
@@ -300,7 +300,7 @@ export class WaOutboxService {
       const res = await fetch(`${graphBase()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
         method: "POST",
         headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", to, ...message }),
+        body: JSON.stringify({ messaging_product: "whatsapp", ...fromOurAccount(), to, ...message }),
       });
       const json: any = await res.json().catch(() => null);
       if (!res.ok) {

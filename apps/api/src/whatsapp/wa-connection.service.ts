@@ -4,7 +4,7 @@ import type { WaConnectionReport, WaGraphRead, WaMetaError, WaRegisterResult, Wa
 import { PrismaService } from "../prisma/prisma.service.js";
 import { requireTenantContext } from "../tenant/current-tenant.js";
 import { ownerNumbers } from "./owner-assistant.service.js";
-import { cleanMetaText, connectionStats, graphBase, maskPhone, metaErrorOf, recordOutbound } from "./webhook-diagnostics.js";
+import { cleanMetaText, connectionStats, fromOurAccount, graphBase, maskPhone, metaErrorOf, recordOutbound } from "./webhook-diagnostics.js";
 
 const TIMEOUT_MS = 12_000;
 const PHONE_FIELDS = [
@@ -452,7 +452,7 @@ export class WaConnectionService {
       const res = await fetch(`${graphBase()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
         method: "POST",
         headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: "✅ नागरिक सेवा केंद्र: WhatsApp कनेक्शन जाँच का टेस्ट संदेश।" } }),
+        body: JSON.stringify({ messaging_product: "whatsapp", ...fromOurAccount(), to, type: "text", text: { body: "✅ नागरिक सेवा केंद्र: WhatsApp कनेक्शन जाँच का टेस्ट संदेश।" } }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const json: any = await res.json().catch(() => null);
