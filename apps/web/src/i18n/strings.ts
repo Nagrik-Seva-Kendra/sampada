@@ -486,7 +486,7 @@ export const strings = {
   obSkip: { en: "Skip", hi: "छोड़ें" },
 
   obRoleTitle: { en: "What best describes your work?", hi: "आपके काम का सबसे सही विवरण क्या है?" },
-  obRoleSub: { en: "We'll tailor Sampada around how you use it.", hi: "हम सम्पदा को आपके उपयोग के अनुसार ढालेंगे।" },
+  obRoleSub: { en: "We'll tailor Registry Saathi around how you use it.", hi: "हम रजिस्ट्री साथी को आपके उपयोग के अनुसार ढालेंगे।" },
   obRoleAgentTitle: { en: "Property / real-estate agent", hi: "प्रॉपर्टी / रियल-एस्टेट एजेंट" },
   obRoleAgentSub: {
     en: "Look up rates and draft sale deeds for clients",
@@ -577,7 +577,7 @@ export const strings = {
   loginForgot: { en: "Forgot?", hi: "भूल गए?" },
   loginKeepSignedIn: { en: "Keep me signed in", hi: "मुझे साइन इन रखें" },
   loginOr: { en: "OR", hi: "या" },
-  loginNoAccount: { en: "New to Sampada? Create your workspace", hi: "सम्पदा में नए हैं? अपना वर्कस्पेस बनाएं" },
+  loginNoAccount: { en: "New to Registry Saathi? Create your workspace", hi: "रजिस्ट्री साथी में नए हैं? अपना वर्कस्पेस बनाएं" },
   loginJoinTeamLink: { en: "Joining a team? Use a join code", hi: "किसी टीम में शामिल हो रहे हैं? जॉइन कोड इस्तेमाल करें" },
   loginForgotTitle: { en: "Reset your password", hi: "अपना पासवर्ड रीसेट करें" },
   loginForgotSub: {
@@ -605,7 +605,7 @@ export const strings = {
   headerSearchPlaceholder: { en: "Search everywhere…", hi: "हर जगह खोजें…" },
   appEregistryName: { en: "e-Registry", hi: "ई-रजिस्ट्री" },
   appEregistryDesc: { en: "Deeds, guideline rates, team", hi: "विलेख, गाइडलाइन दरें, टीम" },
-  appPlatformName: { en: "Sampada Management", hi: "संपदा प्रबंधन" },
+  appPlatformName: { en: "Registry Saathi Management", hi: "रजिस्ट्री साथी प्रबंधन" },
   appPlatformDesc: { en: "Organizations across the platform", hi: "प्लेटफ़ॉर्म की सभी संस्थाएं" },
   appPropertiesName: { en: "Property Upload", hi: "संपत्ति अपलोड" },
   appPropertiesDesc: { en: "Listings for the public property site", hi: "सार्वजनिक साइट के लिए लिस्टिंग" },

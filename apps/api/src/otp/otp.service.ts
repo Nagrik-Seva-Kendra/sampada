@@ -85,7 +85,7 @@ export class OtpService {
     await this.getTransporter().sendMail({
       from: process.env.SMTP_USER,
       to: key,
-      subject: "Your Sampada verification code",
+      subject: "Your NSK Registry Saathi verification code",
       text: `Your verification code is ${code}. It expires in 10 minutes.`,
       html: `<p>Your verification code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
     });

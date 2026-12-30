@@ -84,7 +84,7 @@ export class PasswordResetService {
     await this.transporter.sendMail({
       from: user,
       to,
-      subject: "Reset your Sampada password",
+      subject: "Reset your NSK Registry Saathi password",
       text: `A password reset was requested for your account. Open this link within 1 hour to set a new password: ${resetUrl}\n\nIf you didn't request this, you can ignore this email.`,
       html: `<p>A password reset was requested for your account.</p><p><a href="${resetUrl}">Set a new password</a> — this link expires in 1 hour.</p><p>If you didn't request this, you can ignore this email.</p>`,
     });

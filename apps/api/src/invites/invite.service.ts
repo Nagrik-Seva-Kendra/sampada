@@ -137,7 +137,7 @@ export class InviteService {
     await this.transporter.sendMail({
       from: user,
       to,
-      subject: `You've been invited to join ${orgName} on Sampada`,
+      subject: `You've been invited to join ${orgName} on NSK Registry Saathi`,
       text: `You've been invited to join ${orgName} as ${role}. Open this link within 7 days to accept: ${inviteUrl}\n\nIf you weren't expecting this, you can ignore this email.`,
       html: `<p>You've been invited to join <strong>${orgName}</strong> as <strong>${role}</strong>.</p><p><a href="${inviteUrl}">Accept the invite</a> — this link expires in 7 days.</p><p>If you weren't expecting this, you can ignore this email.</p>`,
     });

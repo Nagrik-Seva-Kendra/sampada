@@ -131,7 +131,7 @@ export class OwnershipTransferService {
     await this.transporter.sendMail({
       from: user,
       to,
-      subject: `You've been nominated as the new owner of ${orgName} on Sampada`,
+      subject: `You've been nominated as the new owner of ${orgName} on NSK Registry Saathi`,
       text: `You've been nominated to become the owner of ${orgName}. Open this link within 7 days to confirm: ${transferUrl}\n\nIf you weren't expecting this, you can ignore this email.`,
       html: `<p>You've been nominated to become the owner of <strong>${orgName}</strong>.</p><p><a href="${transferUrl}">Confirm ownership transfer</a> — this link expires in 7 days.</p><p>If you weren't expecting this, you can ignore this email.</p>`,
     });
