@@ -20,6 +20,11 @@ export const strings = {
   light: { en: "Light", hi: "लाइट" },
 
   brandName: { en: "Nagrik Seva Kendra", hi: "नागरिक सेवा केंद्र" },
+  // Under the name on the login page: a licensed private office, not the government.
+  brandFoot: {
+    en: "Licensed Service Provider, Registration & Stamps Department, M.P.",
+    hi: "लाइसेंसधारी सेवा प्रदाता, पंजीयन एवं मुद्रांक विभाग, म.प्र.",
+  },
   brandSub: {
     en: "G-11,12 Millenium Plaza, University Road,\nGovindpuri, Gwalior, M.P.",
     hi: "G-11,12 मिलेनियम प्लाज़ा, यूनिवर्सिटी रोड,\nगोविंदपुरी, ग्वालियर, म.प्र.",

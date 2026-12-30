@@ -194,7 +194,9 @@ export function OnboardingPage() {
           </div>
         </div>
 
-        <p className="auth-brand-foot">{t("brandName")} · Government of Madhya Pradesh</p>
+        <p className="auth-brand-foot">
+          {t("brandName")} · {t("brandFoot")}
+        </p>
       </div>
 
       <div className="auth-panel">
