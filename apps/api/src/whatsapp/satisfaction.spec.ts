@@ -99,7 +99,10 @@ describe("SatisfactionService", () => {
       assigneeId: "u-emp",
     });
   });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
 
   it("asks for a rating once, after the delay; 5 → review link; 2 → feedback to the owner", async () => {
     await svc().save({ reviewUrl: "https://g.page/r/nsk/review", correctionPolicy: DEFAULT_CORRECTION_POLICY, ratingDelayHours: 24, ratingsEnabled: true });
@@ -117,6 +120,8 @@ describe("SatisfactionService", () => {
     expect((await svc().handle(PHONE, "स्टाफ ने देर से जवाब दिया", new Date("2026-10-02T11:05:00Z")))![0]).toContain("मालिक तक");
     expect(prisma.t.draftIntake[0]).toMatchObject({ rating: 2, feedback: "स्टाफ ने देर से जवाब दिया" });
     expect(outbox.deliverDirect.mock.calls.filter((c: any) => c[0] === "919000000001").length).toBeGreaterThanOrEqual(2);
+    // The settings count the last 90 days from today: read them in that same October.
+    vi.useFakeTimers({ now: new Date("2026-10-05T06:00:00Z"), toFake: ["Date"] });
     const s = await svc("ADMIN").settings();
     expect(s.stats).toMatchObject({ rated: 1, average: 2, low: 1 });
     expect(s.lowRatings[0]!.feedback).toBe("स्टाफ ने देर से जवाब दिया");
