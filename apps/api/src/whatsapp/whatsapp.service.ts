@@ -15,6 +15,7 @@ import { readAppMessage } from "./app-link.js";
 import { munshiRefIn } from "./munshi-order.js";
 import { AppWorkService } from "./app-work.service.js";
 import { ChatLogService } from "./chat-log.service.js";
+import { ChatReplyService } from "./chat-reply.service.js";
 import { MunshiOrderService } from "./munshi-order.service.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
 import { pinText } from "./geo-tag.js";
@@ -71,6 +72,7 @@ export class WhatsappService {
     @Optional() private readonly orders?: MunshiOrderService,
     @Optional() private readonly work?: AppWorkService,
     @Optional() private readonly chats?: ChatLogService,
+    @Optional() private readonly replies?: ChatReplyService,
   ) {
     // An answer that has to be looked up takes some seconds: he is told at once.
     this.front.looking = async (phone) => this.send(phone, [LOOKING], this.tongueFor(phone));
@@ -157,7 +159,9 @@ export class WhatsappService {
   }
 
   private async handleMessage(msg: any, from: string, name: string): Promise<void> {
-    await this.markRead(msg.id, msg.type === "text" || msg.type === "audio" || msg.type === "interactive");
+    // Somebody of the office is writing to him from the page "WhatsApp chats": the bot does not (whileOfficeWrites).
+    const quiet = await this.officeWrites(from);
+    if (!quiet) await this.markRead(msg.id, msg.type === "text" || msg.type === "audio" || msg.type === "interactive");
     // A tapped option is the number the customer would have typed: every flow reads it as text.
     const tapped = msg.type === "interactive" ? tappedText(msg.interactive) : null;
     if (tapped) msg = { ...msg, type: "text", text: { body: tapped } };
@@ -268,6 +272,10 @@ export class WhatsappService {
         return;
       }
     }
+    if (quiet) {
+      await this.whileOfficeWrites(msg, from, name);
+      return;
+    }
     if (!(await this.front.allowInbound(from))) {
       this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=blocked`);
       return;
@@ -346,6 +354,34 @@ export class WhatsappService {
         this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=unsupported replies=${replies.length}${replies.length ? "" : " silent=repeat-suppressed"}`);
       }
     }
+  }
+
+  /** The office talks with this customer itself just now (chat-reply.service.ts). */
+  private async officeWrites(from: string): Promise<boolean> {
+    return !!(await this.replies?.quietTill(from).catch(() => null));
+  }
+
+  /**
+   * The bot says nothing, the owner is told that he has written. What the customer was asked for is not lost: the picture of
+   * a payment is taken note of, and papers go into the request that is open, without an answer.
+   */
+  private async whileOfficeWrites(msg: any, from: string, name: string): Promise<void> {
+    void this.replies?.wroteBack(from).catch((e) => this.log.warn(`owner not told: ${e?.code ?? e?.name ?? "error"}`));
+    let kept = "";
+    if (msg.type === "document" || msg.type === "image") {
+      const media = msg[msg.type]; // { id, mime_type, filename?, caption? }
+      const says = String(media.caption ?? "");
+      const busy = await this.intake.hasActive(from);
+      const file = await this.downloadMedia(media.id, media.filename);
+      const paid = busy && !readsPaid(says, new Date()) ? null : ((await this.front.geoPhoto(from, file, says)) ?? (await this.pay?.customerFile(from, file, says)) ?? null);
+      if (paid) await this.send(from, paid, this.tongueFor(from));
+      else if (busy) {
+        await this.intake.handleDocument({ phone: from, name }, file, says);
+        await this.linkTask(from);
+      } else await deleteMedia(file.key).catch(() => this.log.warn("picture not deleted"));
+      kept = paid ? " kept=payment" : busy ? " kept=request" : "";
+    }
+    this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=office-writes${kept}`);
   }
 
   /** A button of app-work (also under a template: type "button"), a provider's or the owner's words about it. null = not that. */
@@ -478,6 +514,7 @@ export class WhatsappService {
 
   /** One debounced batch of texts from a number: draft review → draft flow → front door (menu ...). */
   async handleTexts(from: string, batch: DebouncedBatch): Promise<void> {
+    if (await this.officeWrites(from)) return this.log.log(`text batch from ${maskPhone(from)} messages=${batch.texts.length} route=office-writes`);
     let text = batch.texts.map((t) => t.trim()).filter(Boolean).join("\n");
     const ctx = { phone: from, name: batch.name };
     const every = answerAllFor(from);
@@ -551,6 +588,11 @@ export class WhatsappService {
       }
     }
     if (this.pay) replies = await this.pay.priced(replies);
+    // The office has written while the answer was being looked up: his is enough.
+    if (replies.length && (await this.officeWrites(from))) {
+      replies = [];
+      silent = "office-writes";
+    }
     await this.send(from, replies, this.tongueFor(from));
     if (route !== "abuse" && route !== "blocked") await this.afterReply(from);
     this.log.log(`text batch from ${maskPhone(from)} messages=${batch.texts.length} route=${route} replies=${replies.length}${replies.length ? "" : ` silent=${silent}`}`);
@@ -617,6 +659,7 @@ export class WhatsappService {
 
   /** A delivery status from Meta: a failed menu → its text; other failures are logged (codes only). */
   async onStatus(st: any): Promise<void> {
+    await this.replies?.status(st).catch((e) => this.log.warn(`state of a message not kept: ${e?.code ?? e?.name ?? "error"}`));
     if (st?.status !== "failed") return;
     const err = st.errors?.[0] ?? {};
     const sent = this.sentChoices.get(String(st.id ?? ""));

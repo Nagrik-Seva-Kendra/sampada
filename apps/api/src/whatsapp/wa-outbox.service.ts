@@ -1,14 +1,13 @@
 import { Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 import type { WaNotification, WaNotificationKind, WaReasonCode, WaTemplateDef } from "@sampada/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { ChatLogService } from "./chat-log.service.js";
+import { ChatLogService, WINDOW_MS } from "./chat-log.service.js";
 import { alertNumbers } from "./wa-alerts.js";
 import { readMedia } from "./wa-media.js";
 import { requestRef } from "./wa-requests.mapper.js";
 import { cleanMetaText, fromOurAccount, graphBase, maskPhone, metaErrorOf, recordOutbound } from "./webhook-diagnostics.js";
 
-/** WhatsApp's customer-service window: free-form text only within 24h of the customer's last message. */
-export const WINDOW_MS = 24 * 3600 * 1000;
+export { WINDOW_MS };
 /** WhatsApp's limit for the words under a picture. */
 const CAPTION_MAX = 1024;
 
@@ -301,8 +300,18 @@ export class WaOutboxService {
     return sent;
   }
 
-  /** One Graph /messages call; returns only ok / wamid / error code. */
-  async post(to: string, message: Record<string, unknown>): Promise<{ ok: boolean; wamid: string | null; code: number | null }> {
+  /** Blue ticks for a message that the office has read itself. */
+  async read(messageId: string): Promise<void> {
+    if (!process.env.WA_ACCESS_TOKEN || !process.env.WA_PHONE_NUMBER_ID) return;
+    await fetch(`${graphBase()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: messageId }),
+    }).catch(() => undefined);
+  }
+
+  /** One Graph /messages call; returns only ok / wamid / error code. `kept`: the caller puts the line into the chat himself. */
+  async post(to: string, message: Record<string, unknown>, kept = false): Promise<{ ok: boolean; wamid: string | null; code: number | null }> {
     try {
       const res = await fetch(`${graphBase()}/${process.env.WA_PHONE_NUMBER_ID}/messages`, {
         method: "POST",
@@ -316,7 +325,7 @@ export class WaOutboxService {
       }
       recordOutbound(String(message.type ?? "message"), true, null);
       const wamid: string | null = json?.messages?.[0]?.id ?? null;
-      void this.chats?.said(to, message, wamid);
+      if (!kept) void this.chats?.said(to, message, wamid);
       return { ok: true, wamid, code: null };
     } catch (e: any) {
       recordOutbound(String(message.type ?? "message"), false, { http: null, code: null, subcode: null, type: null, title: null, message: cleanMetaText(e?.message) ?? "network error", details: null });

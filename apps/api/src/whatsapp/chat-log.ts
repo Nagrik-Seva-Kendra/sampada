@@ -39,6 +39,11 @@ export function heardIn(msg: any): Words {
   }
 }
 
+/** WhatsApp's id of what he sent besides words (photo, file, voice note, video, sticker), to look at it later. */
+export function mediaIn(msg: any): string | null {
+  return s(msg?.[String(msg?.type ?? "")]?.id) || null;
+}
+
 /** A message of ours (the body of a Cloud API call). null: nothing a customer reads. */
 export function saidIn(message: any): Words | null {
   const type = String(message?.type ?? "");
@@ -88,6 +93,11 @@ export const dayOf = (at: Date) => at.toLocaleDateString("en-GB", { day: "2-digi
 export const phoneHi = (p: string) => (/^91\d{10}$/.test(p) ? `${p.slice(2, 7)} ${p.slice(7)}` : `+${p}`);
 const KIND_HI: Record<WaChatKind, string> = { text: "", image: "📷 फ़ोटो", document: "📄 फ़ाइल", audio: "🎤 आवाज़", location: "📍 जगह", other: "" };
 
+/** What he sent last in one line: "📷 फ़ोटो purani registry". A pin's numbers say nothing. */
+export function lastWords(p: Pick<WaChatPerson, "lastText" | "lastKind">): string {
+  return [p.lastKind ? KIND_HI[p.lastKind] : "", bareSpot(p.lastText ?? "") ? "" : (p.lastText ?? "").replace(/\s+/g, " ")].filter(Boolean).join(" ");
+}
+
 /** At most so many people in one answer: WhatsApp takes 4096 characters. */
 export const WHO_MAX = 25;
 
@@ -98,7 +108,7 @@ export function whoText(when: "today" | "yesterday" | "week", people: Pick<WaCha
   if (!total) return `📩 ${head} बॉट पर किसी ग्राहक ने नहीं लिखा।\nपुराने लोग और पूरी बातचीत: ${link}`;
   const rows = people.slice(0, WHO_MAX).map((p, i) => {
     const at = new Date(p.lastAt);
-    const words = [p.lastKind ? KIND_HI[p.lastKind] : "", bareSpot(p.lastText ?? "") ? "" : (p.lastText ?? "").replace(/\s+/g, " ")].filter(Boolean).join(" ");
+    const words = lastWords(p);
     const cut = [...words].length > 70 ? `${[...words].slice(0, 69).join("")}…` : words;
     return `${i + 1}. ${p.name ? `${p.name.replace(/\s+/g, " ").slice(0, 40)}, ` : ""}${phoneHi(p.phone)}, ${when === "week" ? `${dayOf(at).slice(0, 5)} ` : ""}${clock(at)}${cut ? `\n    "${cut}"` : ""}`;
   });

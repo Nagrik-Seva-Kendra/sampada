@@ -2,13 +2,14 @@ import { z } from "zod";
 import { maskIdNumbers } from "./whatsapp-request.js";
 
 /**
- * "WhatsApp chats": everybody who wrote to the bot, and what was said
- * (OWNER / ADMIN). The words are kept for some days only (WA_CHAT_DAYS,
- * default 30); the list of numbers stays. The office's own people are not in it.
+ * "WhatsApp chats": everybody who wrote to the bot, and what was said, and a
+ * box to answer him (OWNER / ADMIN). The words are kept for some days only
+ * (WA_CHAT_DAYS, default 30); the list of numbers stays. The office's own
+ * people are not in it.
  */
 export type WaChatKind = "text" | "image" | "document" | "audio" | "location" | "other";
 /** provider: a service provider of the calculator app; call: waits for a call; blocked: the bot no longer answers him. */
-export type WaChatTag = "provider" | "call" | "blocked";
+export type WaChatTag = "provider" | "call" | "office" | "blocked";
 export const WA_CHAT_SINCE = ["today", "week", "all"] as const;
 export type WaChatSince = (typeof WA_CHAT_SINCE)[number];
 
@@ -16,6 +17,16 @@ export type WaChatSince = (typeof WA_CHAT_SINCE)[number];
 export const WaChatListQuery = z.object({ since: z.enum(WA_CHAT_SINCE).default("all"), q: z.string().trim().max(60).optional(), before: z.string().datetime().optional() });
 /** GET /whatsapp/chats/:phone */
 export const WaChatQuery = z.object({ before: z.string().datetime().optional() });
+/** WhatsApp takes 4096 characters. */
+export const WA_CHAT_REPLY_MAX = 4000;
+/** So long after each message of the office the bot leaves the customer to it. */
+export const WA_OFFICE_TALK_HOURS = 2;
+/** POST /whatsapp/chats/:phone/reply. `key` belongs to one press of the button: asked for twice (a slow network), the message goes once. */
+export const WaChatReplyInput = z.object({ text: z.string().trim().min(1).max(WA_CHAT_REPLY_MAX), key: z.string().min(8).max(64) });
+export type WaChatReplyInput = z.infer<typeof WaChatReplyInput>;
+/** How far a message of the office has come. */
+export const WA_SENT_STATES = ["sent", "delivered", "read", "failed"] as const;
+export type WaSentState = (typeof WA_SENT_STATES)[number];
 
 export interface WaChatPerson {
   /** Full number with the country code: the office calls it. */
@@ -50,8 +61,14 @@ export interface WaChatLine {
   id: string;
   /** true: the bot or the office wrote it. */
   out: boolean;
+  /** Who of the office wrote it on this page; null: the customer or the bot. */
+  by: string | null;
+  /** Only for what the office wrote here. */
+  state: WaSentState | null;
   kind: WaChatKind;
   text: string;
+  /** His photo, file or voice note can be looked at: GET /whatsapp/chats/:phone/file?id=… WhatsApp has it for some days. */
+  file: boolean;
   at: string;
 }
 
@@ -61,6 +78,10 @@ export interface WaChat {
   data: WaChatLine[];
   more: boolean;
   days: number;
+  /** Till then the office may write here (24 hours after his last message, WhatsApp's rule); null: no longer. */
+  writeTill: string | null;
+  /** The office has written: till then the bot does not answer him. null: the bot answers. */
+  quietTill: string | null;
 }
 
 /** A pin on the map without a name: "26.2183, 78.1828". Its numbers say nothing in a list. */

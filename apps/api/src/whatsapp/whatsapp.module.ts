@@ -20,6 +20,7 @@ import { ArchiveCopyService } from "./archive-copy.service.js";
 import { SatisfactionService } from "./satisfaction.service.js";
 import { CallsController } from "./calls.controller.js";
 import { ChatsController } from "./chats.controller.js";
+import { ChatReplyService } from "./chat-reply.service.js";
 import { TasksModule } from "../tasks/tasks.module.js";
 import { WaMessagingModule } from "./wa-messaging.module.js";
 import { OwnerAssistantService } from "./owner-assistant.service.js";
@@ -72,6 +73,7 @@ import { WhatsappService } from "./whatsapp.service.js";
     DraftReviewService,
     FrontDoorService,
     AiChatService,
+    ChatReplyService,
     AnswerAllService,
     TongueService,
     StaffModeService,

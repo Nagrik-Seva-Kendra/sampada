@@ -1,11 +1,12 @@
-import { useDeferredValue, useLayoutEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { bareSpot, WA_CHAT_SINCE, type WaChatKind, type WaChatLine, type WaChatPerson, type WaChatSince } from "@sampada/shared";
-import { ArrowLeft, Ban, FileText, Image as ImageIcon, MapPin, MessageCircle, Mic, Phone, PhoneIncoming, Search, Store, UserRound } from "lucide-react";
+import { bareSpot, WA_CHAT_REPLY_MAX, WA_CHAT_SINCE, WA_OFFICE_TALK_HOURS, type WaChat, type WaChatKind, type WaChatLine, type WaChatPerson, type WaChatSince } from "@sampada/shared";
+import { ArrowLeft, Ban, Check, CheckCheck, FileText, Headset, Image as ImageIcon, MapPin, MessageCircle, Mic, Phone, PhoneIncoming, Search, SendHorizontal, Store, TriangleAlert, UserRound } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { StringKey } from "../../i18n/strings";
+import { apiErrorMessage } from "../../lib/api";
 import { useWaT, type WaT } from "../whatsapp/waI18n";
-import { useChat, useChatList } from "./useChats";
+import { unsent, useBotOn, useChat, useChatFile, useChatList, useReply } from "./useChats";
 import "./chats.css";
 
 const IST = "Asia/Kolkata";
@@ -18,7 +19,8 @@ const dayWord = (iso: string, t: WaT) => {
   return day === dayOf(new Date(Date.now() - 864e5)) ? t("ctYesterday") : day;
 };
 const ICON: Partial<Record<WaChatKind, typeof Mic>> = { image: ImageIcon, document: FileText, audio: Mic, location: MapPin };
-const TAG_ICON = { provider: Store, call: PhoneIncoming, blocked: Ban };
+const TAG_ICON = { provider: Store, call: PhoneIncoming, office: Headset, blocked: Ban };
+const STATE_ICON = { sent: Check, delivered: CheckCheck, read: CheckCheck, failed: TriangleAlert };
 
 /** Everybody who wrote to the bot, and what was said (OWNER / ADMIN). On a phone the list and the chat are a page each. */
 export function ChatsPage() {
@@ -150,12 +152,133 @@ function Chat({ phone, t }: { phone: string; t: WaT }) {
         )}
         {person && !lines.length && <p className="chats-say">{t("ctNoWords")}</p>}
         {lines.map((m, i) => (
-          <Line key={m.id} m={m} day={!i || dayOf(new Date(lines[i - 1]!.at)) !== dayOf(new Date(m.at)) ? dayWord(m.at, t) : null} t={t} />
+          <Line key={m.id} phone={phone} m={m} day={!i || dayOf(new Date(lines[i - 1]!.at)) !== dayOf(new Date(m.at)) ? dayWord(m.at, t) : null} t={t} />
         ))}
         {!!lines.length && <p className="chats-kept">{t("ctKept", { n: pages[0]!.days })}</p>}
-        <div ref={end} />
+        <div ref={end} className="chats-end" />
       </div>
+      {pages[0] && <Reply phone={phone} chat={pages[0]} t={t} />}
     </div>
+  );
+}
+
+/** The office answers him itself, from the bot's number. */
+function Reply({ phone, chat, t }: { phone: string; chat: WaChat; t: WaT }) {
+  const [text, setText] = useState(unsent.get(phone) ?? "");
+  const [error, setError] = useState("");
+  const send = useReply(phone);
+  const botOn = useBotOn(phone);
+  const box = useRef<HTMLTextAreaElement>(null);
+  /** Of this one message: pressed again after a lost connection, it does not go twice. */
+  const key = useRef("");
+  const write = (words: string) => {
+    setText(words);
+    unsent.set(phone, words);
+    key.current = "";
+  };
+  // As high as what is written, up to the limit in the style sheet.
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    box.current.style.height = "auto";
+    box.current.style.height = `${box.current.scrollHeight + 2}px`;
+  }, [text]);
+  const go = () => {
+    if (!text.trim() || send.isPending) return;
+    key.current ||= `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setError("");
+    send.mutate(
+      { text: text.trim(), key: key.current },
+      { onSuccess: () => write(""), onError: async (e) => setError(await apiErrorMessage(e, t("ctSendError"))) },
+    );
+  };
+  return (
+    <footer>
+      {chat.quietTill && (
+        <p className="chats-quiet">
+          <Headset size={15} aria-hidden="true" />
+          <span>{t("ctQuiet", { time: clock(chat.quietTill) })}</span>
+          <button type="button" disabled={botOn.isPending} onClick={() => botOn.mutate()}>
+            {t("ctBotOn")}
+          </button>
+        </p>
+      )}
+      {error && (
+        <p className="modal-error chats-error" role="alert">
+          {error}
+        </p>
+      )}
+      {chat.writeTill ? (
+        <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              go();
+            }}
+          >
+            <textarea
+              ref={box}
+              rows={1}
+              value={text}
+              maxLength={WA_CHAT_REPLY_MAX}
+              readOnly={send.isPending}
+              placeholder={t("ctReply")}
+              aria-label={t("ctReply")}
+              onChange={(e) => write(e.target.value)}
+              onKeyDown={(e) => {
+                // On a computer Enter sends; on a phone it begins a new line. While a Hindi word is being put together it does neither.
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || !matchMedia("(pointer: fine)").matches) return;
+                e.preventDefault();
+                go();
+              }}
+            />
+            {/* The press leaves the cursor in the box: on a phone the keyboard stays open for the next message. */}
+            <button type="submit" disabled={!text.trim() || send.isPending} aria-label={t("ctSend")} title={t("ctSend")} onMouseDown={(e) => e.preventDefault()}>
+              <SendHorizontal size={20} aria-hidden="true" />
+            </button>
+          </form>
+          {!chat.quietTill && <p className="chats-hint">{t("ctReplyHint", { n: WA_OFFICE_TALK_HOURS })}</p>}
+        </>
+      ) : (
+        <p className="chats-hint">{t("ctClosed")}</p>
+      )}
+    </footer>
+  );
+}
+
+/** What he sent besides words comes from WhatsApp when it is asked for: a photo, voice or film is shown here, a file is saved. */
+function Attached({ phone, m, t }: { phone: string; m: WaChatLine; t: WaT }) {
+  const [error, setError] = useState("");
+  const file = useChatFile(phone);
+  const got = file.data;
+  useEffect(() => () => void (got && setTimeout(() => URL.revokeObjectURL(got.url), 10_000)), [got]);
+  if (got?.type.startsWith("image/"))
+    return (
+      <a href={got.url} target="_blank" rel="noreferrer">
+        <img src={got.url} alt={m.text || t("ctKind_image")} />
+      </a>
+    );
+  if (got?.type.startsWith("audio/")) return <audio src={got.url} controls autoPlay />;
+  if (got?.type.startsWith("video/")) return <video src={got.url} controls />;
+  const open = () => {
+    setError("");
+    file.mutate(m.id, {
+      onSuccess: ({ url, type }) => {
+        if (/^(image|audio|video)\//.test(type)) return;
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = (m.kind === "document" && m.text.split("\n")[0]) || "whatsapp-file";
+        a.click();
+      },
+      onError: async (e) => setError(await apiErrorMessage(e, t("ctOpenError"))),
+    });
+  };
+  return (
+    <>
+      <button type="button" disabled={file.isPending} onClick={open}>
+        {t(file.isPending ? "ctOpening" : m.kind === "document" ? "ctDownload" : m.kind === "audio" ? "ctListen" : "ctOpen")}
+      </button>
+      {error && <span className="modal-error">{error}</span>}
+    </>
   );
 }
 
@@ -165,15 +288,17 @@ const bold = (text: string) => text.split(/\*([^*\n]+)\*/).map((part, i) => (i %
 /** The bot's long answers are cut short: what the customer wrote is what one looks for. */
 const LONG = 260;
 
-function Line({ m, day, t }: { m: WaChatLine; day: string | null; t: WaT }) {
+function Line({ phone, m, day, t }: { phone: string; m: WaChatLine; day: string | null; t: WaT }) {
   const [all, setAll] = useState(false);
-  const long = m.out && (m.text.length > LONG || m.text.split("\n").length > 7);
+  const long = m.out && !m.by && (m.text.length > LONG || m.text.split("\n").length > 7);
   const Icon = ICON[m.kind];
+  const StateIcon = m.state && STATE_ICON[m.state];
   const at = m.kind === "location" && bareSpot(m.text) ? m.text : null;
   return (
     <>
       {day && <div className="chats-day">{day}</div>}
-      <div className={`chats-line${m.out ? " out" : ""}`}>
+      <div className={`chats-line${m.out ? " out" : ""}${m.by ? " by" : ""}`}>
+        {m.by && <span className="chats-by">{m.by}</span>}
         {m.kind !== "text" && (
           <span className="chats-kind">
             {Icon && <Icon size={14} aria-hidden="true" />} {t(`ctKind_${m.kind}` as StringKey)}
@@ -191,7 +316,16 @@ function Line({ m, day, t }: { m: WaChatLine; day: string | null; t: WaT }) {
             {t(all ? "ctLess" : "ctFull")}
           </button>
         )}
-        <time dateTime={m.at}>{clock(m.at)}</time>
+        {m.file && <Attached phone={phone} m={m} t={t} />}
+        <span className="chats-when">
+          <time dateTime={m.at}>{clock(m.at)}</time>
+          {StateIcon && (
+            <span className={`chats-state ${m.state}`} title={t(`ctState_${m.state}` as StringKey)}>
+              <StateIcon size={15} aria-hidden="true" />
+              <span className={m.state === "failed" ? undefined : "sr-only"}>{t(`ctState_${m.state}` as StringKey)}</span>
+            </span>
+          )}
+        </span>
       </div>
     </>
   );

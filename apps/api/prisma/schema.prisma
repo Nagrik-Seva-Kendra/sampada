@@ -719,6 +719,8 @@ model WaContact {
   lastKind         String?
   inboundCount     Int       @default(0)
   seenAt           DateTime?
+  /// The office writes to him itself on that page: till then the bot does not answer (chat-reply.service.ts).
+  officeUntil      DateTime?
 
   @@index([organizationId, blockedAt])
   @@index([lastInboundAt])
@@ -734,6 +736,12 @@ model WaChatMessage {
   /// text | image | document | audio | location | other
   kind      String
   text      String   @db.Text
+  /// Who of the office wrote it on the page "WhatsApp chats"; null: the customer or the bot.
+  by        String?
+  /// Of what the office wrote there: sent | delivered | read | failed.
+  state     String?
+  /// WhatsApp's id of the customer's photo, file or voice note. It is fetched from WhatsApp when somebody looks at it.
+  mediaId   String?
   createdAt DateTime @default(now())
 
   @@index([phone, createdAt])

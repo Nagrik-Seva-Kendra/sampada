@@ -1,7 +1,7 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { maskChat, type WaChat, type WaChatKind, type WaChatLine, type WaChatList, type WaChatPerson, type WaChatSince, type WaChatTag } from "@sampada/shared";
+import { maskChat, type WaChat, type WaChatKind, type WaChatLine, type WaChatList, type WaChatPerson, type WaChatSince, type WaChatTag, type WaSentState } from "@sampada/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { heardIn, istMidnight, readWho, saidIn, sinceOf, WHO_MAX, whoText } from "./chat-log.js";
+import { heardIn, istMidnight, mediaIn, readWho, saidIn, sinceOf, WHO_MAX, whoText } from "./chat-log.js";
 import { alertNumbers } from "./wa-alerts.js";
 import { requestRef } from "./wa-requests.mapper.js";
 
@@ -10,6 +10,20 @@ const LAST_MAX = 200;
 const PAGE = 50;
 const LINES = 100;
 const OFFICE_MS = 5 * 60_000;
+/** WhatsApp's customer-service window: free words only within 24 hours of his last message. */
+export const WINDOW_MS = 24 * 3600 * 1000;
+const lineOf = (m: any): WaChatLine => ({
+  id: m.id,
+  out: m.out,
+  by: m.by ?? null,
+  state: (m.state as WaSentState | null) ?? null,
+  kind: m.kind as WaChatKind,
+  text: m.text,
+  file: !m.out && !!m.mediaId,
+  at: m.createdAt.toISOString(),
+});
+/** A time that is still to come, else null. */
+const yet = (at: Date | null | undefined, now: Date): string | null => (at && at > now ? at.toISOString() : null);
 
 /** The newest first wins: one row per number. */
 function firstBy<T>(rows: T[], key: (r: T) => string): Map<string, T> {
@@ -21,7 +35,8 @@ function firstBy<T>(rows: T[], key: (r: T) => string): Map<string, T> {
 /**
  * Who wrote to the bot, and what was said, for the office's page "WhatsApp chats" and the owner's question on WhatsApp.
  * The words are kept WA_CHAT_DAYS days (default 30, 0 = none), with Aadhaar, PAN, codes, card and account numbers masked;
- * pictures, papers and voice notes are not kept here. The owner's and the staff's own numbers are left out.
+ * pictures, papers and voice notes are not kept here, only WhatsApp's id of them. The owner's and the staff's own numbers
+ * are left out. What the office writes to a customer on that page is in chat-reply.service.ts.
  * Keeping a line never holds up or breaks an answer. Logs carry no numbers and no words.
  */
 @Injectable()
@@ -68,7 +83,7 @@ export class ChatLogService implements OnModuleInit, OnModuleDestroy {
         create: { phone, lastInboundAt: now, inboundCount: 1, ...his },
         update: { lastInboundAt: now, inboundCount: { increment: 1 }, ...his },
       });
-      if (this.days()) await this.prisma.waChatMessage.create({ data: { id: String(msg.id), phone, out: false, kind: w.kind, text, createdAt: now } });
+      if (this.days()) await this.prisma.waChatMessage.create({ data: { id: String(msg.id), phone, out: false, kind: w.kind, text, mediaId: mediaIn(msg), createdAt: now } });
     });
   }
 
@@ -87,6 +102,13 @@ export class ChatLogService implements OnModuleInit, OnModuleDestroy {
     const w = this.days() ? saidIn(message) : null;
     if (!w || !wamid) return;
     await this.keep(phone, () => this.prisma.waChatMessage.create({ data: { id: wamid, phone, out: true, kind: w.kind, text: maskChat(w.text).slice(0, TEXT_MAX), createdAt: now } }));
+  }
+
+  /** Somebody of the office has written to him on the page; the line as it is shown there. */
+  async wrote(phone: string, words: string, wamid: string, by: string, now = this.stamp()): Promise<WaChatLine> {
+    const line = { id: wamid, phone, out: true, by, state: "sent", kind: "text", text: maskChat(words).slice(0, TEXT_MAX), createdAt: now };
+    if (this.days()) await this.keep(phone, () => this.prisma.waChatMessage.create({ data: line }));
+    return lineOf(line);
   }
 
   private async keep(phone: string, fn: () => Promise<unknown>): Promise<void> {
@@ -158,6 +180,7 @@ export class ChatLogService implements OnModuleInit, OnModuleDestroy {
 
   private async persons(rows: any[]): Promise<WaChatPerson[]> {
     if (!rows.length) return [];
+    const now = new Date();
     const phone = { in: rows.map((r) => r.phone as string) };
     const [asked, calls, providers] = await Promise.all([
       this.prisma.draftIntake.findMany({ where: { organizationId: this.orgId, phone, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, select: { id: true, phone: true, customerName: true, status: true }, take: 1000 }),
@@ -168,7 +191,7 @@ export class ChatLogService implements OnModuleInit, OnModuleDestroy {
     return rows.map((r) => {
       const request = of.asked.get(r.phone);
       const sent = request?.status === "SUBMITTED" ? request : null;
-      const tags: WaChatTag[] = [...(of.providers.has(r.phone) ? (["provider"] as const) : []), ...(of.calls.has(r.phone) ? (["call"] as const) : []), ...(r.blockedAt ? (["blocked"] as const) : [])];
+      const tags: WaChatTag[] = [...(of.providers.has(r.phone) ? (["provider"] as const) : []), ...(of.calls.has(r.phone) ? (["call"] as const) : []), ...(r.officeUntil > now ? (["office"] as const) : []), ...(r.blockedAt ? (["blocked"] as const) : [])];
       return {
         phone: r.phone,
         name: of.named.get(r.phone)?.customerName || of.providers.get(r.phone)?.name || r.name || of.calls.get(r.phone)?.customerName || null,
@@ -184,18 +207,32 @@ export class ChatLogService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** A customer who has written to the bot. null = he never did, or is of the office. */
+  async customer(phone: string): Promise<any | null> {
+    return (await this.officePhones()).has(phone) ? null : this.prisma.waContact.findUnique({ where: { phone } });
+  }
+
+  /** How he stands in the list; his chat stays "new". */
+  async person(phone: string): Promise<WaChatPerson | null> {
+    const row = await this.customer(phone);
+    return row && (await this.persons([row]))[0]!;
+  }
+
   /** One chat, the latest lines (or those before `before`), oldest first. null = he never wrote, or is of the office. */
   async chat(phone: string, before: Date | null, now = new Date()): Promise<WaChat | null> {
-    const row = (await this.officePhones()).has(phone) ? null : await this.prisma.waContact.findUnique({ where: { phone } });
+    const row = await this.customer(phone);
     if (!row) return null;
     const rows = await this.prisma.waChatMessage.findMany({ where: { phone, ...(before ? { createdAt: { lt: before } } : {}) }, orderBy: { createdAt: "desc" }, take: LINES + 1 });
     const person = (await this.persons([row]))[0]!;
     if (!before) await this.prisma.waContact.updateMany({ where: { phone }, data: { seenAt: now } });
-    const data: WaChatLine[] = rows
-      .slice(0, LINES)
-      .reverse()
-      .map((m: any) => ({ id: m.id, out: m.out, kind: m.kind as WaChatKind, text: m.text, at: m.createdAt.toISOString() }));
-    return { person, data, more: rows.length > LINES, days: this.days() };
+    return {
+      person,
+      data: rows.slice(0, LINES).reverse().map(lineOf),
+      more: rows.length > LINES,
+      days: this.days(),
+      writeTill: yet(new Date(row.lastInboundAt.getTime() + WINDOW_MS), now),
+      quietTill: yet(row.officeUntil, now),
+    };
   }
 
   /** The owner writes "आज किसने मैसेज किया". null = something else. */
