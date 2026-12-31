@@ -11,7 +11,10 @@ export function templateSubmission(t: WaTemplateDef) {
     name: t.name,
     language: t.language,
     category: t.category,
-    components: [{ type: "BODY", text: t.body, example: { body_text: [t.example] } }],
+    components: [
+      { type: "BODY", text: t.body, example: { body_text: [t.example] } },
+      ...(t.buttons?.length ? [{ type: "BUTTONS", buttons: t.buttons.map((text) => ({ type: "QUICK_REPLY", text })) }] : []),
+    ],
   };
 }
 

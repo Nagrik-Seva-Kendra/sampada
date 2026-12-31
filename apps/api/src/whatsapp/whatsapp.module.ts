@@ -11,8 +11,9 @@ import { SelfCheckController } from "./self-check.controller.js";
 import { SelfCheckService } from "./self-check.service.js";
 import { StaffModeService } from "./staff-mode.service.js";
 import { RegistryJobsService } from "./registry-jobs.service.js";
-import { AppCallController } from "./app-call.controller.js";
-import { AppCallService } from "./app-call.service.js";
+import { AppDoorController } from "./app-door.controller.js";
+import { AppDoorService } from "./app-door.service.js";
+import { AppWorkService } from "./app-work.service.js";
 import { CallbackService } from "./callback.service.js";
 import { FollowUpService } from "./followup.service.js";
 import { ArchiveCopyService } from "./archive-copy.service.js";
@@ -49,7 +50,7 @@ import { WhatsappService } from "./whatsapp.service.js";
 
 @Module({
   imports: [TasksModule, WaMessagingModule, AttendanceModule, ColonyModule],
-  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController, DraftPayController, MunshiOrderController, AppCallController, SelfCheckController],
+  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController, DraftPayController, MunshiOrderController, AppDoorController, SelfCheckController],
   providers: [
     WhatsappService,
     WhatsappBootstrapService,
@@ -59,7 +60,8 @@ import { WhatsappService } from "./whatsapp.service.js";
     BotDraftService,
     DraftPayService,
     MunshiOrderService,
-    AppCallService,
+    AppDoorService,
+    AppWorkService,
     SelfCheckService,
     DeedExtractorService,
     GuidelineLookupService,

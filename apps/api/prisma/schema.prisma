@@ -934,6 +934,88 @@ model CallbackRequest {
   @@index([organizationId, status])
 }
 
+/// A licensed service provider who gets the customers of his district from the calculator app (app-work.service.ts).
+model AppProvider {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// Short per-organization number, for the owner's "वेंडर 12 हाँ".
+  number         Int
+  /// His account in the app, and the WhatsApp number that he has proved there with an OTP (91XXXXXXXXXX).
+  account        String
+  phone          String
+  name           String
+  firm           String?
+  /// writer | vendor
+  role           String
+  licence        String
+  /// District key of the app ("bhopal").
+  district       String
+  /// WAIT (the owner has not decided) | OK | NO
+  status         String    @default("WAIT")
+  /// He wants no customers for now.
+  paused         Boolean   @default(false)
+  /// His customers' stars together and how many gave them, since starsFrom.
+  starSum        Int       @default(0)
+  starCount      Int       @default(0)
+  /// Stars before this do not count any more (the owner has let him in again).
+  starsFrom      DateTime?
+  /// The owner was told that his stars are too low.
+  lowAt          DateTime?
+  decidedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([organizationId, number])
+  @@unique([organizationId, account])
+  @@index([organizationId, district, status])
+  @@index([phone])
+}
+
+/// "मुझे कॉल कीजिए" of a customer whose district has service providers. Number and name are blanked after 60 days.
+model AppLead {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// The customer's account in the app.
+  account        String
+  phone          String
+  name           String?
+  district       String
+  /// now | evening | morning, and the day meant ("YYYY-MM-DD", India).
+  wish           String
+  wishDay        String
+  /// What it is about, as he saw it: "1,000 वर्ग फुट प्लॉट", the place, the registry's cost.
+  what           String
+  place          String
+  cost           Int?
+  /// OPEN | FULL | OFFICE (nobody took it: NSK calls) | CLOSED
+  status         String    @default("OPEN")
+  /// How many were told in the first round; when; when those with fewer stars were told too.
+  told           Int       @default(0)
+  toldAt         DateTime?
+  secondAt       DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, district, status])
+  @@index([organizationId, account])
+  @@index([status, createdAt])
+}
+
+/// One of the three places: a service provider who does it, and the customer's stars for him.
+model AppLeadTake {
+  id         String    @id @default(cuid())
+  leadId     String
+  providerId String
+  /// 1..3
+  seat       Int
+  /// 1..5; 0 = "never called" (counts as one star); null = not given yet.
+  stars      Int?
+  starsAt    DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([leadId, seat])
+  @@unique([leadId, providerId])
+  @@index([providerId, createdAt])
+}
+
 /// Owner-editable follow-up rule per kind (agreement | mortgage | patta | sale): text, days, on/off.
 model FollowUpRule {
   id             String  @id @default(cuid())

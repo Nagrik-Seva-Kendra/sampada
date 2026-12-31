@@ -13,6 +13,7 @@ import { DraftPayService } from "./draft-pay.service.js";
 import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
 import { munshiRefIn } from "./munshi-order.js";
+import { AppWorkService } from "./app-work.service.js";
 import { MunshiOrderService } from "./munshi-order.service.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
 import { pinText } from "./geo-tag.js";
@@ -67,6 +68,7 @@ export class WhatsappService {
     @Optional() private readonly tongues?: TongueService,
     @Optional() private readonly pay?: DraftPayService,
     @Optional() private readonly orders?: MunshiOrderService,
+    @Optional() private readonly work?: AppWorkService,
   ) {
     // An answer that has to be looked up takes some seconds: he is told at once.
     this.front.looking = async (phone) => this.send(phone, [LOOKING], this.tongueFor(phone));
@@ -158,6 +160,13 @@ export class WhatsappService {
     if (tapped) msg = { ...msg, type: "text", text: { body: tapped } };
     // Opens the 24h window in which the office may send free-form text (status updates ...).
     await this.outbox.touchContact(from).catch((e) => this.log.warn(`window update failed: ${e?.code ?? e?.name ?? "error"}`));
+    // Customers of the calculator app: the owner lets a service provider in, a provider says "मैं करूँगा" (app-work.service.ts).
+    const work = this.work ? await this.appWork(msg, from) : null;
+    if (work) {
+      await this.send(from, work);
+      this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=app-work`);
+      return;
+    }
     // The owner's numbers: a to-do assistant, unless testing the customer flow ("ग्राहक मोड").
     if (this.owner.isOwner(from)) {
       const body = msg.type === "text" ? String(msg.text?.body ?? "") : "";
@@ -327,6 +336,15 @@ export class WhatsappService {
         this.log.log(`message ${msg.id} from ${maskPhone(from)} type=${msg.type} route=unsupported replies=${replies.length}${replies.length ? "" : " silent=repeat-suppressed"}`);
       }
     }
+  }
+
+  /** A button of app-work (also under a template: type "button"), a provider's or the owner's words about it. null = not that. */
+  private async appWork(msg: any, from: string): Promise<string[] | null> {
+    const id = msg.type === "interactive" ? msg.interactive?.button_reply?.id : msg.type === "button" ? msg.button?.payload : null;
+    if (id) return this.work!.button(from, String(id));
+    const text = msg.type === "text" ? String(msg.text?.body ?? "") : "";
+    if (!text || text.length > 60) return null;
+    return (this.owner.isOwner(from) ? await this.work!.ownerText(text) : null) ?? (await this.work!.providerText(from, text));
   }
 
   // ---------- the owner's own questions ----------

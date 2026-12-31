@@ -33,6 +33,8 @@ export interface WaTemplateDef {
   body: string;
   /** One example value per variable, required by Meta for review. */
   example: string[];
+  /** Buttons under it (at most 20 characters each): a tap comes back as an answer. */
+  buttons?: string[];
 }
 
 /**
@@ -141,6 +143,15 @@ export const WA_TEMPLATES = {
     category: "UTILITY",
     body: "नमस्ते, अनुरोध नंबर {{1}} का काम पूरा हुआ। नागरिक सेवा केंद्र की सेवा कैसी लगी? 1 से 5 में जवाब दें। धन्यवाद।",
     example: ["AB12CD"],
+  },
+  /** A customer of the calculator app, for a service provider of his district (app-work.service.ts). */
+  appLead: {
+    name: "app_lead_v1",
+    language: "hi",
+    category: "UTILITY",
+    body: "नमस्ते {{1}}, {{2}} में एक ग्राहक ने रजिस्ट्री के काम के लिए कॉल माँगी है: {{3}}। यह काम लेना हो तो नीचे का बटन दबाएँ, या NSK Registry Saathi ऐप में ग्राहक खोलें। धन्यवाद।",
+    example: ["रमेश", "भोपाल", "1,000 वर्ग फुट प्लॉट, कोलार रोड"],
+    buttons: ["मैं करूँगा"],
   },
 } as const satisfies Record<string, WaTemplateDef>;
 

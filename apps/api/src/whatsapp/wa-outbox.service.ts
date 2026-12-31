@@ -15,6 +15,8 @@ export interface TemplateCall {
   name: string;
   language: string;
   params: string[];
+  /** What a tap on each of the template's buttons sends back (WaTemplateDef.buttons). */
+  buttons?: string[];
 }
 
 export interface OutboundMessage {
@@ -57,7 +59,7 @@ export function fillTemplate(def: Pick<WaTemplateDef, "body">, params: string[])
   return def.body.replace(/\{\{(\d+)\}\}/g, (_, n) => params[Number(n) - 1] ?? "");
 }
 
-/** Graph "components" for a body-only template. Parameters may not contain newlines/tabs or 4+ spaces (Meta rule). */
+/** Graph "components" of a template: its words, and what its buttons send back. Parameters may not contain newlines/tabs or 4+ spaces (Meta rule). */
 export function templatePayload(t: TemplateCall) {
   return {
     name: t.name,
@@ -67,6 +69,7 @@ export function templatePayload(t: TemplateCall) {
         type: "body",
         parameters: t.params.map((p) => ({ type: "text", text: p.replace(/[\n\t]+/g, " ").replace(/ {4,}/g, "   ") || "-" })),
       },
+      ...(t.buttons ?? []).map((payload, i) => ({ type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload }] })),
     ],
   };
 }
