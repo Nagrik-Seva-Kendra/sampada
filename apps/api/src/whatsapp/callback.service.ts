@@ -30,9 +30,13 @@ export class CallbackService {
     private readonly outbox: WaOutboxService,
   ) {}
 
-  /** From the bot: assigned to whoever handles the customer's latest request (if any). */
+  /**
+   * From the bot: assigned to whoever handles the customer's latest request (if any). `staffPhone`: work that belongs to
+   * one man of the office (the geo tag): it is his in the list when that number is on the Team page, and he is told either way.
+   */
   async create(input: {
     phone: string;
+    staffPhone?: string | null;
     customerName?: string | null;
     preferredAt: Date | null;
     preferredText: string | null;
@@ -45,6 +49,8 @@ export class CallbackService {
       orderBy: { createdAt: "desc" },
       select: { id: true, assigneeId: true, customerName: true },
     });
+    const own = normalizePhone(input.staffPhone);
+    const man = own && (await this.prisma.user.findFirst({ where: { mobile: { endsWith: own.slice(-10) } }, select: { id: true } }).catch(() => null));
     let row: any = null;
     for (let i = 0; i < 5 && !row; i++) {
       const last = await this.prisma.callbackRequest.findFirst({ where: { organizationId }, orderBy: { number: "desc" }, select: { number: true } });
@@ -59,7 +65,7 @@ export class CallbackService {
             preferredText: input.preferredText?.slice(0, 200) ?? null,
             purpose: input.purpose.slice(0, 500),
             source: input.source,
-            assigneeId: req?.assigneeId ?? null,
+            assigneeId: (man ? man.id : null) ?? req?.assigneeId ?? null,
             draftIntakeId: req?.id ?? null,
           },
         });
@@ -68,14 +74,15 @@ export class CallbackService {
       }
     }
     this.log.log(`call-back #${row.number} from ${maskPhone(input.phone)} (${input.source})`);
-    await this.alert(row);
+    await this.alert(row, own);
     return { number: row.number };
   }
 
-  private async alert(row: any): Promise<void> {
+  private async alert(row: any, own: string | null = null): Promise<void> {
     const when = row.preferredAt ? whenHi(row.preferredAt, new Date()) : "जल्द से जल्द";
     const text = `📞 कॉल बैक #${row.number}: ${row.customerName ?? "ग्राहक"} (+${row.phone}) — ${when}। काम: ${row.purpose}`;
     const to = new Set(ownerNumbers());
+    if (own) to.add(own);
     if (row.assigneeId) {
       const u = await this.prisma.user.findFirst({ where: { id: row.assigneeId }, select: { mobile: true } });
       const p = normalizePhone(u?.mobile);

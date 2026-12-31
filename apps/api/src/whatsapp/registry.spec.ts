@@ -113,15 +113,15 @@ describe("registry questions in the bot", () => {
   });
 
   it("geo-tag message: contact, wa.me link and fee from config; app link only when set", () => {
-    const text = geoTagAsk({ contact: "7222901063", fee: 251, appUrl: null });
+    const text = geoTagAsk({ contact: "9876500099", name: "रमेश", fee: 499, appUrl: null });
     expect(text).toContain("1. खुद — संपदा 2.0 ऐप से फ़ोटो लें\n");
-    expect(text).toContain("शुल्क ₹251, अभी सिर्फ़ ग्वालियर शहर की संपत्ति के लिए");
-    expect(text).toContain("https://wa.me/917222901063");
+    expect(text).toContain("शुल्क ₹499, अभी सिर्फ़ ग्वालियर शहर की संपत्ति के लिए। भुगतान सिर्फ़ ऑनलाइन, नकद नहीं। संपर्क: रमेश (9876500099), WhatsApp:");
+    expect(text).toContain("https://wa.me/919876500099");
     expect(text).not.toContain("http://");
     vi.stubEnv("GEOTAG_FEE", "300");
     vi.stubEnv("GEOTAG_APP_URL", "https://example.gov.in/sampada");
     const d = registryAnswer("GEOTAG", { regRulesShown: true }, "2", TODAY, r);
-    expect(d.replies[0]).toContain("(₹300)");
+    expect(d.replies[0]).toContain("(₹300, भुगतान सिर्फ़ ऑनलाइन, नकद नहीं)");
     expect(geoTagAsk(geoTagConfig())).toContain("(ऐप: https://example.gov.in/sampada)");
   });
 

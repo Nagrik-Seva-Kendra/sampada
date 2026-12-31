@@ -20,7 +20,27 @@ import { AnswerAllService } from "./answer-all.service.js";
 import { answerAllFor, asksWho, lawAsk, type Tongue, tongueOf, whoIAm } from "./law-answer.js";
 import { asksOffice, forAssistant } from "./rule-or-ask.js";
 import { TongueService } from "./tongue.service.js";
-import { GEO, GEO_PLACE_ASK, GEO_WHEN_ASK, geoPlaceIn, geoTagAt, geoTagConfig, geoTagDone, geoTagFee, geoTagNotHere, geoTagStart, isPin, wantsGeoTag } from "./geo-tag.js";
+import { asksHowToPay, type DraftPay, qrPng, readsPaid, upiUrl } from "./draft-pay.js";
+import { DraftPayService } from "./draft-pay.service.js";
+import {
+  GEO,
+  GEO_PAID_THANKS,
+  GEO_PIN_THANKS,
+  GEO_PLACE_ASK,
+  GEO_WHEN_ASK,
+  geoPaidAlert,
+  geoPayWays,
+  geoPinAlert,
+  geoPlaceIn,
+  geoTagAt,
+  geoTagConfig,
+  geoTagDone,
+  geoTagFee,
+  geoTagNotHere,
+  geoTagStart,
+  isPin,
+  wantsGeoTag,
+} from "./geo-tag.js";
 import { ASK_AWAY, asksToAsk, faqAnswer, GUIDE_MEANING_TEXT, isGuideMeaning, looksLikeQuestion, QUESTION_FORWARDED } from "./customer-faq.js";
 import { CLOSED_TEXT, fullPhone, isClose, isOfficeInfo, isThanks, officeInfoText, THANKS_TEXT } from "./chat-words.js";
 import { type AppMessage, readAppMessage } from "./app-link.js";
@@ -138,13 +158,22 @@ type State =
   /** A cost was answered: one thing changed ("कॉर्नर है", "30 लाख") works it out again, "1" starts its draft. */
   | { mode: "done"; at: number; doc: CostDoc; note: string; guide?: GuideState | null; loan?: LoanSum | null }
   | { mode: "call"; step: "CHOICE" }
-  /** The property's geo tag, done by the office (geo-tag.ts): where it is, then the day. */
+  /** The property's geo tag, done by the office (geo-tag.ts): where it is, then the day; then its money is awaited for a day. */
   | { mode: "geotag"; step: "PLACE"; at: number }
   | { mode: "geotag"; step: "WHEN"; at: number; place: string }
+  | GeoMoney
   | { mode: "callback"; step: "WHEN" }
   | { mode: "callback"; step: "PURPOSE"; at: string | null; atText: string | null }
   | DraftState
   | null;
+interface GeoMoney {
+  mode: "geotag";
+  step: "PAY";
+  at: number;
+  place: string;
+  /** The request's number in the office's list. */
+  number: number;
+}
 /** "draft bana doge sansodhan ka": the papers, his own words and the language are awaited (draft-talk.ts). */
 interface DraftState extends DraftTalk {
   mode: "draft";
@@ -207,6 +236,7 @@ export class FrontDoorService {
     @Optional() private readonly ai?: AiChatService,
     @Optional() private readonly all?: AnswerAllService,
     @Optional() private readonly tongues?: TongueService,
+    @Optional() private readonly pay?: DraftPayService,
   ) {}
 
   /** The last question this number asked the assistant, with its answer (the owner corrects it with "सही जवाब: ..."). */
@@ -344,7 +374,8 @@ export class FrontDoorService {
       const r = await this.geoTagTurn(phone, state, text, now);
       if (r) return r;
       if (r === null) state = null;
-    } else if (wantsGeoTag(text) && (!state || state.mode === "done")) return this.geoTag(phone, null, text, now);
+    }
+    if (wantsGeoTag(text) && (!state || state.mode === "done")) return this.geoTag(phone, null, text, now);
     // "दान पत्र पर इनकम टैक्स कितना लगेगा" is not the deed's cost, and a question in the middle of others is a
     // question: answered from the law book, and what was asked before stays open.
     const every = answerAllFor(phone);
@@ -906,6 +937,7 @@ export class FrontDoorService {
 
   /** One message inside the geo tag's talk. undefined: a question or "cancel", for the usual answers; null: he has left it. */
   private async geoTagTurn(phone: string, state: Extract<NonNullable<State>, { mode: "geotag" }>, text: string, now: Date): Promise<FrontReply | null | undefined> {
+    if (state.step === "PAY") return this.geoMoneyTurn(phone, state, text, now);
     if (isClose(text)) return undefined;
     if (state.step === "PLACE" && isPin(text)) return this.geoTag(phone, state, text, now);
     const bareNo = /^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text));
@@ -921,15 +953,17 @@ export class FrontDoorService {
   }
 
   /** The property's place, then the day; the office gets it as a call-back with its number. */
-  private async geoTag(phone: string, state: Extract<NonNullable<State>, { mode: "geotag" }> | null, text: string, now: Date): Promise<FrontReply> {
+  private async geoTag(phone: string, state: Exclude<Extract<NonNullable<State>, { mode: "geotag" }>, GeoMoney> | null, text: string, now: Date): Promise<FrontReply> {
     const v = text.replace(/\s+/g, " ").trim();
     if (state?.step === "WHEN") {
       if (v.length < 2) return { replies: [GEO_WHEN_ASK], route: "geotag" };
       const at = parseDue(normDigits(v), now);
       const purpose = `जियो-टैग (₹${geoTagConfig().fee}): ${state.place}`;
-      const cb = await this.callbacks.create({ phone, preferredAt: at && at > now ? at : null, preferredText: v.slice(0, 100), purpose, source: "whatsapp" });
-      await this.setContact(phone, { state: null });
-      return { replies: [geoTagDone(cb.number, state.place, v.slice(0, 100))], route: "geotag", force: true };
+      const cb = await this.callbacks.create({ phone, staffPhone: geoTagConfig().contact, preferredAt: at && at > now ? at : null, preferredText: v.slice(0, 100), purpose, source: "whatsapp" });
+      const money: GeoMoney = { mode: "geotag", step: "PAY", at: now.getTime(), place: state.place, number: cb.number };
+      const ways = await this.geoWays();
+      await this.setContact(phone, { state: ways ? money : null });
+      return { replies: await this.geoAsk(phone, money, ways, geoTagDone(cb.number, state.place, v.slice(0, 100))), route: "geotag", force: true };
     }
     const place = state ? v : geoPlaceIn(text);
     if (!place || place.length < 3) {
@@ -944,6 +978,63 @@ export class FrontDoorService {
     }
     await this.setContact(phone, { state: { mode: "geotag", step: "WHEN", at: now.getTime(), place: place.slice(0, 300) } });
     return { replies: [state ? GEO_WHEN_ASK : `${geoTagStart(place)}\n\n${GEO_WHEN_ASK}`], route: "geotag", force: true };
+  }
+
+  // The geo tag is paid online only: the QR goes with the request's number. The bot never says that the money has come;
+  // the owner is told what the customer says, and looks into his account.
+
+  /** The office's UPI ID as for a draft, with the geo tag's price; null while the owner has given none. */
+  private async geoWays(): Promise<DraftPay | null> {
+    const p = await this.pay?.settings().catch(() => null);
+    return p?.upi ? { ...p, price: geoTagConfig().fee } : null;
+  }
+
+  /** `first` with the QR above it; what is still to be sent as text when the picture did not go. */
+  private async geoAsk(phone: string, s: GeoMoney, p: DraftPay | null, first = ""): Promise<string[]> {
+    if (!p?.upi) return [first];
+    const words = (qr: boolean) => [first, geoPayWays(p.upi!, p.payee, qr)].filter(Boolean).join("\n\n");
+    const qr = qrPng(upiUrl(p, String(s.number), `Geo tag ${s.number}`));
+    return (await this.outbox.sendPicture(phone, qr, "image/png", "upi-qr.png", words(true)).catch(() => false)) ? [] : [words(false)];
+  }
+
+  /** null: not about it, for the usual answers (it stays open for a day). */
+  private async geoMoneyTurn(phone: string, s: GeoMoney, text: string, now: Date): Promise<FrontReply | null> {
+    if (now.getTime() - s.at > TALK_MS || isClose(text)) {
+      await this.setContact(phone, { state: null });
+      return null;
+    }
+    const say = (replies: string[]): FrontReply => ({ replies, route: "geotag", force: true });
+    if (isPin(text)) {
+      const pin = geoPinAlert(s.number, fullPhone(phone), text.trim().slice(0, 300));
+      await this.outbox.alertOwners(pin).catch(() => 0);
+      await this.outbox.deliverDirect(`91${geoTagConfig().contact}`, pin, null).catch(() => null);
+      return say([GEO_PIN_THANKS]);
+    }
+    const paid = readsPaid(text, now, true);
+    if (paid) return say(await this.geoPaid(phone, s, paid.utr, null));
+    return asksHowToPay(text) ? say(await this.geoAsk(phone, s, await this.geoWays())) : null;
+  }
+
+  /** A photo from somebody who has just been given the QR of a geo tag: his payment's screenshot. null = not awaited. */
+  async geoPhoto(phone: string, file: IncomingFile, caption: string, now = new Date()): Promise<string[] | null> {
+    const s = ((await this.prisma.waContact.findUnique({ where: { phone } }))?.state as State) ?? null;
+    if (s?.mode !== "geotag" || s.step !== "PAY" || now.getTime() - s.at > TALK_MS) return null;
+    const paid = readsPaid(caption, now);
+    if (!file.mime.startsWith("image/") && !paid) return null;
+    return this.geoPaid(phone, s, paid?.utr ?? null, file);
+  }
+
+  private async geoPaid(phone: string, s: GeoMoney, utr: string | null, file: IncomingFile | null): Promise<string[]> {
+    const text = geoPaidAlert(s.number, s.place, fullPhone(phone), utr, !!file);
+    if (file) {
+      let seen = 0;
+      for (const to of await this.outbox.ownerNumbers(this.orgId)) if (await this.outbox.sendPicture(to, file.buf, file.mime, "payment.jpg", text).catch(() => false)) seen++;
+      if (!seen) await this.outbox.alertOwners(geoPaidAlert(s.number, s.place, fullPhone(phone), utr, false)).catch(() => 0);
+      await deleteMedia(file.key).catch(() => this.log.warn("payment picture not deleted"));
+    } else await this.outbox.alertOwners(text).catch(() => 0);
+    await this.setContact(phone, { state: null });
+    this.log.log(`geo tag ${s.number}: customer says paid (${file ? "picture" : utr ? "number" : "words"})`);
+    return [GEO_PAID_THANKS];
   }
 
   private async hours() {

@@ -293,9 +293,10 @@ export class WhatsappService {
         const file = await this.downloadMedia(media.id, media.filename);
         const busy = await this.intake.hasActive(from);
         const viaCost = busy ? null : await this.front.handleDocument(from, file);
-        // Asked for his draft's fee and nothing else open: the picture is most likely the payment's screenshot.
+        // Asked for his draft's fee, or for the geo tag's, and nothing else open: the picture is most likely the payment's screenshot.
         const says = String(media.caption ?? "");
-        const viaPay = viaCost || (busy && !readsPaid(says, new Date())) ? null : ((await this.pay?.customerFile(from, file, says)) ?? null);
+        const viaPay =
+          viaCost || (busy && !readsPaid(says, new Date())) ? null : ((await this.front.geoPhoto(from, file, says)) ?? (await this.pay?.customerFile(from, file, says)) ?? null);
         let replies = viaCost ? viaCost.replies : (viaPay ?? (await this.intake.handleDocument(ctx, file, says)));
         if (!viaCost && !viaPay) await this.linkTask(from);
         if (this.pay) replies = await this.pay.priced(replies);

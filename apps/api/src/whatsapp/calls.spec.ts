@@ -227,6 +227,16 @@ describe("call-backs on the web", () => {
     expect(done).toMatchObject({ status: "DONE", doneNote: "बात हो गई", doneByName: "Rahul B" });
     expect((await emp.list()).newCount).toBe(0);
   });
+
+  it("work of one man of the office (the geo tag): his in the list when his number is on the Team page, and he is told either way", async () => {
+    const a = svc("OWNER");
+    await a.s.create({ phone: PHONE, staffPhone: "9876500099", preferredAt: null, preferredText: null, purpose: "जियो-टैग", source: "whatsapp" });
+    expect(a.outbox.deliverDirect.mock.calls.map((c: any) => c[0]).sort()).toEqual(["919000000001", "919876500099"]);
+    await a.prisma.user.create({ data: { id: "u-geo", fname: "Ramesh", lname: "K", mobile: "+91 98765 00099".replace(/\s/g, "") } });
+    await a.s.create({ phone: PHONE, staffPhone: "9876500099", preferredAt: null, preferredText: null, purpose: "जियो-टैग", source: "whatsapp" });
+    expect(a.outbox.deliverDirect).toHaveBeenCalledTimes(4); // not twice to him
+    expect((await a.s.list()).data.map((c) => c.assigneeName)).toEqual([null, "Ramesh K"]);
+  });
 });
 
 describe("follow-ups", () => {

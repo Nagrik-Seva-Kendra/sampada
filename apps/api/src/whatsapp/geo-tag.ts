@@ -1,22 +1,31 @@
 import { detectDistrict } from "./guideline/districts.js";
 
 /**
- * The property's geo tag for SAMPADA 2.0, done by the office for a fee (the owner, 27-12-2026): Rs 251 a property, for
- * now only in Gwalior town; the rest of the district comes later (REST_OF_DISTRICT, NEAR_KM). Pure: the words and the
- * place; the talk itself -- where, then when -- is kept in front-door.service.ts.
+ * The property's geo tag for SAMPADA 2.0, done by the office for a fee (the owner, 31-12-2026): Rs 499 a property, paid
+ * online only, never in cash. For now only in Gwalior town (REST_OF_DISTRICT, NEAR_KM); all 52 districts are to follow,
+ * and everybody is told so. One man of the office does it, and his number is given to whoever asks. Pure: the words and
+ * the place; the talk itself -- where, when, then the money -- is kept in front-door.service.ts.
  */
 export interface GeoTagConfig {
   contact: string;
+  /** Who answers at that number; "" = not said. */
+  name: string;
   fee: number;
   appUrl: string | null;
 }
-const FEE = 251;
+const FEE = 499;
+const CONTACT = "7880182190";
+const NAME = "पवन लोधी";
 export function geoTagConfig(): GeoTagConfig {
-  const contact = (process.env.GEOTAG_CONTACT ?? "7222901063").replace(/\D/g, "").slice(-10) || "7222901063";
+  const contact = (process.env.GEOTAG_CONTACT ?? CONTACT).replace(/\D/g, "").slice(-10) || CONTACT;
   const fee = Number(process.env.GEOTAG_FEE ?? FEE);
   const appUrl = process.env.GEOTAG_APP_URL?.trim();
-  return { contact, fee: Number.isFinite(fee) && fee >= 0 ? fee : FEE, appUrl: appUrl && /^https:\/\//.test(appUrl) ? appUrl : null };
+  // Another number set on the server belongs to somebody else: his name has to be set with it.
+  const name = process.env.GEOTAG_NAME?.trim().slice(0, 60) || (contact === CONTACT ? NAME : "");
+  return { contact, name, fee: Number.isFinite(fee) && fee >= 0 ? fee : FEE, appUrl: appUrl && /^https:\/\//.test(appUrl) ? appUrl : null };
 }
+/** "पवन लोधी (78...)", or the number alone. */
+export const geoTagWho = (c = geoTagConfig()): string => (c.name ? `${c.name} (${c.contact})` : c.contact);
 
 /** "geo tag", "jio tag", "जियो टैग". */
 export const GEO = /जियो|जिओ|जीओ|(?<![a-z])(?:geo|jio|jiyo)\s*-?\s*tag|geotag/i;
@@ -63,12 +72,15 @@ export function geoTagAt(place: string): "town" | "district" | "far" {
 
 const SELF = (c: GeoTagConfig) => `खुद भी कर सकते हैं: संपत्ति पर खड़े होकर संपदा 2.0 ऐप से फ़ोटो लें${c.appUrl ? ` (${c.appUrl})` : ""}।`;
 
-const FEE_LINE = (c: GeoTagConfig) => `शुल्क: ₹${c.fee} प्रति संपत्ति। यह ऑफिस का शुल्क है, सरकारी फ़ीस नहीं।`;
+/** How it is paid: the owner takes no cash for it. */
+export const GEO_ONLINE = "भुगतान सिर्फ़ ऑनलाइन, नकद नहीं।";
+const SOON = "मध्य प्रदेश के सभी 52 ज़िलों में जल्द शुरू होगी।";
+const FEE_LINE = (c: GeoTagConfig) => `शुल्क: ₹${c.fee} प्रति संपत्ति, ${GEO_ONLINE} यह ऑफिस का शुल्क है, सरकारी फ़ीस नहीं।`;
 const OFFER = (c: GeoTagConfig) => ["📍 संपत्ति का जियो-टैग हम करवा देंगे। हमारा स्टाफ संपत्ति पर जाकर कर देगा।", FEE_LINE(c)];
 export const GEO_PLACE_ASK = "संपत्ति कहाँ है? पता लिखें, या WhatsApp से लोकेशन भेजें।";
 /** The offer; the place is asked for, or repeated when the message had it (the calculator app's). */
 export const geoTagStart = (place: string | null = null, c = geoTagConfig()): string =>
-  [...OFFER(c), "यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है।", place ? `संपत्ति: ${place}` : GEO_PLACE_ASK].join("\n");
+  [...OFFER(c), `यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है, ${SOON}`, `संपर्क: ${geoTagWho(c)}`, "", place ? `संपत्ति: ${place}` : GEO_PLACE_ASK].join("\n");
 /** "kitna lagega" in the middle of the talk. */
 export const geoTagFee = (c = geoTagConfig()): string => FEE_LINE(c);
 
@@ -77,8 +89,8 @@ export const GEO_WHEN_ASK = 'स्टाफ कब आए? दिन और स
 export const geoTagNotHere = (at: "district" | "far", c = geoTagConfig()): string =>
   [
     at === "far"
-      ? "जियो-टैग की यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है, आपकी संपत्ति के ज़िले में नहीं।"
-      : "जियो-टैग की यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है। आपकी बात ऑफिस को बता दी है, वहाँ जाना हो सका तो स्टाफ आपको कॉल करेगा।",
+      ? `जियो-टैग की यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है, आपकी संपत्ति के ज़िले में नहीं। ${SOON}`
+      : `जियो-टैग की यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है। ${SOON}\nआपकी बात ऑफिस को बता दी है, वहाँ जाना हो सका तो स्टाफ आपको कॉल करेगा।`,
     SELF(c),
   ].join("\n");
 
@@ -87,14 +99,34 @@ export const geoTagDone = (number: number, place: string, when: string, c = geoT
     `✅ जियो-टैग का अनुरोध दर्ज हो गया (नंबर ${number})।`,
     `संपत्ति: ${place}`,
     `समय: ${when}`,
-    `शुल्क: ₹${c.fee}`,
-    "आने से पहले हमारा स्टाफ आपको कॉल करेगा।",
+    `शुल्क: ₹${c.fee}, ${GEO_ONLINE}`,
+    c.name ? `आने से पहले ${geoTagWho(c)} आपको कॉल करेंगे।` : "आने से पहले हमारा स्टाफ आपको कॉल करेगा।",
   ].join("\n");
+
+/** Below the request: how to send the money. `qr`: these words stand under the QR picture. */
+export const geoPayWays = (upi: string, payee: string | null, qr: boolean, c = geoTagConfig()): string =>
+  [
+    ...(qr ? [`₹${c.fee} भेजने के लिए यह QR किसी भी UPI ऐप से स्कैन करें, या इस UPI ID पर भेजें: ${upi}`] : [`₹${c.fee} इस UPI ID पर भेजें: ${upi}`]),
+    ...(payee ? [`ऐप में नाम ${payee} दिखेगा।`] : []),
+    "भेज कर उसका स्क्रीनशॉट या UTR नंबर यहीं भेज दें।",
+  ].join("\n");
+export const GEO_PAID_THANKS = "धन्यवाद 🙏 ऑफिस को बता दिया है। जियो-टैग तय समय पर हो जाएगा।";
+export const GEO_PIN_THANKS = "धन्यवाद, लोकेशन स्टाफ को भेज दी है।";
+/** For the owner: only he sees his account. */
+export const geoPaidAlert = (number: number, place: string, customer: string, utr: string | null, picture: boolean, c = geoTagConfig()): string =>
+  [
+    picture ? `💰 जियो-टैग (नंबर ${number}): ग्राहक ${customer} ने ₹${c.fee} के लिए यह फ़ोटो भेजी।` : `💰 जियो-टैग (नंबर ${number}): ग्राहक ${customer} ने बताया कि ₹${c.fee} भेज दिए।`,
+    ...(utr ? [`UTR: ${utr}`] : []),
+    `संपत्ति: ${place.slice(0, 200)}`,
+    "अपने खाते में ज़रूर देख लें।",
+  ].join("\n");
+export const geoPinAlert = (number: number, customer: string, pin: string): string => `📍 जियो-टैग (नंबर ${number}): ग्राहक ${customer} ने संपत्ति की लोकेशन भेजी।\n${pin}`;
 
 /** The answer to a question about it. */
 export const geoTagAnswer = (c = geoTagConfig()): string =>
   [
     "संपदा 2.0 में रजिस्ट्री के लिए संपत्ति का जियो-टैग (जगह के निशान वाली फ़ोटो) ज़रूरी है।",
-    `• हमसे करवाएँ: ₹${c.fee} प्रति संपत्ति, अभी सिर्फ़ ग्वालियर शहर में। करवाने के लिए "जियो-टैग करवाना है" लिखें, या ${c.contact} पर बात करें।`,
+    `• हमसे करवाएँ: ₹${c.fee} प्रति संपत्ति। ${GEO_ONLINE} करवाने के लिए "जियो-टैग करवाना है" लिखें, या ${geoTagWho(c)} से बात करें।`,
     `• खुद करें: संपत्ति पर खड़े होकर संपदा 2.0 ऐप से फ़ोटो लें${c.appUrl ? ` (${c.appUrl})` : ""}`,
+    `हमारी यह सुविधा अभी सिर्फ़ ग्वालियर शहर में है, ${SOON}`,
   ].join("\n");

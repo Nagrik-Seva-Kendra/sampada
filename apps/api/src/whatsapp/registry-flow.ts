@@ -1,4 +1,4 @@
-import { geoTagConfig } from "./geo-tag.js";
+import { GEO_ONLINE, geoTagConfig, geoTagWho } from "./geo-tag.js";
 import {
   addDay,
   checkRegistryDate,
@@ -89,7 +89,7 @@ export function geoTagAsk(c = geoTagConfig()): string {
   return [
     "संपत्ति का जियो-टैग कैसे करवाना चाहेंगे? नंबर लिखें:",
     `1. खुद — संपदा 2.0 ऐप से फ़ोटो लें${c.appUrl ? ` (ऐप: ${c.appUrl})` : ""}`,
-    `2. ऑफिस स्टाफ से — शुल्क ₹${c.fee}, अभी सिर्फ़ ग्वालियर शहर की संपत्ति के लिए। संपर्क: ${c.contact} (https://wa.me/91${c.contact})`,
+    `2. ऑफिस स्टाफ से — शुल्क ₹${c.fee}, अभी सिर्फ़ ग्वालियर शहर की संपत्ति के लिए। ${GEO_ONLINE} संपर्क: ${geoTagWho(c)}, WhatsApp: https://wa.me/91${c.contact}`,
   ].join("\n");
 }
 
@@ -205,7 +205,7 @@ export function registryAnswer(step: RegistryStep, data: any, raw: string, today
   const c = geoTagConfig();
   return {
     data: d,
-    replies: [mode === "STAFF" ? `ठीक है, जियो-टैग के लिए स्टाफ आपसे संपर्क करेगा (₹${c.fee})।` : "ठीक है, जियो-टैग फ़ोटो आप संपदा 2.0 ऐप से लेंगे।"],
+    replies: [mode === "STAFF" ? `ठीक है, जियो-टैग के लिए ${c.name ? `${geoTagWho(c)} आपसे संपर्क करेंगे` : "स्टाफ आपसे संपर्क करेगा"} (₹${c.fee}, ${GEO_ONLINE.replace(/।$/, "")})।` : "ठीक है, जियो-टैग फ़ोटो आप संपदा 2.0 ऐप से लेंगे।"],
     done: true,
   };
 }

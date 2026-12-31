@@ -183,9 +183,9 @@ export function withFee(reply: string, p: DraftPay): string {
 const API = (env: NodeJS.ProcessEnv = process.env) => (env.PUBLIC_API_URL || "https://api.nsk.mpe-registry.com/api/v1").replace(/\/+$/, "");
 export const payLink = (ref: string): string => `${API()}/pay/${ref}`;
 
-/** What a UPI app opens: whom to pay, how much, for which request. */
-export const upiUrl = (p: DraftPay, ref: string): string =>
-  `upi://pay?${[["pa", p.upi ?? ""], ["pn", p.payee ?? p.name], ["am", p.price.toFixed(2)], ["cu", "INR"], ["tn", `Draft ${ref}`]].map(([k, v]) => `${k}=${encodeURIComponent(v!).replace(/%40/g, "@")}`).join("&")}`;
+/** What a UPI app opens: whom to pay, how much, for which request (`note`: what the payment says it is for). */
+export const upiUrl = (p: DraftPay, ref: string, note = `Draft ${ref}`): string =>
+  `upi://pay?${[["pa", p.upi ?? ""], ["pn", p.payee ?? p.name], ["am", p.price.toFixed(2)], ["cu", "INR"], ["tn", note]].map(([k, v]) => `${k}=${encodeURIComponent(v!).replace(/%40/g, "@")}`).join("&")}`;
 
 /** With the QR picture the text is its caption (WhatsApp: at most 1024 characters). */
 export function askMoneyText(p: DraftPay, ref: string, kind: string, qr = true): string {
