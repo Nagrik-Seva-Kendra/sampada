@@ -1,5 +1,6 @@
 import { DEFAULT_OFFICE_FEES } from "@sampada/shared";
 import { describe, expect, it } from "vitest";
+import { districtRows } from "./guideline/districts.js";
 import {
   GUIDE_ASK_AREA,
   GUIDE_ASK_DIVERTED,
@@ -182,6 +183,32 @@ describe("a question that names no place", () => {
   it("a place that has such a word in its name is found all the same", () => {
     expect(guideFacts("indore TDS pride plot 1000 sqft tax").name).toBe("TDS pride");
     expect(guideFacts("sudamapuri me makan bechna hai income tax kitna lagega").name).toBe("sudamapuri");
+  });
+});
+
+describe("every place by its own name", () => {
+  it("a village whose name sounds like a common word is found by its whole name", () => {
+    for (const [key, text] of [["gwalior", "राई"], ["gwalior", "मोहना"], ["anuppur", "बिजोरी"], ["ashoknagar", "नगरिया"], ["rewa", "डिहिया"]] as const) {
+      const rows = guideRows(text, null, districtRows(key));
+      expect([text, rows.length > 0 && rows.length < 40]).toEqual([text, true]);
+    }
+    expect(guideRows("नगर", null)).toEqual([]);
+    expect(guideRows("colony", null)).toEqual([]);
+  });
+  it("no village of these districts is out of reach", () => {
+    for (const key of ["gwalior", "anuppur", "rewa", "balaghat"]) {
+      const lost = districtRows(key).filter((e) => !/^\d+$/.test(e.ward)).filter((e) => {
+        const name = e.hi.replace(/\([^)]*\)|\*/g, " ").replace(/^[\s\d०-९]+[.-]|-[\d०-९]+\s*$/g, "").trim();
+        return /^[\u0900-\u097f]{3,}$/.test(name) && !guideRows(name, null, [e]).length;
+      });
+      expect([key, lost.map((e) => e.hi)]).toEqual([key, []]);
+    }
+  });
+  it("a town with its ward gives the rows of that ward, in the small towns of Gwalior too", () => {
+    const all = (name: string, ward: string, key: string) => guideRows(name, ward, districtRows(key)).map((e) => `${e.town} ${Number(e.ward)}`);
+    for (const [name, ward, key, where] of [["मोहना", "5", "gwalior", "मोहना 5"], ["dabra", "5", "gwalior", "डबरा 5"], ["इटारसी", "12", "narmadapuram", "इटारसी 12"], ["गोहद", "5", "bhind", "गोहद 5"]] as const) {
+      expect([name, [...new Set(all(name, ward, key))]]).toEqual([name, [where]]);
+    }
   });
 });
 

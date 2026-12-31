@@ -47,6 +47,9 @@ export function wardSay(e: Pick<GuidelineEntry, "ward" | "wardName">): string | 
   return /^\d+$/.test(w) && Number(w) > 0 ? `वार्ड ${Number(w)}` : null;
 }
 
+/** The small towns of Gwalior district: each has wards of its own ("मोहना वार्ड 5"). */
+const TOWNS: Record<string, string> = { Dabra: "डबरा", Mohana: "मोहना", Chinour: "चीनोर", Bhitarwar: "भितरवार", Bilaua: "बिलौआ", Pichhore: "पिछोर" };
+
 const toEntry = (r: GuidelineRow): GuidelineEntry => {
   const n = r as unknown as (string | number)[];
   const num = (i: number) => Number(n[i]) || 0;
@@ -62,6 +65,7 @@ const toEntry = (r: GuidelineRow): GuidelineEntry => {
     multi_res: num(15), multi_com: num(16),
     agri_irr: num(17), agri_unirr: num(18),
     subcl_res: num(19), subcl_com: num(20),
+    town: /^\d+$/.test(String(n[3] ?? "").trim()) ? TOWNS[String(n[4] ?? "")] : undefined,
     wardName: String(n[21] ?? "") || undefined,
   };
 };

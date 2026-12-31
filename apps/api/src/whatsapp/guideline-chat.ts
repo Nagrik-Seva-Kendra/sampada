@@ -352,6 +352,11 @@ export function guideRows(name: string, ward: string | null, data: GuidelineEntr
   name = name.replace(/(^|\s)(d\.?\s?d\.?|डी\.?\s?डी\.?)\s*(nagar|नगर)/i, "$1दीनदयाल नगर");
   const all = words(normDigits(name).toUpperCase().replace(/\./g, ""));
   let tokens = all.filter((t) => t.length >= 3);
+  // "गोहद वार्ड 5", "मोहना वार्ड 3": the town and its ward, no colony -- every row of that ward.
+  if (ward && tokens.length) {
+    const inWard = data.filter((e) => wardOf(e) === ward && e.town && tokens.every((t) => words(e.town!).some((w) => soundKey(w) === soundKey(t))));
+    if (inWard.length) return inWard;
+  }
   // "gohad rampura": a tehsil / town named with the village narrows the rows to that town.
   let town: string | null = null;
   if (tokens.length >= 2) {
@@ -369,8 +374,16 @@ export function guideRows(name: string, ward: string | null, data: GuidelineEntr
   }
   // Initials ("DD नगर", "AB रोड") are compared as whole words.
   const initials = all.filter((t) => t.length === 2 && /^[A-Z]+$/.test(t));
-  // Only common words ("नगर", "colony") say nothing about the place: not found rather than hundreds of rows.
-  if (![...tokens, ...initials].some((t) => !GENERIC.test(soundKey(t)))) return [];
+  // Only common sounds ("नगर", "colony") say nothing about the place: not found rather than hundreds of rows --
+  // unless that is the whole name of one ("राई", "बिजौरी", "नगरिया").
+  if (![...tokens, ...initials].some((t) => !GENERIC.test(soundKey(t)))) {
+    const said = all.join(" ");
+    // without the tags "(1.5)" and the numbers that Rewa's register writes around a name ("१.डिहिया-३२५")
+    const bare = (s: string) => words(normDigits(s).replace(/\([^)]*\)|\*/g, " ").trim().replace(/^\d+\s*[.-]\s*|[\s-]+\d+$/g, "").toUpperCase().replace(/\./g, "")).join(" ");
+    const near = (n: string) => !/\s/.test(said + n) && !PLACE_WORD.test(said) && soundKey(n) === soundKey(said) && editDistance(n, said) <= 1;
+    const named = (n: string) => n === said || near(n);
+    return data.filter((e) => (!ward || wardOf(e) === ward) && (named(bare(e.hi)) || named(bare(e.en))));
+  }
   const rows = data.filter((e) => {
     if (ward && wardOf(e) !== ward) return false;
     if (town && !(e.town && words(e.town).some((w) => soundKey(w) === town))) return false;
