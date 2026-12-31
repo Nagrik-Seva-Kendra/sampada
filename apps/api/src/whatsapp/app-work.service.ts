@@ -17,9 +17,25 @@ export interface Who {
   phone: string | null;
   name: string | null;
 }
+/** How a provider stands: waits for the owner, not let in, too few stars, gets customers. */
+type State = "wait" | "no" | "low" | "on";
+const stateOf = (p: Provider): State => (p.status === "WAIT" ? "wait" : p.status !== "OK" ? "no" : rankOf(p) === "none" ? "low" : "on");
+/** One line of the owner's list in the ERP. */
+export interface Joined {
+  id: string;
+  /** By which the owner names him on WhatsApp: "वेंडर 12 हाँ". */
+  number: number;
+  state: State;
+  off: boolean;
+  role: string;
+  district: string;
+  licence: string;
+  stars: number | null;
+  rated: number;
+}
 /** What the app shows (saathi/src/work.js there knows the same names). */
 export interface Work {
-  state: "none" | "wait" | "no" | "low" | "on";
+  state: "none" | State;
   off: boolean;
   /** As the owner has let him in (or is asked to): the app sees when his profile says something else by now. */
   district: string | null;
@@ -195,7 +211,7 @@ export class AppWorkService implements OnModuleInit, OnModuleDestroy {
     const p = await this.mine(who);
     const since = new Date(now.getTime() - KEEP_MS);
     const out: Work = {
-      state: !p ? "none" : p.status === "WAIT" ? "wait" : p.status !== "OK" ? "no" : rankOf(p) === "none" ? "low" : "on",
+      state: p ? stateOf(p) : "none",
       off: p?.paused ?? false, district: p?.district ?? null, licence: p?.licence ?? null, stars: p ? average(p) : null, rated: p?.starCount ?? 0, fresh: [], mine: [], asked: [],
     };
     if (p) {
@@ -225,6 +241,12 @@ export class AppWorkService implements OnModuleInit, OnModuleDestroy {
       }));
     }
     return out;
+  }
+
+  /** Everybody who has joined, by his account in the app: for the page "App Users" in the owner's ERP. */
+  async everybody(): Promise<Joined[]> {
+    const all = (await this.prisma.appProvider.findMany({ where: { organizationId: this.orgId }, orderBy: { number: "asc" }, take: 5000 })) as Provider[];
+    return all.map((p) => ({ id: p.account, number: p.number, state: stateOf(p), off: p.paused, role: p.role, district: p.district, licence: p.licence, stars: average(p), rated: p.starCount }));
   }
 
   // ---------- WhatsApp ----------

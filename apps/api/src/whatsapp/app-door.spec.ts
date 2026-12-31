@@ -12,7 +12,7 @@ const who = { id: "u-1", phone: "919876543210", name: "मोहन लाल" }
 const CALL = { phone: "919876543210", when: "now", what: "1,000 वर्ग फुट प्लॉट", place: "भोपाल", cost: 929033, role: "self", district: "bhopal" };
 
 describe("what the app's server hands over", () => {
-  const work = { work: vi.fn(), call: vi.fn(), join: vi.fn(), take: vi.fn(), stars: vi.fn(), close: vi.fn(), forget: vi.fn() };
+  const work = { work: vi.fn(), call: vi.fn(), join: vi.fn(), take: vi.fn(), stars: vi.fn(), close: vi.fn(), forget: vi.fn(), everybody: vi.fn() };
   const get = vi.fn();
   let door: AppDoorService;
   const says = (want: unknown, him: unknown = who) => get.mockResolvedValue(Response.json({ who: him, want }));
@@ -48,6 +48,12 @@ describe("what the app's server hands over", () => {
     says({ ask: "forget" });
     expect(await door.take({ word: WORD }, now)).toEqual({ ok: true, value: {} });
     expect(work.forget).toHaveBeenCalledWith(who);
+  });
+
+  it("the office's list of users: asked by the server itself, for nobody in particular", async () => {
+    work.everybody.mockResolvedValue([]);
+    says({ ask: "everybody" }, { id: "nsk-erp", phone: null, name: null });
+    expect(await door.take({ word: WORD }, now)).toEqual({ ok: true, value: [] });
   });
 
   it("says why not: gone, his own district, no number, a shape that does not fit", async () => {

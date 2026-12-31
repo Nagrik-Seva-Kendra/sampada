@@ -347,6 +347,20 @@ describe("customers for the service providers of a district", () => {
     expect((await w.work({ id: "other", phone: null, name: null }, DAY)).state).toBe("none");
   });
 
+  it("the list for the ERP: how each one stands, by his account in the app", async () => {
+    for (const n of [1, 2, 3, 4]) await w.join(man(n), joins(n), min(n));
+    const id = async (n: number) => (await db.appProvider.findFirst({ where: { account: `p${n}` } })).id;
+    await w.button(OWNER, `prov:ok:${await id(1)}`, min(5));
+    await w.button(OWNER, `prov:no:${await id(2)}`, min(5));
+    await w.button(OWNER, `prov:ok:${await id(3)}`, min(5));
+    await db.appProvider.update({ where: { id: await id(3) }, data: { starSum: 6, starCount: 3 } });
+    await db.appProvider.update({ where: { id: await id(1) }, data: { starSum: 9, starCount: 2, paused: true } });
+    const all = await w.everybody();
+    expect(all.map((p) => [p.id, p.state, p.off, p.stars, p.rated])).toEqual([["p1", "on", true, 4.5, 2], ["p2", "no", false, null, 0], ["p3", "low", false, 2, 3], ["p4", "wait", false, null, 0]]);
+    expect(all[0]).toMatchObject({ number: 1, role: "writer", licence: "BPL/2024/1", district: "bhopal" });
+    expect(JSON.stringify(all)).not.toMatch(/9190000/); // the numbers are in the app's own accounts
+  });
+
   it("the owner's list", async () => {
     await inside(1);
     await w.join(man(2), joins(2), DAY);

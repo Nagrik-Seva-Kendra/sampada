@@ -18,6 +18,8 @@ const ASKED = z.object({
     z.object({ ask: z.literal("stars"), data: z.object({ man: id, n: z.number().int().min(0).max(5) }) }),
     z.object({ ask: z.literal("close"), data: z.object({ lead: id }) }),
     z.object({ ask: z.literal("forget") }),
+    // The app's server itself, for the office's list of users.
+    z.object({ ask: z.literal("everybody") }),
   ]),
 });
 export type Answered = { ok: true; value: unknown } | { ok: false; code: "bad" | "gone" | "own" | "phone" };
@@ -75,6 +77,8 @@ export class AppDoorService {
         return said(await this.work.stars(who, want.data.man, want.data.n, now));
       case "close":
         return said(await this.work.close(who, want.data.lead, now));
+      case "everybody":
+        return said(await this.work.everybody());
       case "forget":
         await this.work.forget(who);
         return said({});
