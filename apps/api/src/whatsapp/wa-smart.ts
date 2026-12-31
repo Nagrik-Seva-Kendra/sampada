@@ -190,11 +190,12 @@ export const COST_AMOUNT_UNCLEAR =
   "राशि समझ नहीं आई, कृपया जैसे 33,47,000 या 33 लाख 47 हज़ार लिखें।\n" +
   "गाइडलाइन मूल्य जानना हो तो संपत्ति की पुरानी रजिस्ट्री की PDF या फ़ोटो भेजें।";
 
-/** The office's own charge, called "Advocate Fees" to customers (owner, Dec 2026). null = the office will tell. */
+export const OFFICE_PHONE_NO = "7898475648";
+/** The office's own charge, called "Advocate Fees" to customers (owner, Dec 2026). null = no amount: the office tells it by phone. */
 export const advocateFees = (fee: number | null) =>
-  fee == null ? "Advocate Fees: ऑफिस बताएगा" : `Advocate Fees: ₹${inr(fee)}`;
+  fee == null ? `Advocate Fees: ऑफिस से पता चलेगी, फ़ोन ${OFFICE_PHONE_NO}` : `Advocate Fees: ₹${inr(fee)}`;
 
-/** GDA पट्टा / other documents: only the office fee is fixed. */
+/** GDA पट्टा / other documents: what the office can say before it has seen the papers. */
 export function flatFeeText(kind: "gdaPatta" | "other", cfg: WaOfficeFees): string {
   return [
     kind === "gdaPatta" ? "📋 GDA पट्टे का खर्च" : "📋 मुख्तारनामा, अनुबंध जैसे दस्तावेज़ का खर्च",

@@ -185,7 +185,7 @@ export function loanText(deed: LoanDeed, amount: number, fees: WaOfficeFees, urb
 }
 
 const COOWNER_WHO = "पत्नी या पुत्री को अपनी संपत्ति में सह-स्वामी बनाने पर, संपत्ति की कीमत कुछ भी हो। बेटे, पति या किसी और के लिए यह दर नहीं है: उनके हिस्से का दान पत्र बनता है।";
-/** Will, reconveyance, co-ownership (fixed amounts); GDA lease and the rest (only the Advocate Fees are fixed). */
+/** Will, reconveyance, co-ownership (fixed amounts); GDA lease and the rest (the office has to see the papers). */
 export function fixedDocText(doc: "reconveyance" | "will" | "coownership" | "gdaPatta" | "other", fees: WaOfficeFees): string {
   if (doc === "gdaPatta" || doc === "other") return flatFeeText(doc, fees);
   const x = doc === "will" ? WILL_DUTY : doc === "coownership" ? COOWNER_DUTY : RECONVEYANCE_DUTY;

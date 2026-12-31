@@ -15,9 +15,13 @@ describe("satisfaction texts", () => {
     expect(t).toContain("गणना ₹12,00,000 पर");
     expect(t).toContain("स्टाम्प शुल्क (9.5%): ₹1,14,000");
     expect(t).toContain("पंजीयन शुल्क (महिला क्रेता 1%): ₹12,000");
-    expect(t).toMatch(/Advocate Fees: ₹[\d,]+/);
+    expect(t).toContain("• Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
     expect(t).toContain("• जियो-टैग (स्टाफ से): ₹251");
-    expect(t).toMatch(/कुल लगभग: ₹[\d,]+$/m);
+    expect(t).toContain("कुल लगभग: ₹1,26,251 + Advocate Fees\n");
+    expect(t).toMatch(/अंतिम राशि संपदा पोर्टल पर तय होगी।$/);
+    const told = fullCostText(d, { ...DEFAULT_OFFICE_FEES, registrySlabs: [{ upTo: 5_000_000, fee: 5_500 }] }, 251)!; // filled in again on the office's page
+    expect(told).toContain("• Advocate Fees: ₹5,500\n");
+    expect(told).toContain("कुल लगभग: ₹1,31,751\n");
     // Above the guideline: as SAMPADA had it on 24-12-2026 (stamp 35,765, the fee on the guideline value only).
     const above = fullCostText({ deedType: "sale", buyerRelation: "पुत्र", amount: 777_777, guideline: { marketValue: 441_600, stamp: { sdPct: 0.065 } } }, DEFAULT_OFFICE_FEES, 251)!;
     expect(above).toContain("गाइडलाइन मूल्य ₹4,41,600 और रजिस्ट्री राशि ₹7,77,777 पर");

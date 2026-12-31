@@ -6,6 +6,8 @@ import { useWaT } from "./waI18n";
 import { formatDate } from "./waLabels";
 
 const num = (v: string) => (v.trim() === "" ? NaN : Math.round(Number(v)));
+/** Nothing filled in: the bot tells no amount there. */
+const orNone = (v: string) => (v.trim() === "" ? null : num(v));
 
 /** OWNER/ADMIN: the office fee table the bot quotes for "रजिस्ट्री खर्च जानना". */
 export function FeesPanel() {
@@ -45,18 +47,16 @@ export function FeesPanel() {
               {t("waFeesFee")}
               <input type="number" min={0} value={Number.isNaN(s.fee) ? "" : s.fee} onChange={(e) => setSlab(i, "fee", e.target.value)} />
             </label>
-            {draft.registrySlabs.length > 1 && (
-              <button type="button" className="doc-btn" onClick={() => setDraft({ ...draft, registrySlabs: draft.registrySlabs.filter((_, j) => j !== i) })}>
-                {t("waFeesRemove")}
-              </button>
-            )}
+            <button type="button" className="doc-btn" onClick={() => setDraft({ ...draft, registrySlabs: draft.registrySlabs.filter((_, j) => j !== i) })}>
+              {t("waFeesRemove")}
+            </button>
           </div>
         ))}
         <div>
           <button
             type="button"
             className="doc-btn"
-            onClick={() => setDraft({ ...draft, registrySlabs: [...draft.registrySlabs, { upTo: (draft.registrySlabs.at(-1)?.upTo ?? 0) + 2_500_000, fee: 0 }] })}
+            onClick={() => setDraft({ ...draft, registrySlabs: [...draft.registrySlabs, { upTo: (draft.registrySlabs.at(-1)?.upTo ?? 2_500_000) + 2_500_000, fee: NaN }] })}
           >
             {t("waFeesAddSlab")}
           </button>
@@ -67,16 +67,16 @@ export function FeesPanel() {
             type="number"
             min={0}
             value={draft.registryAbove ?? ""}
-            onChange={(e) => setDraft({ ...draft, registryAbove: e.target.value.trim() === "" ? null : num(e.target.value) })}
+            onChange={(e) => setDraft({ ...draft, registryAbove: orNone(e.target.value) })}
           />
         </label>
         <label style={field}>
           {t("waFeesGda")}
-          <input type="number" min={0} value={Number.isNaN(draft.gdaPatta) ? "" : draft.gdaPatta} onChange={(e) => setDraft({ ...draft, gdaPatta: num(e.target.value) })} />
+          <input type="number" min={0} value={draft.gdaPatta ?? ""} onChange={(e) => setDraft({ ...draft, gdaPatta: orNone(e.target.value) })} />
         </label>
         <label style={field}>
           {t("waFeesOther")}
-          <input type="number" min={0} value={Number.isNaN(draft.otherDocs) ? "" : draft.otherDocs} onChange={(e) => setDraft({ ...draft, otherDocs: num(e.target.value) })} />
+          <input type="number" min={0} value={draft.otherDocs ?? ""} onChange={(e) => setDraft({ ...draft, otherDocs: orNone(e.target.value) })} />
         </label>
         <div>
           <button type="button" className="btn-calc" onClick={onSave} disabled={save.isPending}>

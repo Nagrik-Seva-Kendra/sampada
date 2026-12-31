@@ -113,7 +113,7 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
     expect(text).toContain("स्टाम्प शुल्क: ₹3,17,897 (नगर निगम क्षेत्र — गाइडलाइन पर 9.5% + ऊपर की राशि ₹1,562 पर 5.1% = ₹80)");
     expect(text).toContain("पंजीयन शुल्क: पुरुष / संयुक्त क्रेता 3% = ₹1,00,364, केवल महिला क्रेता 1% = ₹33,455");
     expect(text).toContain("*कुल सरकारी खर्च: पुरुष ₹4,18,261 · महिला ₹3,51,352 · दोनों (संयुक्त) ₹4,18,261*");
-    expect(text).toContain("Advocate Fees: ₹5,500");
+    expect(text).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
     expect(text).not.toMatch(/कार्यालय शुल्क|लेखन शुल्क/);
     expect(text).toContain(GUIDE_DISCLAIMER);
   });

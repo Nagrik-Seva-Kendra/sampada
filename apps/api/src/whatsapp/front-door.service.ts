@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Injectable, Logger, Optional } from "@nestjs/common";
-import { DEFAULT_OFFICE_FEES, WA_STATUS_PHRASE, WaOfficeFees } from "@sampada/shared";
+import { DEFAULT_OFFICE_FEES, tellsOfficeFees, WA_STATUS_PHRASE, WaOfficeFees } from "@sampada/shared";
 import { AttendanceService } from "../attendance/attendance.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { parseDue, hasTaskInstruction } from "../tasks/task-rules.js";
@@ -523,7 +523,8 @@ export class FrontDoorService {
     const answersKind = state?.mode === "cost" && state.step === "KIND" && readCostDoc(text) !== null;
     if (!answersKind && !/^\s*\d{1,2}\s*[.)।]?\s*$/.test(normDigits(text)) && parseMoney(text) === null) {
       const faq = faqAnswer(text);
-      if (faq) {
+      // With amounts filled in, the calculator's answer has the fee for that document.
+      if (faq && !(faq.topic === "office-fee" && tellsOfficeFees(await this.fees()))) {
         if (faq.alert) await this.outbox.alertOwners(`📞 WhatsApp नंबर ${fullPhone(phone)} ${faq.alert}।`).catch(() => undefined);
         // Its cost asked too ("मुख्तारनामे का खर्च", "papa mere naam karna chahte hai kitna lagega").
         const cost = faq.topic !== "other-doc" || !costAsked(text) ? null : costDocOf(text) === "other" ? flatFeeText("other", await this.fees()).split("\n").slice(1, 3).join("\n") : 'पूरा खर्च जानना हो तो लिखें: "दान पत्र का खर्च"।';
@@ -1285,11 +1286,12 @@ export class FrontDoorService {
   /** The app's code read: the same sum worked out here, then only the papers are asked. */
   private async fromApp(phone: string, app: AppMessage, now: Date): Promise<FrontReply> {
     const { doc, lines, reply } = await this.appSum(app, await this.fees());
-    const note = noteOf("ऐप का हिसाब", lines.join("\n"), now);
+    const sum = lines.filter((l) => l !== advocateFees(null)); // for the office itself
+    const note = noteOf("ऐप का हिसाब", sum.join("\n"), now);
     const usual = doc === "registry" || doc === "loan";
     const kind = usual ? null : namedKind(COST_DOC_HI[doc]);
     await this.setContact(phone, { state: { mode: "draft", step: kind && !kind.papers ? "DETAIL" : "PAPERS", requested: COST_DOC_HI[doc], doc: kind?.id, detail: null, usual, note, at: now.getTime() } });
-    await this.outbox.alertOwners(`📲 ऐप से नया ग्राहक (${COST_DOC_HI[doc]}): ${fullPhone(phone)}\n${lines.join("\n").replace(/\*/g, "")}`).catch(() => undefined);
+    await this.outbox.alertOwners(`📲 ऐप से नया ग्राहक (${COST_DOC_HI[doc]}): ${fullPhone(phone)}\n${sum.join("\n").replace(/\*/g, "")}`).catch(() => undefined);
     this.log.log(`from the app: ${doc}`);
     return { replies: [reply, kind ? draftWelcome(kind) : doc === "loan" ? LOAN_PAPERS : APP_PAPERS], route: "draft-howto", force: true };
   }

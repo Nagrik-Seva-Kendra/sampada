@@ -10,6 +10,7 @@ import { addsHer } from "./document-words.js";
 import { inr, normDigits } from "./intake-rules.js";
 import { PAPERS_TEXT } from "./papers.js";
 import { GEO, geoTagAnswer } from "./geo-tag.js";
+import { OFFICE_PHONE_NO } from "./wa-smart.js";
 import { ANYWHERE_RULES } from "./registry-flow.js";
 
 export interface FaqAnswer {
@@ -74,6 +75,18 @@ const DOC_NOTES: Record<string, string> = {
   किरायानामा: "1 साल से ज़्यादा का किरायानामा रजिस्टर्ड होना ज़रूरी है (TPA धारा 107)।",
   "परिवार में संपत्ति नाम करना (दान पत्र / हक़ त्याग / विक्रय पत्र)": GIFT_DUTY,
 };
+
+/** What the office itself takes: "advocate fees kitni hai", "आपकी फीस क्या है", "aap log kitna lete ho". */
+const OWN_FEE = new RegExp(
+  "(?:advocate|adv\\.?|एडवोकेट|वकील|(?<![a-z])[vw]akil|lawyer|लेखन|lekhan|आप(?:की|का|के|लोग)|(?<![a-z])aap\\s*(?:k[iae]|log)|(?<![a-z])apk[iae]|(?<![a-z])nsk|ऑफ़?िस|(?<![a-z])office|मुंशी|munshi|service).{0,25}(?:फ़?ीस|(?<![a-z])fees?(?![a-z])|चार्ज|charge|शुल्क|shulk|मेहनताना|commission|कमीशन)" +
+    "|(?:आप(?:लोग)?|(?<![a-z])aap|(?<![a-z])ap)\\s+(?:लोग\\s+|log\\s+)?(?:कितन[ाीे]|kitn[aeiy]+)\\s+(?:फ़?ीस\\s+|fees?\\s+|पैस[ाे]\\s+|pais[ae]\\s+)?(?:ले|चार्ज|le(?:te|ti|nge|oge|ge)|loge|charge)",
+  "i",
+);
+/** Another charge is meant: the government's, a draft's (₹99), the geo-tag's, a court's. */
+const OTHER_FEE = /ड्राफ|draft|जियो|(?<![a-z])geo|टैग|(?<![a-z])tag|रजिस्ट्रेशन|registration|पंजीयन|panjiyan|स्टा(?:म्|ं)प|stamp|कोर्ट|court|नामांतरण|namantaran|mutation/i;
+const asksOfficeFee = (s: string): boolean => OWN_FEE.test(s) && !OTHER_FEE.test(s);
+/** Owner, 31-12-2026: no amounts on WhatsApp. */
+export const OFFICE_FEE_TEXT = `Advocate Fees ऑफिस से पता चलेगी। ऑफिस के फ़ोन ${OFFICE_PHONE_NO} पर संपर्क कीजिए।\nसरकारी खर्च (स्टाम्प और पंजीयन शुल्क) जानना हो तो "2" लिखें।`;
 
 /** Owner-approved legal answers (7 Oct 2026), checked in this order. */
 const LEGAL: { topic: string; test: (s: string) => boolean; text: string; alert?: string }[] = [
@@ -153,6 +166,7 @@ const otherDoc = (s: string): string | null => {
 export function faqAnswer(text: string): FaqAnswer | null {
   const s = clean(text);
   if (s.length < 3) return null;
+  if (asksOfficeFee(s)) return { topic: "office-fee", text: OFFICE_FEE_TEXT };
 
   // The owner's answer: a dead seller's heirs first get the mutation (about 30-40 days), then they sign the registry.
   if (DIED.test(s) && (OWNER_WORD.test(s) || PROPERTY_WORD.test(s))) {

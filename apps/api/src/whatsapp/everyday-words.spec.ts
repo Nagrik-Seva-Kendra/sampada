@@ -119,8 +119,8 @@ describe("the ways a cost is asked", () => {
     expect(kinFacts("किसी और को दान करना है")).toBe(false);
   });
 
-  it("other documents: the ready answer, with our fee when the cost is asked", async () => {
-    expect(await world().say("mukhtarnama ka kharcha")).toContain("Advocate Fees: ₹6,000");
+  it("other documents: the ready answer, with the office's phone when the cost is asked", async () => {
+    expect(await world().say("mukhtarnama ka kharcha")).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648\nस्टाम्प और पंजीयन शुल्क: कागज़ देखकर स्टाफ बताएगा।");
     expect(await world().say("mukhtarnama banwana hai")).not.toContain("Advocate Fees");
     expect(await world().say("papa apni property mere naam karna chahte hai kitna kharcha lagega")).toContain('"दान पत्र का खर्च"');
   });

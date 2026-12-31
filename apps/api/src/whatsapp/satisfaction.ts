@@ -1,4 +1,5 @@
 import { officeFeeFor, type WaOfficeFees } from "@sampada/shared";
+import { advocateFees } from "./wa-smart.js";
 import { conveyanceParts, partsTotal, saleFee } from "./guideline/calculator.js";
 import { underValueWarning } from "./under-value.js";
 import { dayHi } from "./registry-date.js";
@@ -52,7 +53,7 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
   if (!base) {
     return [
       "💰 खर्च: राशि/गाइडलाइन तय होते ही स्टाफ पूरा खर्च बताएगा।",
-      office ? `Advocate Fees: ₹${inr(office)}` : null,
+      advocateFees(office),
       d.geoTagMode === "STAFF" ? `जियो-टैग (स्टाफ से): ₹${inr(geoTagFee)}` : null,
     ]
       .filter(Boolean)
@@ -75,18 +76,16 @@ export function fullCostText(d: any, fees: WaOfficeFees, geoTagFee: number): str
     total += reg;
     lines.push(`• पंजीयन शुल्क (${woman ? "महिला क्रेता 1%" : "3%"}${above ? ", गाइडलाइन पर" : ""}): ₹${inr(reg)}`);
   }
-  if (office) {
-    total += office;
-    lines.push(`• Advocate Fees: ₹${inr(office)}`);
-  }
+  total += office ?? 0;
+  lines.push(`• ${advocateFees(office)}`);
   if (d.geoTagMode === "STAFF") {
     total += geoTagFee;
     lines.push(`• जियो-टैग (स्टाफ से): ₹${inr(geoTagFee)}`);
   }
-  if (total) lines.push(`कुल लगभग: ₹${inr(total)}`);
+  if (total) lines.push(`कुल लगभग: ₹${inr(total)}${office === null ? " + Advocate Fees" : ""}`);
   const warn = underValueWarning(d.amount, g?.marketValue);
   if (warn) lines.push(warn);
-  lines.push("अंतिम राशि संपदा पोर्टल पर तय होगी; कोई छुपा शुल्क नहीं।");
+  lines.push(`अंतिम राशि संपदा पोर्टल पर तय होगी${office === null ? "" : "; कोई छुपा शुल्क नहीं"}।`);
   return lines.join("\n");
 }
 

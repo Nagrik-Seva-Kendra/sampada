@@ -5,7 +5,7 @@ import { Debouncer } from "./debouncer.js";
 import { DraftIntakeService, smartCanonical } from "./draft-intake.service.js";
 import { DRAFT_HOWTO, FrontDoorService, GIBBERISH_NOTICE, SPAM_PER_MINUTE, STAFF_REPLY } from "./front-door.service.js";
 import { mapIntent } from "./intent-classifier.service.js";
-import { isAbusive, isGibberish, isGreeting, MENU_TEXT, parseMenuChoice, redactForModel, registryCostText } from "./wa-smart.js";
+import { flatFeeText, isAbusive, isGibberish, isGreeting, MENU_TEXT, parseMenuChoice, redactForModel, registryCostText } from "./wa-smart.js";
 import { WhatsappService } from "./whatsapp.service.js";
 
 // These conversations check the exact reply text; tap menus (buttons / list) are tested in wa-choices.spec.ts.
@@ -67,11 +67,21 @@ describe("menu, greetings, gibberish, abuse", () => {
 });
 
 describe("cost estimate text", () => {
-  it("office fee slab on the higher of amount and guideline; both stamp rates without a registry", () => {
+  it("no amount for Advocate Fees, the office's phone; an amount filled in is told by the slab of the higher value", () => {
+    const line = "Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648";
+    for (const amount of [4_000_000, 9_000_000]) expect(registryCostText({ amount, guideline: null }, DEFAULT_OFFICE_FEES)).toContain(line);
+    const table = { registrySlabs: [{ upTo: 5_000_000, fee: 5_500 }, { upTo: 7_500_000, fee: 6_500 }], registryAbove: null, gdaPatta: 10_000, otherDocs: null };
+    expect(registryCostText({ amount: 4_000_000, guideline: null }, table)).toContain("Advocate Fees: ₹5,500");
+    expect(registryCostText({ amount: 4_000_000, guideline: { value: 6_000_000, sdPct: 0.095 } }, table)).toContain("Advocate Fees: ₹6,500");
+    expect(registryCostText({ amount: 9_000_000, guideline: null }, table)).toContain(line);
+    expect(flatFeeText("gdaPatta", table)).toContain("Advocate Fees: ₹10,000");
+    expect(flatFeeText("other", table)).toContain(line);
+  });
+
+  it("both stamp rates without a registry; on the higher of amount and guideline with one", () => {
     const t = registryCostText({ amount: 4_000_000, guideline: null }, DEFAULT_OFFICE_FEES);
     expect(t).toContain("नगर निगम क्षेत्र 9.5% = ₹3,80,000");
     expect(t).toContain("पंजीयन शुल्क: पुरुष क्रेता 3% = ₹1,20,000");
-    expect(t).toContain("Advocate Fees: ₹5,500");
     expect(t).not.toMatch(/कार्यालय शुल्क|लेखन शुल्क/);
     const g = registryCostText({ amount: 4_000_000, guideline: { value: 6_000_000, sdPct: 0.095 } }, DEFAULT_OFFICE_FEES);
     expect(g).toContain("गाइडलाइन से कम — शुल्क गाइडलाइन पर");
@@ -82,8 +92,6 @@ describe("cost estimate text", () => {
     expect(up).toContain("स्टाम्प शुल्क: ₹6,21,000 (गाइडलाइन पर 9.5% + ऊपर की राशि पर 5.1%)");
     expect(up).toContain("पुरुष क्रेता 3% = ₹1,80,000");
     expect(t).toContain("सही खर्च गाइडलाइन मूल्य से निकलता है");
-    expect(g).toContain("Advocate Fees: ₹6,500");
-    expect(registryCostText({ amount: 9_000_000, guideline: null }, DEFAULT_OFFICE_FEES)).toContain("Advocate Fees: ऑफिस बताएगा");
   });
 });
 
@@ -155,7 +163,7 @@ describe("front door", () => {
     expect(w.outbox.alertOwners).toHaveBeenCalledWith(expect.stringContaining("स्टाफ से बात"));
   });
 
-  it("menu 2: registry → amount → estimate; GDA पट्टा, मुख्तारनामा → flat fee; a bare 1 inside answers the cost question", async () => {
+  it("menu 2: registry → amount → estimate; GDA पट्टा, मुख्तारनामा → the office by phone; a bare 1 inside answers the cost question", async () => {
     const w = frontWorld();
     expect((await w.say("2")).replies[0]).toContain("कौन सा दस्तावेज़");
     // Like the office calculator: the place, the property and then the deal amount -- never a cost on the amount alone.
@@ -164,12 +172,12 @@ describe("front door", () => {
     expect((await w.say("1")).replies[0]).toContain("सौदा (रजिस्ट्री) कितनी राशि");
     const est = (await w.say("60 लाख")).replies[0]!;
     expect(est).toContain("गाइडलाइन मूल्य: ₹33,41,000");
-    expect(est).toContain("Advocate Fees: ₹6,500");
+    expect(est).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
     expect(w.contacts.get(PHONE).state).toMatchObject({ mode: "done", doc: "registry" });
     await w.say("2");
-    expect((await w.say("8")).replies[0]).toContain("GDA पट्टे का खर्च\nAdvocate Fees: ₹10,000");
+    expect((await w.say("8")).replies[0]).toContain("GDA पट्टे का खर्च\nAdvocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
     await w.say("2");
-    expect((await w.say("mukhtarnama")).replies[0]).toContain("Advocate Fees: ₹6,000");
+    expect((await w.say("mukhtarnama")).replies[0]).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
   });
 
   it("gibberish: 1st → menu, 3rd in a row → notice + 30 min silence; a real message ends it", async () => {

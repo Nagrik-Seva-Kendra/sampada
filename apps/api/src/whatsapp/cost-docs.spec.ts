@@ -2,7 +2,7 @@ import { Logger } from "@nestjs/common";
 import { DEFAULT_ATTENDANCE_SETTINGS, DEFAULT_OFFICE_FEES } from "@sampada/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { costDocOf, docCostAsked, fixedDocText, loanText, readCostDoc, readLoanDeed, SHARE_OF_OTHER, wantsThisOne, withoutDoc } from "./cost-docs.js";
-import { faqAnswer } from "./customer-faq.js";
+import { faqAnswer, OFFICE_FEE_TEXT } from "./customer-faq.js";
 import { documentById } from "./documents.js";
 import { FrontDoorService, STAFF_REPLY } from "./front-door.service.js";
 import { COOWNER_DUTY, kinDeedDuty, leaseDuty, leaseRent, loanDuty } from "./guideline/deed-duty.js";
@@ -143,6 +143,50 @@ describe("which document is meant", () => {
   });
 });
 
+describe("Advocate Fees: no amount, the office's phone (owner, 31-12-2026)", () => {
+  const TOLD = /Advocate Fees[^\n]*₹/;
+  it("in the answer for every document", async () => {
+    const all = [
+      fixedDocText("reconveyance", fees), fixedDocText("will", fees), fixedDocText("coownership", fees), fixedDocText("gdaPatta", fees), fixedDocText("other", fees),
+      loanText("emHome", 2_500_000, fees), loanText("emBusiness", 2_500_000, fees), loanText("mortgage", 2_500_000, fees), loanText("mortgagePossession", 2_500_000, fees, false), loanText("nagarNigam", 2_500_000, fees),
+      await world().all("मकान किराये पर 11 महीने का खर्च"),
+    ];
+    for (const t of all) {
+      expect(t).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
+      expect(t).not.toMatch(TOLD);
+    }
+  });
+
+  it.each(["advocate fees kitni hai", "aapki fees kitni hai", "Aapki fee?", "vakil ki fees kya hai", "आपकी फीस क्या है", "आपकी फ़ीस कितनी है", "office ka charge kitna hai", "aap log kitna lete ho registry karane ka", "ap kitni fees lete hai", "लेखन शुल्क कितना है", "एडवोकेट फीस कितनी लगेगी", "NSK ki fees kya hai", "आप कितना लेंगे", "aapka service charge"])(
+    "asked for by itself: %s",
+    async (q) => {
+      expect(await world().say(q)).toBe(OFFICE_FEE_TEXT);
+    },
+  );
+
+  it("asked with a document: its government cost too", async () => {
+    const t = await world().say("bandhak mukti ki advocate fees kitni hai");
+    expect(t).toContain("*कुल सरकारी खर्च: ₹6,000*\nAdvocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
+  });
+
+  it.each(["registration fees kitni lagti hai", "aapke yahan stamp duty kitni hai", "draft ki fees kitni hai", "aapka draft ka charge kitna hai", "हक़ त्याग की फीस", "rent agreement fees 11 mahine", "office kab khulta hai", "office kitne baje khulta hai", "aap kitne baje aate ho", "geo tag ka charge", "aapko kitne kagaz chahiye", "court fees kitni hai", "advocate ka number do", "aap registry kitne din me karte ho"])(
+    "another question: %s",
+    async (q) => {
+      expect(await world().say(q)).not.toBe(OFFICE_FEE_TEXT);
+    },
+  );
+
+  it("filled in again on the office's page: told again, and the question goes to the calculator", async () => {
+    const told = { registrySlabs: [], registryAbove: null, gdaPatta: null, otherDocs: 3_000 };
+    expect(fixedDocText("reconveyance", told)).toContain("Advocate Fees: ₹3,000");
+    expect(fixedDocText("gdaPatta", told)).not.toMatch(TOLD);
+    const w = world();
+    w.front.fees = async () => told;
+    expect(await w.say("bandhak mukti ki advocate fees kitni hai")).toContain("Advocate Fees: ₹3,000");
+    expect(await w.say("aapki fees kitni hai")).toBe(COST_KIND_ASK);
+  });
+});
+
 describe("conversations: every document's cost", () => {
   it("gift from the menu: the place and property like a registry, then to whom", async () => {
     const w = world();
@@ -153,7 +197,7 @@ describe("conversations: every document's cost", () => {
     expect(kin).toContain("📋 दान पत्र के खर्च का अनुमान");
     expect(kin).toContain("गाइडलाइन मूल्य: ₹26,82,575");
     expect(kin).toContain("*कुल सरकारी खर्च: ₹2,02,537*");
-    expect(kin).toContain("Advocate Fees: ₹6,000");
+    expect(kin).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
     expect(await w.say("किसी और को दें तो")).toContain("*कुल सरकारी खर्च: ₹3,35,324*");
     // The same property, another document.
     expect(await w.say("और हक त्याग का कितना खर्च")).toContain("हक किसके पक्ष में छोड़ रहे हैं?");
@@ -228,13 +272,13 @@ describe("conversations: every document's cost", () => {
     expect(await world().all("EM ka stamp kitna lagega", "स्टाफ से बात")).toBe(STAFF_REPLY);
   });
 
-  it("will and reconveyance are fixed; the EM limit is said; GDA lease has only the Advocate Fees", async () => {
+  it("will and reconveyance are fixed; the EM limit is said; a GDA lease has to be seen first", async () => {
     const w = world();
     expect(await w.say("वसीयत का खर्च कितना")).toContain("*कुल सरकारी खर्च: ₹1,000*");
     expect(await w.say("1")).toContain("वसीयतनामे का ड्राफ्ट हम बना देंगे");
     expect(fixedDocText("reconveyance", fees)).toContain("*कुल सरकारी खर्च: ₹6,000*");
     expect(loanText("emBusiness", 500_000_000, fees)).toContain("₹10,00,000 (0.5% = ₹25,00,000, पर ₹10,00,000 से ज़्यादा नहीं लगता)");
-    expect(fixedDocText("gdaPatta", fees)).toContain("Advocate Fees: ₹10,000");
+    expect(fixedDocText("gdaPatta", fees)).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648\nस्टाम्प और पंजीयन शुल्क: कागज़ देखकर स्टाफ बताएगा।");
   });
 
   it("the wife or a daughter as co-owner: fixed, ₹1,100 and ₹100, for nobody else", async () => {
@@ -244,7 +288,7 @@ describe("conversations: every document's cost", () => {
     expect(t).toContain("स्टाम्प शुल्क: ₹1,100 (तय)");
     expect(t).toContain("पंजीयन शुल्क: ₹100 (तय)");
     expect(t).toContain("*कुल सरकारी खर्च: ₹1,200*");
-    expect(t).toContain("Advocate Fees: ₹6,000");
+    expect(t).toContain("Advocate Fees: ऑफिस से पता चलेगी, फ़ोन 7898475648");
     expect(t).toContain("बेटे, पति या किसी और के लिए यह दर नहीं है");
     // Its draft, and the cost asked again while it is talked over.
     expect(await w.say("1")).toContain("सह-स्वामित्व विलेख");
