@@ -7,7 +7,8 @@ import { z } from "zod";
  */
 
 export type CallbackStatus = "NEW" | "DONE";
-export type CallbackSource = "whatsapp" | "followup";
+/** app: "मुझे कॉल कीजिए" in the calculator app. */
+export type CallbackSource = "whatsapp" | "followup" | "app";
 
 export interface CallbackItem {
   id: string;

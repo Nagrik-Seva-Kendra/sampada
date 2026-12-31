@@ -921,7 +921,7 @@ model CallbackRequest {
   purpose        String
   /// NEW | DONE
   status         String    @default("NEW")
-  /// whatsapp | followup
+  /// whatsapp | followup | app
   source         String    @default("whatsapp")
   assigneeId     String?
   draftIntakeId  String?

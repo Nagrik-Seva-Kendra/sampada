@@ -11,7 +11,7 @@ import { WaOutboxService } from "./wa-outbox.service.js";
 import { requestRef } from "./wa-requests.mapper.js";
 
 /** The server of the calculator app (repo gdl-calc-backend). */
-const appServer = (env: NodeJS.ProcessEnv = process.env): string => (env.MUNSHI_API_URL || "https://api.mpe-registry.com").replace(/\/+$/, "");
+export const appServer = (env: NodeJS.ProcessEnv = process.env): string => (env.MUNSHI_API_URL || "https://api.mpe-registry.com").replace(/\/+$/, "");
 const WAIT_MS = 20_000;
 
 /**
