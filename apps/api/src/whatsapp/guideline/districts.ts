@@ -34,7 +34,8 @@ function dataDir(): string | null {
 
 const ZONES = new Set<ZoneType>(["nigam1", "nigam2", "nagar", "parishad", "gramin"]);
 
-/** Row file layout: [sno, hi, en, ward, tehsil, zone, town (Hindi), 16 rates in register order]. */
+/** Row file layout: [sno, hi, en, ward, tehsil, zone, town (Hindi), 16 rates in register order], and for a ward that has no
+ *  number (ward "0") its name in Hindi and in English. The names are the same as in the app (repo gdl-calc-mob-app, saathi/names). */
 export function rowToEntry(r: (string | number)[], district: string): GuidelineEntry {
   const num = (i: number) => Number(r[i]) || 0;
   // A village is Rural on SAMPADA: tagged (1.2) / (1.3) it takes the 500 sq.m slabs, Planning Area or not
@@ -58,6 +59,7 @@ export function rowToEntry(r: (string | number)[], district: string): GuidelineE
     urban: zone !== "gramin" && /^\d+$/.test(String(r[3] ?? "")),
     town: String(r[6] ?? "") || undefined,
     district,
+    wardName: String(r[23] ?? "") || undefined,
   };
 }
 

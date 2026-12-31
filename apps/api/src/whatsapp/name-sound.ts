@@ -33,6 +33,9 @@ export function devToLatin(s: string): string {
 export function soundKey(word: string): string {
   let s = devToLatin(word).toLowerCase().replace(/[^a-zC]/g, "");
   s = s
+    // The register writes many a Vihar as बिहार, and Jawahar as जबाहर.
+    .replace(/^biha+r/, "vihar")
+    .replace(/^ja?ba+h/, "javah")
     .replace(/ch/g, "C")
     .replace(/c(?=[eiy])/g, "s")
     .replace(/sc(?=[eiy])/g, "s")

@@ -36,6 +36,15 @@ export interface GuidelineEntry {
   urban?: boolean;
   town?: string;
   district?: string;
+  /** A ward that has only a name in the register ("भगत सिंह वार्ड"); `ward` is then "0" (Gwalior's cantonment and Mohana keep a number). */
+  wardName?: string;
+}
+
+/** The ward as it is told to a customer: its name when it has no number of its own; null for a village. */
+export function wardSay(e: Pick<GuidelineEntry, "ward" | "wardName">): string | null {
+  if (e.wardName) return e.wardName;
+  const w = e.ward.trim();
+  return /^\d+$/.test(w) && Number(w) > 0 ? `वार्ड ${Number(w)}` : null;
 }
 
 const toEntry = (r: GuidelineRow): GuidelineEntry => {
@@ -53,6 +62,7 @@ const toEntry = (r: GuidelineRow): GuidelineEntry => {
     multi_res: num(15), multi_com: num(16),
     agri_irr: num(17), agri_unirr: num(18),
     subcl_res: num(19), subcl_com: num(20),
+    wardName: String(n[21] ?? "") || undefined,
   };
 };
 

@@ -28,9 +28,9 @@ describe("the place, written the way customers write it", () => {
   });
 
   it("ward not known: 'पता नहीं' lists the rows", () => {
-    let t = say("thatipur");
+    let t = say("kampoo");
     expect(t.state?.step).toBe("WARD");
-    expect(t.replies[0]).toMatch(/इन वार्डों में है: .*24/);
+    expect(t.replies[0]).toMatch(/इन वार्डों में है: .*55/);
     t = guideReply(t.state!, "पता नहीं", fees);
     expect(t.state?.step).toBe("PICK");
   });
@@ -43,7 +43,7 @@ describe("the place, written the way customers write it", () => {
 
   it("other districts: village with district, tehsil + village, district alone", () => {
     expect(say("morena urhana").replies[0]).toMatch(/1\. क्र\. 822 — उरहाना/);
-    expect(say("Bhind gohad rampura").replies[0]).toContain("रामपुरा (1.5) (गोहड)");
+    expect(say("Bhind gohad rampura").replies[0]).toContain("रामपुरा (1.5) (गोहद)");
     const d = say("shivpuri");
     expect(d.state?.district).toBe("shivpuri");
     expect(d.replies[0]).toContain("शिवपुरी ज़िले में संपत्ति किस कॉलोनी");

@@ -98,7 +98,7 @@ describe("cost flow: the 7:09 PM conversation", () => {
     expect((await w.say("1")).replies).toEqual([GUIDE_ASK_NAME]);
     const pick = await w.say(CUSTOMER_TEXT); // the amount in the same message is kept
     expect(pick).toMatchObject({ route: "cost", force: true });
-    expect(pick.replies[0]).toContain("1. क्र. 845 — सिंधिया नगर श्री गंगा विहार इन्क्लेव (वार्ड 60)");
+    expect(pick.replies[0]).toContain("1. क्र. 845 — सिंधिया नगर, श्री गंगा विहार इन्क्लेव (वार्ड 60)");
     expect(pick.replies[0]).not.toContain("कौन सा दस्तावेज़");
     expect((await w.say("1")).replies).toEqual([GUIDE_ASK_TYPE]);
     expect((await w.say("1")).replies).toEqual([GUIDE_ASK_CORNER]);

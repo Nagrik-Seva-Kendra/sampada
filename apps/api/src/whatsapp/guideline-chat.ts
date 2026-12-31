@@ -27,6 +27,7 @@ import {
   flatValue,
   isNigamArea,
   netRates,
+  wardSay,
   zoneThreshold,
   type GuidelineEntry,
   plotAreaToSqm,
@@ -220,6 +221,28 @@ const PLACE_WORD = /^(ward|वार्ड|mohalla|मोहल्ला|vihar|�
 const words = (s: string) => s.split(/[\s,;:!?।()"']+/).map((w) => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
 const keep = (w: string) => !STOP.has(w.toLowerCase().normalize("NFC")) && !isEveryday(w) && !/\d/.test(w);
 
+/**
+ * Words of a talk, seldom of a place's name: "पिताजी मुझे मकान दान कर रहे हैं, इनकम टैक्स लगेगा?" names no place. Some do stand in one
+ * ("TDS Pride" in Indore, "नाना खेड़ी"), so a place is looked for with them first and without them when there is none.
+ */
+const TALK = new Set(
+  (
+    "पिताजी पापा मम्मी माताजी दादाजी दादा दादी नाना नानी चाचा चाचाजी मामा बहिन पुत्र पुत्री पोता दान बेचेंगे कटेगा कटता कटेगी बचेगा बचाना बाद पहले साथ न मत या तब जब " +
+    "भाव दाम कीमत इनकम आयकर टीडीएस स्टाम्प छूट नामांतरण सवाल " +
+    "pitaji papa mummy mataji dadaji dada dadi nana nani chacha mama behen pota daan karein bechenge khareedne gai katega katta kategi bachega bachana kyo baad bad pehle pahle " +
+    "saath sath na mat ya tab jab bhav daam kimat keemat taxes income tds shulk chhoot chhut namantaran sawal who pay get giving"
+  )
+    .normalize("NFC")
+    .split(" "),
+);
+/** The name in the words that are left of a sentence, or null when none of them can be one. */
+function nameLeft(all: string[], ward: string | null, district: string | null): string | null {
+  const left = all.filter(keep);
+  const core = left.filter((w) => !TALK.has(w.toLowerCase().normalize("NFC"))).slice(0, 5).join(" ");
+  const whole = left.slice(0, 5).join(" ");
+  return core && core !== whole && guideRows(whole, ward, districtRows(district)).length ? whole : core || null;
+}
+
 /** "Ganga vihar ward 60 ..." → "Ganga vihar": the words right before the ward, else around a place word. */
 export function localityOf(text: string): string | null {
   const s = normDigits(text).replace(TO_RELATIVE, " ");
@@ -269,7 +292,7 @@ export function localityOf(text: string): string | null {
 /** A place named with nothing else to tell it by ("सुदामापुरी का रेट"): the leftover words, when a guideline row has them. */
 export function placeNamed(text: string): { name: string; district: string | null; ward: string | null } | null {
   const f = guideFacts(text);
-  const name = f.name ?? (words(normDigits(detectDistrict(text)?.rest ?? text)).filter(keep).slice(0, 5).join(" ") || null);
+  const name = f.name ?? nameLeft(words(normDigits(detectDistrict(text)?.rest ?? text)), f.ward, f.district);
   if (!name) return null;
   const plain = plainPlace(name);
   const found = (n: string) => guideRows(n, f.ward, districtRows(f.district)).length > 0 || (!f.district && scanDistricts(words(normDigits(n)), f.ward, ["gwalior"]).length > 0);
@@ -312,7 +335,7 @@ export function guideFacts(text: string): GuideFacts {
   const roadPct = road && Number(road[1]) <= 100 ? Number(road[1]) : null;
   let name = localityOf(s);
   // "Thatipur gwalior 1000 sqft plot", "morena urhana": no place word, but clearly a place -- the other words are its name.
-  if (!name && (dist || ward || area || type || agriArea)) name = words(s).filter(keep).slice(0, 5).join(" ") || null;
+  if (!name && (dist || ward || area || type || agriArea)) name = nameLeft(words(s), ward ? String(Number(ward)) : null, dist?.key ?? null);
   return { district: dist?.key ?? null, name, ward: ward ? String(Number(ward)) : null, type, area: type === "agri" ? null : area, corner, boundary, agriArea, diverted, irrigated, roadPct, road: said?.pct ?? null, nearRoad: NEAR_ROAD.test(s) ? true : null, mixed: MIXED.test(s) && HOUSE.test(s) ? true : null };
 }
 
@@ -391,7 +414,7 @@ const GENERIC = /^(ngr|vr|klny|kln|rd|mrg|prm|pr|nklv|ntklv|prk|sktr|vrd|grm|mhl
 
 export const rowLabel = (e: GuidelineEntry) => {
   const name = e.hi.length > 90 ? `${e.hi.slice(0, 90)}…` : e.hi;
-  const where = [e.town, wardOf(e) ? `वार्ड ${wardOf(e)}` : null].filter(Boolean).join(", ");
+  const where = [e.town, wardSay(e)].filter(Boolean).join(", ");
   return `क्र. ${e.sno} — ${name}${where ? ` (${where})` : ""} — भूखण्ड ₹${inr(e.pr)}/वर्गमीटर`;
 };
 
@@ -415,7 +438,7 @@ export const GUIDE_ASK_WARD = "इस नाम की कई पंक्ति
 const DONT_KNOW = /pata\s*(nahi|nhi|nahin|na)|nahi\s*pata|पता\s*नहीं|नहीं\s*पता|मालूम\s*नहीं|malum\s*nahi|don'?t\s*know|^\s*(nahi|नहीं|no|na)\s*$/i;
 /** The ward question, with the wards the name is in. */
 function wardAskText(rows: GuidelineEntry[]): string {
-  const wards = [...new Set(rows.map((e) => wardOf(e)).filter((w): w is string => !!w))].sort((a, b) => Number(a) - Number(b));
+  const wards = [...new Set(rows.map((e) => wardOf(e)).filter((w): w is string => !!w && w !== "0"))].sort((a, b) => Number(a) - Number(b));
   const list = wards.length && wards.length <= 15 ? ` यह नाम इन वार्डों में है: ${wards.join(", ")}।` : "";
   return `इस नाम की कई पंक्तियाँ हैं।${list} वार्ड नंबर लिखें (जैसे: वार्ड ${wards[0] ?? 60}) — पता न हो तो "पता नहीं" लिखें।`;
 }
@@ -1259,7 +1282,7 @@ function nextTurn(g: GuideState, fees: WaOfficeFees, given?: GuidelineEntry[]): 
     const village = rows.slice(0, 3).some((e) => !wardOf(e)); // a best match, not a far sound-alike
     if (!g.ward && rows.length > (village ? 15 : 9)) return { state: { ...g, step: "WARD" }, replies: [wardAskText(rows)] };
     const shown = rows.slice(0, 9);
-    const more = rows.length > 9 ? `\n(${rows.length - 9} और पंक्तियाँ हैं — आपकी वाली न दिखे तो वार्ड नंबर लिखें, जैसे: वार्ड ${wardOf(rows[9]!) ?? 60})` : "";
+    const more = rows.length > 9 ? `\n(${rows.length - 9} और पंक्तियाँ हैं — आपकी वाली न दिखे तो वार्ड नंबर लिखें, जैसे: वार्ड ${Number(wardOf(rows[9]!)) || 60})` : "";
     return { state: { ...g, step: "PICK", options: shown.map((e) => e.sno) }, replies: [pickText(shown) + more] };
   }
   // "सुदामापुरी का रेट क्या है": every rate of the place; its size said next goes on to the value.

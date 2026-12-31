@@ -31,6 +31,7 @@ import {
   readRent,
   rowRoad,
   guideFacts,
+  placeNamed,
   guideNext,
   guideReply,
   guideRows,
@@ -105,7 +106,7 @@ describe("the 7:09 PM example: ₹33,47,000, Ganga Vihar ward 60, 2770 sqft", ()
     expect(sd.male.stampDuty).toBe(317_897);
     expect(sd.male.registration).toBe(100_364);
 
-    expect(text).toContain("पंक्ति: क्र. 845 — सिंधिया नगर श्री गंगा विहार इन्क्लेव (वार्ड 60)");
+    expect(text).toContain("पंक्ति: क्र. 845 — सिंधिया नगर, श्री गंगा विहार इन्क्लेव (वार्ड 60)");
     expect(text).toContain("दर: ₹13,000 प्रति वर्गमीटर (आवासीय भूखण्ड)");
     expect(text).toContain("क्षेत्रफल: 2770 वर्गफुट = 257.34 वर्गमीटर");
     expect(text).toContain("गाइडलाइन मूल्य: ₹33,45,438");
@@ -161,6 +162,26 @@ describe("corner and boundary wall / नींव: +10% each, +20% together (cal
     const ask = guideNext(mergeFacts({ mode: "guide", step: "NAME", amount: null, sno: 845 }, guideFacts("2770 sqft corner plot")), fees);
     expect(ask.replies).toEqual([GUIDE_ASK_BOUNDARY]);
     expect(guideReply(ask.state!, "haan", fees).replies[0]).toContain("= ₹15,600");
+  });
+});
+
+describe("a question that names no place", () => {
+  it("its words are never looked up as one", () => {
+    // munshi ji's own example with "work out the cost": the answer was 'no row of "दान इनकम"'
+    for (const text of [
+      "पिताजी मुझे मकान दान कर रहे हैं, इनकम टैक्स लगेगा?",
+      "60 लाख का मकान खरीद रहा हूँ, TDS कितना कटेगा?",
+      "plot becha hai, tax kaise bachega?",
+      "मकान की नामांतरण फीस",
+      "बैतूल मकान पिताजी मेरे नाम कर रहे हैं इनकम टैक्स लगेगा",
+      "dada ji ka ghar mere naam karna hai betul",
+    ]) {
+      expect([text, guideFacts(text).name, placeNamed(text)]).toEqual([text, null, null]);
+    }
+  });
+  it("a place that has such a word in its name is found all the same", () => {
+    expect(guideFacts("indore TDS pride plot 1000 sqft tax").name).toBe("TDS pride");
+    expect(guideFacts("sudamapuri me makan bechna hai income tax kitna lagega").name).toBe("sudamapuri");
   });
 });
 

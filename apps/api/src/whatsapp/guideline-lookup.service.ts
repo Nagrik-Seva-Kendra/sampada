@@ -12,6 +12,7 @@ import {
   plotAreaToSqm,
   plotValue,
   stampDuty,
+  wardSay,
 } from "./guideline/calculator.js";
 import { GUIDELINE_YEAR } from "./guideline/gwalior-2026-27.data.js";
 import { detectDistrict, districtRows } from "./guideline/districts.js";
@@ -188,7 +189,7 @@ export class GuidelineLookupService {
     const out: GuidelineResult = {
       year: GUIDELINE_YEAR,
       sno: entry.sno,
-      matchedLocality: `${entry.hi}${/^\d+$/.test(entry.ward.trim()) ? ` (वार्ड ${entry.ward})` : ""}`,
+      matchedLocality: `${entry.hi}${wardSay(entry) ? ` (${wardSay(entry)})` : ""}`,
       method,
       zone,
       ratePerUnit:
