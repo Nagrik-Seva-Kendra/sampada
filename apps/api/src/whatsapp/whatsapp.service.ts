@@ -14,6 +14,7 @@ import { DraftReviewService } from "./draft-review.service.js";
 import { readAppMessage } from "./app-link.js";
 import { munshiRefIn } from "./munshi-order.js";
 import { AppWorkService } from "./app-work.service.js";
+import { ChatLogService } from "./chat-log.service.js";
 import { MunshiOrderService } from "./munshi-order.service.js";
 import { FrontDoorService, GO_ON, LOOKING } from "./front-door.service.js";
 import { pinText } from "./geo-tag.js";
@@ -69,6 +70,7 @@ export class WhatsappService {
     @Optional() private readonly pay?: DraftPayService,
     @Optional() private readonly orders?: MunshiOrderService,
     @Optional() private readonly work?: AppWorkService,
+    @Optional() private readonly chats?: ChatLogService,
   ) {
     // An answer that has to be looked up takes some seconds: he is told at once.
     this.front.looking = async (phone) => this.send(phone, [LOOKING], this.tongueFor(phone));
@@ -121,6 +123,7 @@ export class WhatsappService {
           // old "ठीक?" state and the replies come out shifted by one.
           await this.inLane(String(msg.from ?? ""), async () => {
             if (!(await this.firstTime(msg.id))) return; // Meta retries → ignore duplicates
+            await this.chats?.heard(msg, String(msg.from ?? ""), contact?.profile?.name ?? "");
             try {
               await this.handleMessage(msg, msg.from, contact?.profile?.name ?? "");
             } catch (e: any) {
@@ -176,6 +179,12 @@ export class WhatsappService {
       if (decision) {
         await this.send(from, decision);
         this.log.log(`message ${msg.id} from owner route=leave-decision`);
+        return;
+      }
+      const who = body ? await this.chats?.ownerText(body) : null;
+      if (who) {
+        await this.send(from, who);
+        this.log.log(`message ${msg.id} from owner route=who-wrote`);
         return;
       }
       let testing = await this.owner.inCustomerTest(from);
@@ -318,6 +327,7 @@ export class WhatsappService {
         // A customer who cannot type speaks: the voice note becomes text and goes the same way as typed text.
         const heard = await this.customerVoice(msg.audio?.id).catch(() => null);
         if (heard) {
+          await this.chats?.spoken(msg.id, from, heard);
           const done = this.debouncer.push(from, heard, name, (b) => this.handleTextsSafely(from, b));
           if (this.debounceMs() <= 0) await done;
           else done.catch(() => undefined);
@@ -687,6 +697,7 @@ export class WhatsappService {
     }
     recordOutbound("reply", true, null);
     const wamid = String(json?.messages?.[0]?.id ?? "-");
+    void this.chats?.said(to, payload, json?.messages?.[0]?.id ?? null);
     this.log.log(`sent ${what === "choices" ? "choices" : "reply"} to ${maskPhone(to)} wamid=${wamid}`);
     return wamid;
   }

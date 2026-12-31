@@ -21,6 +21,7 @@ export * from "./wa-office-fees.js";
 export * from "./task.js";
 export * from "./attendance.js";
 export * from "./wa-calls.js";
+export * from "./wa-chats.js";
 export * from "./ai-draft.js";
 export * from "./colony.js";
 export * from "./archive-copy.js";

@@ -4032,10 +4032,10 @@ h3 {
     border-bottom: none;
     transform: translateX(-100%);
     transition: transform 0.22s ease;
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.25);
   }
   .sidebar.mobile-open {
     transform: translateX(0);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.25); /* only while open: a closed drawer's shadow lay over every page's left edge */
   }
 
   /* Collapsing is a desktop affordance; in a drawer it just gets in the way. */

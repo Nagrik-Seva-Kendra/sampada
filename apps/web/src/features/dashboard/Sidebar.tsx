@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { BookOpen, Bot, House, Building2, CalendarCheck, PhoneCall, ChevronLeft, ChevronRight, FileStack, ListTodo, MessageCircle, Settings, Users, X } from "lucide-react";
+import { BookOpen, Bot, House, Building2, CalendarCheck, PhoneCall, ChevronLeft, ChevronRight, FileStack, ListTodo, MessageCircle, MessagesSquare, Settings, Users, X } from "lucide-react";
 import { hasPermission } from "@sampada/shared";
 import { useCallbackCount } from "../calls/useCalls";
 import { useUiStore } from "../../stores/uiStore";
@@ -155,6 +155,9 @@ export function Sidebar({
         )}
         {waEligible && (
           <SidebarLink to="/attendance" icon={<CalendarCheck size={17} strokeWidth={2.2} />} label={t("sidebarAttendance")} collapsed={collapsed} />
+        )}
+        {waEligible && isWaManager && (
+          <SidebarLink to="/chats" icon={<MessagesSquare size={17} strokeWidth={2.2} />} label={t("ctTitle")} collapsed={collapsed} />
         )}
         {showWhatsapp && (
           <SidebarLink

@@ -9,8 +9,8 @@ import type { ReactNode } from "react";
  */
 
 const CONTACT_EMAIL = "anujshrm325@gmail.com";
-const LAST_UPDATED_EN = "26 December 2026";
-const LAST_UPDATED_HI = "26 दिसंबर 2026";
+const LAST_UPDATED_EN = "31 December 2026";
+const LAST_UPDATED_HI = "31 दिसंबर 2026";
 
 function Section({ en, hi, children }: { en: string; hi: string; children: ReactNode }) {
   return (
@@ -132,7 +132,15 @@ export function PrivacyPolicyPage() {
 
       <Section en="How long we keep it" hi="हम इसे कितने समय तक रखते हैं">
         <p>We keep your information only for as long as it is needed for your work.</p>
+        <p>
+          The words of your WhatsApp chat with us are kept for 30 days, so that our office can read and answer them; then
+          they are deleted by themselves. Aadhaar, PAN and account numbers in them are hidden.
+        </p>
         <p>हम आपकी जानकारी केवल तब तक रखते हैं जब तक वह आपके काम के लिए ज़रूरी हो।</p>
+        <p>
+          WhatsApp पर हमसे हुई बातचीत के शब्द 30 दिन तक रहते हैं, ताकि हमारा कार्यालय उन्हें पढ़कर जवाब दे सके; फिर वे अपने-आप हट
+          जाते हैं। उनमें आधार, PAN और खाता नंबर छुपे रहते हैं।
+        </p>
       </Section>
 
       <Section en="Deleting your data" hi="अपना डेटा हटवाना">

@@ -23,6 +23,7 @@ import { PropertiesListPage } from "./features/properties/PropertiesListPage";
 import { TasksPage } from "./features/tasks/TasksPage";
 import { AttendancePage } from "./features/attendance/AttendancePage";
 import { CallsPage } from "./features/calls/CallsPage";
+import { ChatsPage } from "./features/chats/ChatsPage";
 import { AiSettingsPage } from "./features/ai-draft/AiSettingsPage";
 import { ColonyPage } from "./features/colony/ColonyPage";
 import { HomePage } from "./features/home/HomePage";
@@ -292,6 +293,22 @@ const callsRoute = createRoute({
   component: GuardedCallsPage,
 });
 
+/** Who wrote to the bot and what was said: OWNER / ADMIN. */
+function GuardedChatsPage() {
+  const role = useActiveOrganization()?.role;
+  return useIsStaff() && (role === "OWNER" || role === "ADMIN") ? <ChatsPage /> : <Navigate to="/" />;
+}
+const chatsRoute = createRoute({
+  getParentRoute: () => dashboardLayoutRoute,
+  path: "/chats",
+  component: GuardedChatsPage,
+});
+const chatRoute = createRoute({
+  getParentRoute: () => dashboardLayoutRoute,
+  path: "/chats/$phone",
+  component: GuardedChatsPage,
+});
+
 function GuardedAiSettingsPage() {
   return useIsStaff() ? <AiSettingsPage /> : <Navigate to="/deeds" />;
 }
@@ -316,6 +333,8 @@ const dashboardRoute = dashboardLayoutRoute.addChildren([
   tasksRoute,
   attendanceRoute,
   callsRoute,
+  chatsRoute,
+  chatRoute,
   dashboardIndexRoute,
   allDeedsRoute,
   allDeedDetailsRedirectRoute,

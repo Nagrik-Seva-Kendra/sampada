@@ -1,6 +1,7 @@
-import { Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 import type { WaNotification, WaNotificationKind, WaReasonCode, WaTemplateDef } from "@sampada/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { ChatLogService } from "./chat-log.service.js";
 import { alertNumbers } from "./wa-alerts.js";
 import { readMedia } from "./wa-media.js";
 import { requestRef } from "./wa-requests.mapper.js";
@@ -94,7 +95,10 @@ export function reasonFor(code: number | string | null | undefined, via: "text" 
 export class WaOutboxService {
   private readonly log = new Logger("WhatsappOutbox");
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly chats?: ChatLogService,
+  ) {}
 
   /** Called for every incoming message: opens/extends the 24h window for that number. */
   async touchContact(phone: string, at = new Date()): Promise<void> {
@@ -311,7 +315,9 @@ export class WaOutboxService {
         return { ok: false, wamid: null, code: json?.error?.code ?? res.status };
       }
       recordOutbound(String(message.type ?? "message"), true, null);
-      return { ok: true, wamid: json?.messages?.[0]?.id ?? null, code: null };
+      const wamid: string | null = json?.messages?.[0]?.id ?? null;
+      void this.chats?.said(to, message, wamid);
+      return { ok: true, wamid, code: null };
     } catch (e: any) {
       recordOutbound(String(message.type ?? "message"), false, { http: null, code: null, subcode: null, type: null, title: null, message: cleanMetaText(e?.message) ?? "network error", details: null });
       return { ok: false, wamid: null, code: null };

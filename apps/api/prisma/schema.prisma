@@ -712,8 +712,32 @@ model WaContact {
   leadAt           DateTime?
   /// The one "आपका काम अभी शुरू नहीं हुआ" reminder (at most one per 7 days).
   leadNudgedAt     DateTime?
+  /// For the office's page "WhatsApp chats" (chat-log.service.ts): his name on WhatsApp, what he wrote last (numbers
+  /// masked, gone with the words after WA_CHAT_DAYS), how many messages, and when OWNER / ADMIN opened his chat last.
+  name             String?
+  lastText         String?
+  lastKind         String?
+  inboundCount     Int       @default(0)
+  seenAt           DateTime?
 
   @@index([organizationId, blockedAt])
+  @@index([lastInboundAt])
+}
+
+/// What was said in a chat with the bot, for WA_CHAT_DAYS days (default 30). Aadhaar, PAN, OTP, card and account numbers masked; files are not kept here.
+model WaChatMessage {
+  /// WhatsApp's own id of the message.
+  id        String   @id
+  phone     String
+  /// true: the bot or the office wrote it.
+  out       Boolean
+  /// text | image | document | audio | location | other
+  kind      String
+  text      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+  @@index([createdAt])
 }
 
 /// The office's charges quoted by the bot (WaOfficeFees in @sampada/shared), per organization.

@@ -2,6 +2,7 @@ import type { Language } from "@sampada/shared";
 import { attendanceStrings } from "./attendanceStrings";
 import { registryStrings } from "./registryStrings";
 import { callStrings } from "./callStrings";
+import { chatStrings } from "./chatStrings";
 import { aiStrings } from "./aiStrings";
 import { colonyStrings } from "./colonyStrings";
 import { homeStrings } from "./homeStrings";
@@ -718,6 +719,8 @@ export const strings = {
   ...registryStrings,
   // Calls & follow-ups (i18n/callStrings.ts)
   ...callStrings,
+  // WhatsApp chats (i18n/chatStrings.ts)
+  ...chatStrings,
   // AI draft (i18n/aiStrings.ts)
   ...aiStrings,
   // Colony deeds (i18n/colonyStrings.ts)

@@ -19,6 +19,7 @@ import { FollowUpService } from "./followup.service.js";
 import { ArchiveCopyService } from "./archive-copy.service.js";
 import { SatisfactionService } from "./satisfaction.service.js";
 import { CallsController } from "./calls.controller.js";
+import { ChatsController } from "./chats.controller.js";
 import { TasksModule } from "../tasks/tasks.module.js";
 import { WaMessagingModule } from "./wa-messaging.module.js";
 import { OwnerAssistantService } from "./owner-assistant.service.js";
@@ -50,7 +51,7 @@ import { WhatsappService } from "./whatsapp.service.js";
 
 @Module({
   imports: [TasksModule, WaMessagingModule, AttendanceModule, ColonyModule],
-  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, WaConnectionController, DraftPayController, MunshiOrderController, AppDoorController, SelfCheckController],
+  controllers: [WhatsappController, WaRequestsController, WaTemplatesController, WaAdminController, CallsController, ChatsController, WaConnectionController, DraftPayController, MunshiOrderController, AppDoorController, SelfCheckController],
   providers: [
     WhatsappService,
     WhatsappBootstrapService,
